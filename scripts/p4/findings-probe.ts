@@ -22,7 +22,9 @@ const target = process.argv[3] === 'owner' ? 'owner' : 'sample'
 const session = target === 'owner' ? await grantSession() : await secondSession()
 const officeId =
   target === 'owner'
-    ? String(((await db.execute(`select app.operator_office()::text v`)).rows[0] as { v: string }).v)
+    ? String(
+        ((await db.execute(`select app.operator_office()::text v`)).rows[0] as { v: string }).v,
+      )
     : SECOND_OFFICE
 const token = session.access_token
 const row = (
