@@ -262,9 +262,17 @@ Deno.serve(async (request: Request): Promise<Response> => {
     direct = await PostgresExecutor.connect(Deno.env.get('SUPABASE_DB_URL') ?? '')
   }
   const db: SqlExecutor = direct ?? new ManagementApiExecutor(PROJECT_REF, ACCESS_TOKEN)
+  /*
+    TIMINGS IN THE RESPONSE (0.117.9). A kick reached the first claim in 3.5 to 5 seconds, and nothing in the response said where
+    that went. Each step now writes its own duration into the log the response already returns, so one live kick shows the split.
+    Behaviour is unchanged: the timings are only recorded.
+  */
+  const t0 = Date.now()
+  const timing: string[] = [`route ${direct ? 'direct' : 'management api'}`]
   try {
     const { rows } = await db.execute('select app.worker_paused() as held')
-    if (rows[0]?.held === true) return json({ ok: true, skipped: 'the office is paused' })
+    timing.push(`paused check ${String(Date.now() - t0)}ms`)
+    if (rows[0]?.held === true) return json({ ok: true, skipped: 'the office is paused', timing })
   } catch {
     // A pause we cannot read is not a pause. Working is the safer default: a
     // failed check that stopped the queue would turn a transient blip into
@@ -292,7 +300,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
       canTranscribe: capabilities.transcribe,
       canSubprocess: capabilities.subprocess,
     })
+    timing.push(`pass built ${String(Date.now() - t0)}ms`)
     let result = await pass()
+    timing.push(`first pass done ${String(Date.now() - t0)}ms`)
 
     // Anything that arrived while that ran gets a pass of its own, now, rather
     // than waiting up to a minute for the heartbeat. Bounded to two extra
@@ -310,7 +320,12 @@ Deno.serve(async (request: Request): Promise<Response> => {
       }
     }
 
-    return json({ ok: true, ...result, log: lines })
+    return json({
+      ok: true,
+      ...result,
+      log: lines,
+      timing: [...timing, `total ${String(Date.now() - t0)}ms`],
+    })
   } catch (error) {
     // Returned rather than thrown, so a kick that fails leaves a readable
     // answer instead of a 500 with a stack trace in somebody's log.
