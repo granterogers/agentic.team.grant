@@ -56,7 +56,12 @@ deployed; until then the step is not yet measured.
 **Measured on v1103 (29 November):** the stalled-job sweep takes about 1 second, the MCP codes and channels block about 0.4 seconds, the
 redelivery sweep 0.2 seconds, and each of the other steps about 0.1 second (one database round trip each). **The 0.117.11 sweep skip never
 worked:** `pass.ts` accepted the `recover` option and did not pass it to the drain, so every kick ran all the sweeps. 0.117.14 forwards it.
-The first kick after the v1103 deploy returned HTTP 546, and the next answered normally; that was not reproduced. Long answers (the
+The first kick after the v1103 deploy returned HTTP 546, and the next answered normally; that was not reproduced.
+
+**Measured on v1105 (29 November), with the skip working:** a kick inside the minute reached its first pass in 1.4 seconds, down from
+3.4 to 3.5. Three probe messages were picked up in 1.5, 1.6 and 5.1 seconds. The 5.1-second one is the minute's sweep, which still runs
+on the request path. Moving the sweeps to after the drain would remove it, but it changes the order in which dead workers' jobs are
+recovered, so it is a decision for the owner rather than a silent change. Replies still take about 11 to 17 seconds to finish. Long answers (the
 five-paragraph prompt from the brief) were then probed twice, the same day: pickup 3.5 and 5.1 seconds, run 13.7 and 13.8 seconds. So a
 long answer does not take minutes on the Sample Office. The "several minutes" reports are not reproduced there; they may come from the
 busier Legacy office or from concurrent work, and need a timed run in that office to settle.
