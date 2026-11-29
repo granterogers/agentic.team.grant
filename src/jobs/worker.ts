@@ -2094,12 +2094,23 @@ export const drain = async (
     /** See `dequeue`. Defaults to true: every caller before the edge worker could hear. */
     readonly canTranscribe?: boolean
     readonly canSubprocess?: boolean
+    /**
+     * Told how long each step before the first claim took (0.117.13). Timings only: a step that is skipped or slow behaves
+     * exactly as before. The edge worker returns these lines, so a live kick shows where the empty pass spends its time.
+     */
+    readonly mark?: (line: string) => void
   } = {},
 ): Promise<WorkerResult[]> => {
   // What this worker can actually do. Passed to the dequeue so it cannot be
   // handed a kind it has no handler for — the fault that left three real duty
   // jobs parked for hours (0147).
   const handlerKinds = handlers.map((h) => h.kind)
+  let stepAt = Date.now()
+  const step = (label: string): void => {
+    const now = Date.now()
+    options.mark?.(`${label} ${String(now - stepAt)}ms`)
+    stepAt = now
+  }
 
   // Sweep first. A job held by a dead worker counts against capacity, so
   // skipping this makes a worker unable to dequeue for reasons that look
@@ -2120,12 +2131,14 @@ export const drain = async (
     })
   }
 
+  step('sweep stalled')
   // A job with no attempts left, queued or retrying, can never be claimed: fail it, in words, so whoever asked is
   // told (Run 4, D3). Never fatal.
   if (options.recover !== false) {
     await db.execute('select * from app.settle_exhausted_jobs()').catch(() => undefined)
   }
 
+  step('settle exhausted')
   /*
     THE ROAD THE INLINE CALL BELOW CANNOT SEE (1024). A job failed by the two sweeps above - an expired lease on its
     last attempt, no attempts left - never passes through `runJob`, so the call after `runJob` never meets it and its
@@ -2136,6 +2149,7 @@ export const drain = async (
     await sweepOwedWords(db, options.notify).catch(() => undefined)
   }
 
+  step('owed words')
   // And put back anything a previous worker parked for want of a handler THIS
   // one holds. Beside the stall sweep because it is the same kind of thing: a
   // job that can proceed now and will not without being told. Never fatal —
@@ -2151,6 +2165,7 @@ export const drain = async (
     }
   }
 
+  step('resume paused')
   /*
     And expire the MCP authorisation codes (#72, found by check:callers).
 
@@ -2229,18 +2244,23 @@ export const drain = async (
   // Then finish anything the sweep found already committed. Before new work,
   // because a job whose output exists and whose owner never heard about it is
   // the most overdue thing in the system.
+  step('mcp codes and channels')
   const done: WorkerResult[] = [...(await deliverPending(db, workerId, options.notify, max))]
+  step('deliver pending')
+  step('ask unasked start')
   // And any question a paused job raised that never went out (ledger R46).
   // Never fatal, for the same reason the recovery sweep is not.
   await askUnasked(db, options.notify).catch((error: unknown) => {
     console.error(`asking sweep failed: ${String((error as Error).message).slice(0, 200)}`)
   })
+  step('ask unasked')
   // And any finished answer whose send failed retryably and whose backoff is over (N1). Never fatal.
   if (options.recover !== false) {
     await redriveLapsedDeliveries(db, options.notify).catch((error: unknown) => {
       console.error(`delivery redrive failed: ${String((error as Error).message).slice(0, 200)}`)
     })
   }
+  step('redeliver')
   for (let i = 0; i < max; i++) {
     if (options.stopStartingAfter?.() === true) break
     const job = await dequeue(

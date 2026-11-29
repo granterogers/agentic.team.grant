@@ -653,6 +653,8 @@ export const buildPass = async (
     const done = await drain(db, workerId, handlers, review, max, {
       notify,
       onStart: (job) => announceStart(db, job),
+      // Each step before the first claim, in the pass's own log (0.117.13): where an empty pass spends its seconds.
+      mark: (line) => log(`drain ${line}`),
       canTranscribe: options.canTranscribe ?? true,
       canSubprocess: options.canSubprocess ?? true,
       ...(deadline === undefined

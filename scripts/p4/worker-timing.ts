@@ -26,3 +26,5 @@ console.log(
   `HTTP ${String(res.status)}, handled ${String(body.handled ?? '-')}${body.error ? `, error: ${body.error}` : ''}`,
 )
 console.log(JSON.stringify(body.timing ?? 'no timing in the response', null, 1))
+// The pass's own log: buildPass times its setup and each step it runs, and the edge worker returns those lines here too.
+console.log(JSON.stringify((body as { log?: string[] }).log ?? [], null, 1))

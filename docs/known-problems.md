@@ -46,7 +46,12 @@ timing read with them skipped took 3,375 ms to the first pass, against 3,503 ms 
 are spent in steps that always run before the first claim, `deliverPending` and `askUnasked` (`src/jobs/worker.ts`) and the pass's own
 claim, which are not yet timed separately. Pickup in three probes after 0.117.11 was 3.4 to 3.5 seconds, against 4.7 to 5.2 before; the
 gain is within what the sweeps can account for, so treat it as small until more runs say otherwise. The next step is to time those
-steps inside the pass, which needs one more worker deploy. Long answers (the
+steps inside the pass, which needs one more worker deploy.
+
+**Found on 29 November by reading the pass's own log (`scripts/p4/worker-timing.ts` prints it):** the drain takes 2.3 seconds on an empty
+queue, from "drain starts" to "drain done". 0.117.13 adds a timing mark before each step of the drain (stalled jobs, exhausted jobs, owed
+words, paused jobs, MCP codes and channels, deliveries, unasked questions, redelivery). Those marks reach the pass log once the worker is
+deployed; until then the step is not yet measured. Long answers (the
 five-paragraph prompt from the brief) were then probed twice, the same day: pickup 3.5 and 5.1 seconds, run 13.7 and 13.8 seconds. So a
 long answer does not take minutes on the Sample Office. The "several minutes" reports are not reproduced there; they may come from the
 busier Legacy office or from concurrent work, and need a timed run in that office to settle.
