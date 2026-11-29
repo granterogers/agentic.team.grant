@@ -117,6 +117,10 @@ let running = false
  */
 let kickPending = false
 
+/** When this instance last ran the housekeeping sweeps (0.117.10). See the comment where a pass is built. */
+let lastSweep = 0
+const SWEEP_EVERY_MS = 60_000
+
 /**
  * What this runtime can do, worked out once.
  *
@@ -290,10 +294,20 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
   const lines: string[] = []
   try {
+    /*
+      THE SWEEPS ONCE A MINUTE, NOT BEFORE EVERY KICK (0.117.10). Eight housekeeping sweeps run before the first claim. On an empty
+      queue they cost about 2.7 seconds, and a message waited behind them: the live timing read 3.5 to 5 seconds from kick to first
+      pass. A warm instance now runs them at most once every SWEEP_EVERY_MS; a kick inside that window goes straight to the queue.
+      The one-minute heartbeat still sweeps, so a stalled job is recovered within a minute, as before.
+    */
+    const sweep = Date.now() - lastSweep >= SWEEP_EVERY_MS
+    if (sweep) lastSweep = Date.now()
+    timing.push(sweep ? 'sweeps run' : 'sweeps skipped (ran within the minute)')
     const pass = await buildPass(db, `edge-${crypto.randomUUID().slice(0, 8)}`, {
       log: (line) => lines.push(line),
       max: MAX_JOBS,
       deadlineMs: DEADLINE_MS,
+      recover: sweep,
       // Asked, not assumed — and the answer is no here. An untranscribed voice
       // note is therefore left for the runner that can hear it (0125), instead
       // of being claimed and failed three times by the worker that cannot.
