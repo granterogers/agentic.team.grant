@@ -9,16 +9,26 @@
  * Grant's own office.
  */
 import '../../src/safety/require-production-writes.ts'
-import { act, db, read, SECOND_OFFICE, secondSession } from './lib.ts'
+import { act, db, grantSession, read, SECOND_OFFICE, secondSession } from './lib.ts'
 
+/*
+  Usage: findings-probe.ts <project slug> [sample|owner]
+  `sample` (the default) writes to the Sample Office as the second person. `owner` writes to the owner's own office AS THE OWNER,
+  through the same admin-issued session the regression tests use, and is run only when the owner has asked for it.
+*/
 const slug = process.argv[2] ?? ''
-if (slug === '') throw new Error('usage: findings-probe.ts <project slug in the Sample Office>')
-const session = await secondSession()
+if (slug === '') throw new Error('usage: findings-probe.ts <project slug> [sample|owner]')
+const target = process.argv[3] === 'owner' ? 'owner' : 'sample'
+const session = target === 'owner' ? await grantSession() : await secondSession()
+const officeId =
+  target === 'owner'
+    ? String(((await db.execute(`select app.operator_office()::text v`)).rows[0] as { v: string }).v)
+    : SECOND_OFFICE
 const token = session.access_token
 const row = (
   await db.execute(
     `select project_id::text v, (select count(*) from public.documents d where d.project_id=p.project_id) docs
-       from public.projects p where office_id='${SECOND_OFFICE}' and slug='${slug.replace(/'/g, '')}'`,
+       from public.projects p where office_id='${officeId}' and slug='${slug.replace(/'/g, '')}'`,
   )
 ).rows[0] as { v: string; docs: number | string } | undefined
 if (row === undefined) throw new Error(`no project ${slug} in the Sample Office`)
@@ -40,7 +50,7 @@ const deadline = Date.now() + 240_000
 for (;;) {
   const open = (
     await db.execute(
-      `select count(*) n from public.jobs where office_id='${SECOND_OFFICE}' and created_at >= '${sent.toISOString()}'::timestamptz - interval '5 seconds'
+      `select count(*) n from public.jobs where office_id='${officeId}' and created_at >= '${sent.toISOString()}'::timestamptz - interval '5 seconds'
          and state not in ('complete','cancelled','failed')`,
     )
   ).rows[0] as { n: number | string }
