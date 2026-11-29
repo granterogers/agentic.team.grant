@@ -41,8 +41,12 @@ finish. Read-only jobs over 14 days show the same: instruction jobs were picked 
 interactive instruction was measured between 25 November 18:28 and this probe. The 46-second baseline in `supabase/functions/hq-api/index.ts`
 is therefore stale for pickup. What remains is the fixed pickup, and model time. The pickup was traced on 29 November with the worker's timing list (0.117.10, v1099):
 the route was direct, the pause check took 99 ms, and building the pass 801 ms, but the first pass took a further 2.7 seconds on an
-empty queue. Those seconds were eight housekeeping sweeps (stall recovery, exhausted jobs, owed words, resumed jobs, MCP codes, channels,
-redelivery) run before the first claim. 0.117.11 runs them at most once a minute per warm instance; the heartbeat still sweeps. Long answers (the
+empty queue. **Correction (0.117.11):** the housekeeping sweeps were NOT the 2.7 seconds. They run once a minute per warm instance now, and a
+timing read with them skipped took 3,375 ms to the first pass, against 3,503 ms with them run. That is about 130 ms. The 2.7 seconds
+are spent in steps that always run before the first claim, `deliverPending` and `askUnasked` (`src/jobs/worker.ts`) and the pass's own
+claim, which are not yet timed separately. Pickup in three probes after 0.117.11 was 3.4 to 3.5 seconds, against 4.7 to 5.2 before; the
+gain is within what the sweeps can account for, so treat it as small until more runs say otherwise. The next step is to time those
+steps inside the pass, which needs one more worker deploy. Long answers (the
 five-paragraph prompt from the brief) were then probed twice, the same day: pickup 3.5 and 5.1 seconds, run 13.7 and 13.8 seconds. So a
 long answer does not take minutes on the Sample Office. The "several minutes" reports are not reproduced there; they may come from the
 busier Legacy office or from concurrent work, and need a timed run in that office to settle.
