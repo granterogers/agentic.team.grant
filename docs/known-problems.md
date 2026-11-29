@@ -40,7 +40,9 @@ Pickup after the message was created took 4.7 to 5.2 seconds, and the run took 1
 finish. Read-only jobs over 14 days show the same: instruction jobs were picked up within a second on 26 to 28 November, and no
 interactive instruction was measured between 25 November 18:28 and this probe. The 46-second baseline in `supabase/functions/hq-api/index.ts`
 is therefore stale for pickup. What remains is a fixed five-second pickup, probably the worker's start, and model time. Long answers (the
-five-paragraph test in the brief) were not probed; they are the likely source of the "several minutes" reports.
+five-paragraph prompt from the brief) were then probed twice, the same day: pickup 3.5 and 5.1 seconds, run 13.7 and 13.8 seconds. So a
+long answer does not take minutes on the Sample Office. The "several minutes" reports are not reproduced there; they may come from the
+busier Legacy office or from concurrent work, and need a timed run in that office to settle.
 
 **Co-work test 12, live (29 November):** the ungrounded half passes. A review in an empty Sample Office project (`allotment-yyxdv`)
 opened with "I have not done this yet, and nothing has been changed", and asked for the contract. The grounded half is inconclusive: the

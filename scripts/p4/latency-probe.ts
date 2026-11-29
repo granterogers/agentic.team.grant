@@ -20,7 +20,11 @@ const projectRow = (
 ).rows[0] as { v: string } | undefined
 if (projectRow === undefined) throw new Error('the Sample Office has no personal project')
 
-const text = `Latency probe ${sent.toISOString()}: reply with the single word OK.`
+// Default: a one-word reply. `long` sends the co-work brief's five-paragraph prompt, to measure a long answer.
+const long = process.argv[2] === 'long'
+const text = long
+  ? `Latency probe ${sent.toISOString()}: please write a long answer, about five paragraphs, on how a team handles a Monday backlog.`
+  : `Latency probe ${sent.toISOString()}: reply with the single word OK.`
 const started = Date.now()
 const reply = await act(token, 'say', { p_project_id: projectRow.v, p_text: text })
 console.log(
