@@ -35,10 +35,18 @@ full critical tier is 75 of 75. The fix is in `src/handlers/instruction.ts` and 
 **Confirmed live (0.117.5):** the overdue and blocked corrections were checked against the Sample Office, so the entry above is no
 longer waiting for a live check.
 
-**Still open, and the next step is a production probe:** replies are slow. The gateway already kicks the worker on every write, and the
-worker queues a kick that arrives mid-pass. So the 46-second baseline in `supabase/functions/hq-api/index.ts` may be stale, or the
-kick may not be reaching the worker. The decisive test is `npx tsx scripts/scratch/kick-probe.ts <fixture project uuid>`
-(INTEGRATION-HANDOFF item 5). It writes a fixture instruction to production, so it needs an explicit go-ahead.
+**Latency, measured 29 November 2026 (worker v1097):** three probe messages to the Sample Office, with `scripts/p4/latency-probe.ts`.
+Pickup after the message was created took 4.7 to 5.2 seconds, and the run took 12.4 to 13.6 seconds, so about 19 seconds from send to
+finish. Read-only jobs over 14 days show the same: instruction jobs were picked up within a second on 26 to 28 November, and no
+interactive instruction was measured between 25 November 18:28 and this probe. The 46-second baseline in `supabase/functions/hq-api/index.ts`
+is therefore stale for pickup. What remains is a fixed five-second pickup, probably the worker's start, and model time. Long answers (the
+five-paragraph test in the brief) were not probed; they are the likely source of the "several minutes" reports.
+
+**Co-work test 12, live (29 November):** the ungrounded half passes. A review in an empty Sample Office project (`allotment-yyxdv`)
+opened with "I have not done this yet, and nothing has been changed", and asked for the contract. The grounded half is inconclusive: the
+Sample Office project with documents (`wellness-studio-launch`) holds no venue contract, so the reply had no finding to ground. Run it
+on Legacy Coaching Course, which holds the documents, with `scripts/p4/findings-probe.ts legacy-coaching-course` once you approve a write to
+that office.
 
 Defects already found and fixed are in
 [`defects-fixed.md`](defects-fixed.md), kept because the shapes recur — and
