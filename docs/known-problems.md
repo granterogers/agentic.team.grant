@@ -51,7 +51,12 @@ steps inside the pass, which needs one more worker deploy.
 **Found on 29 November by reading the pass's own log (`scripts/p4/worker-timing.ts` prints it):** the drain takes 2.3 seconds on an empty
 queue, from "drain starts" to "drain done". 0.117.13 adds a timing mark before each step of the drain (stalled jobs, exhausted jobs, owed
 words, paused jobs, MCP codes and channels, deliveries, unasked questions, redelivery). Those marks reach the pass log once the worker is
-deployed; until then the step is not yet measured. Long answers (the
+deployed; until then the step is not yet measured.
+
+**Measured on v1103 (29 November):** the stalled-job sweep takes about 1 second, the MCP codes and channels block about 0.4 seconds, the
+redelivery sweep 0.2 seconds, and each of the other steps about 0.1 second (one database round trip each). **The 0.117.11 sweep skip never
+worked:** `pass.ts` accepted the `recover` option and did not pass it to the drain, so every kick ran all the sweeps. 0.117.14 forwards it.
+The first kick after the v1103 deploy returned HTTP 546, and the next answered normally; that was not reproduced. Long answers (the
 five-paragraph prompt from the brief) were then probed twice, the same day: pickup 3.5 and 5.1 seconds, run 13.7 and 13.8 seconds. So a
 long answer does not take minutes on the Sample Office. The "several minutes" reports are not reproduced there; they may come from the
 busier Legacy office or from concurrent work, and need a timed run in that office to settle.

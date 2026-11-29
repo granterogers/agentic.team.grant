@@ -114,6 +114,11 @@ export interface PassOptions {
    */
   readonly deadlineMs?: number
   /**
+   * Whether the housekeeping sweeps run before the first claim (0.117.13). The edge worker passes false on a kick that
+   * follows a sweep within the minute. Before this option was forwarded, it was accepted and ignored, so every pass swept.
+   */
+  readonly recover?: boolean
+  /**
    * Whether this runtime can transcribe a voice note.
    *
    * The Edge Function cannot: transcription shells out to faster-whisper so
@@ -655,6 +660,7 @@ export const buildPass = async (
       onStart: (job) => announceStart(db, job),
       // Each step before the first claim, in the pass's own log (0.117.13): where an empty pass spends its seconds.
       mark: (line) => log(`drain ${line}`),
+      ...(options.recover === undefined ? {} : { recover: options.recover }),
       canTranscribe: options.canTranscribe ?? true,
       canSubprocess: options.canSubprocess ?? true,
       ...(deadline === undefined
