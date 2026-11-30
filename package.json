@@ -1,6 +1,6 @@
 {
   "name": "ai-team-hq",
-  "version": "0.117.16",
+  "version": "0.117.17",
   "private": true,
   "type": "module",
   "engines": {
@@ -257,7 +257,7 @@
     "verify:design": "tsx scripts/verify/design.ts",
     "gate": "tsx scripts/e2e.ts --gate",
     "gate:safe": "tsx scripts/gate-safe.ts",
-    "deploy:hq-page": "tsx scripts/deploy/hq-page-delta.ts",
+    "deploy:hq-page": "npm run config:site && tsx scripts/deploy/hq-page-delta.ts",
     "verify:run1-live": "tsx scripts/verify/run1-live.ts",
     "verify:run2-live": "tsx scripts/verify/run2-live.ts",
     "verify:run3-live": "tsx scripts/verify/run3-live.ts",
