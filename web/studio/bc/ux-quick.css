@@ -77,6 +77,9 @@
   cursor: pointer;
 }
 [data-experience='basecamp'] .bcfitnow[hidden] { display: none; }
+
+/* The empty-note control keeps its label on one line (cowork round, 30 November: "+ Note" wrapped to "N / ot / e" in 28px). */
+[data-experience='basecamp'] .bcnoteempty { white-space: nowrap; min-width: max-content; }
 [data-experience='basecamp'] .bcfitnow:focus-visible { outline: 2px solid var(--bc-text-strong); outline-offset: 2px; }
 
 /* 4. Coloured module accents stay, with a subtler glow and a thinner edge. */

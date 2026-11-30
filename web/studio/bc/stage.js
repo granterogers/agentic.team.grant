@@ -822,8 +822,14 @@ export const wireStage = (root, ctx) => {
     /* Fixed and on the body: the board clips its contents (it is a viewport onto an infinite canvas), and the anchor may be above it. */
     pop.style.position = 'fixed'
     document.body.append(pop)
-    const w = pop.offsetWidth
-    const h = pop.offsetHeight
+    /*
+      MEASURED WHERE IT IS DRAWN (cowork round, 30 November). The popover opened at x 1438 to 1768 on a 1440px window: the width
+      was read as zero from offsetWidth, so the clamp kept it at the anchor's right edge. The rendered rectangle is read instead,
+      and the offset width is the fallback.
+    */
+    const drawn = pop.getBoundingClientRect()
+    const w = drawn.width > 0 ? drawn.width : pop.offsetWidth
+    const h = drawn.height > 0 ? drawn.height : pop.offsetHeight
     const vw = globalThis.innerWidth ?? 1200
     const vh = globalThis.innerHeight ?? 800
     const left = Math.max(6, Math.min(vw - w - 6, a.right - w))
@@ -1190,6 +1196,11 @@ export const wireStage = (root, ctx) => {
     el.querySelector('.bcpostittext').focus()
   }
   for (const nb of stageEl.querySelectorAll('[data-bc-newnote]')) {
+    /*
+      A PRESS ON THE NOTE BUTTON IS NOT A PAN (cowork round, 30 November). The button sits on the canvas, so its press reached the
+      canvas's own drag handler: the canvas panned and the click that should add a note was lost.
+    */
+    nb.addEventListener('pointerdown', (e) => e.stopPropagation())
     nb.addEventListener('click', () => {
       const w = grid.toWorld(view, board.clientWidth / 2, board.clientHeight / 2)
       makeNote({ at: { x: w.x - grid.POSTIT_DEFAULT.w / 2, y: w.y - grid.POSTIT_DEFAULT.h / 2 } })

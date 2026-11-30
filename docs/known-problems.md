@@ -6,6 +6,26 @@ something is unknown, it says unknown rather than guessing.
 Ordered by what would hurt most. `npm run inventory` regenerates the credential
 half of this live, and is the thing to trust when this file and it disagree.
 
+## Cowork round of 30 November 2026: what 0.117.18 changes, and what is still open
+
+**Changed in 0.117.18 (committed to the branch; NOT yet deployed):**
+- A message sent and then reloaded within a second is no longer lost: the request is sent with `keepalive`, so the browser finishes it after the page goes (`web/studio/chat.js`). Not yet proved in a live browser.
+- The thread is in time order: this device's own acknowledgements no longer sit below later answers (`web/studio/chat.js`, `thread()`).
+- A new list stays on screen when it has no to-dos yet (`web/studio/bc/todos.js`, `lists()`).
+- The Layouts popover is measured where it is drawn, so at 1440px it sits inside the window. Checked in Chromium at 1440px: 1173 to 1437px.
+- The "+ Note" button works: a press on it no longer pans the canvas, and its label stays on one line (`web/studio/bc/stage.js`, `ux-quick.css`).
+- "Send … on WhatsApp" or by SMS is refused plainly, with nothing sent (`src/agents/sensitive.ts`, with tests in `tests/agents/sensitive-requests.test.ts`).
+
+**Still open (not fixed):**
+- Markdown: `**bold**` shows as raw asterisks in some replies. Needs a browser reproduction to find the renderer.
+- Replies that stack below the answers they belong to: the ordering change above should cover the acknowledgements; not yet confirmed live.
+- Top bar overlaps at 1440px on the live build ("+ People" over the project switcher). Not reproduced in the local copy, which has a different top bar.
+- Phone: the project top bar wraps to three rows, the Card Table title is clipped, and the Settings title is clipped under the close button.
+- Reply times on Legacy were 25 to 118 seconds in the round, much slower than the Sample Office probes. Cause not found.
+- Replies can say "Nobody is on it" when the Team page lists people, and the document count can disagree with the module.
+- Governance: the calendar-task duty is shown as switched on while its toggle says Off.
+- Slack and Google need the owner's sign-in again.
+
 ## Open, found 24 November 2026 (version 0.115.0)
 
 **The team answers some questions about overdue and blocked work wrongly.** On the Sample Office, "What is overdue on this

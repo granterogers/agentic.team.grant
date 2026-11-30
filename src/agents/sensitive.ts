@@ -20,6 +20,13 @@ const CONNECT =
 const ARCHIVE =
   /\barchive\s+(?:the\s+|this\s+|my\s+)?[\w'’ -]{0,60}?\bproject\b|\bproject\b[^.?!]{0,40}\barchive\b/i
 
+/*
+  Messages the team cannot send (cowork round, 30 November). WhatsApp and text messages have no channel here, and the reply to
+  "send it on WhatsApp" asked for confirmation as if it could. Refused plainly, with nothing sent.
+*/
+const CANNOT_SEND =
+  /\b(?:send|text|message|msg|sms|whatsapp)\b[^.?!]{0,40}\b(?:whatsapp|sms|text\s+message|imessage|signal)\b|\bwhatsapp\b[^.?!]{0,30}\b(?:send|text|message)\b/i
+
 /** The fixed answer for a request the team does not carry out, or null when the request is an ordinary one. */
 export function refusalFor(request: string): string | null {
   const said = String(request ?? '').trim()
@@ -39,6 +46,12 @@ export function refusalFor(request: string): string | null {
       SETTINGS +
       ' (for Google, open ' +
       'https://ai-team-hq.vercel.app/settings/google).'
+    )
+  }
+  if (CANNOT_SEND.test(said)) {
+    return (
+      "I can't send WhatsApp or text messages, so nothing has been sent. " +
+      'Copy the message and send it from WhatsApp or your phone yourself. Nothing has been changed.'
     )
   }
   if (ARCHIVE.test(said)) {

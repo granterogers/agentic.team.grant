@@ -83,7 +83,22 @@ export const thread = (slug) => {
   // The prototype's invented conversations are for somebody with no session. A signed-in person (a Sample visitor included)
   // whose read has not landed or failed sees only their own messages, never another office's invented names (#426).
   if (theirs === undefined) return mine.length === 0 && !session.signedIn() ? seeded(slug) : mine
-  return [...theirs, ...mine.filter((m) => m.inflight === true)]
+  /*
+    IN TIME ORDER (cowork round, 30 November). The office's rows came first and this device's own acknowledgements were appended
+    after them, so "I have put that to the team" sat below answers that came after it. Merged by time, stably: a row with no
+    readable time keeps the place it had.
+  */
+  const when = (m) => {
+    const v = Date.parse(String(m.at ?? ''))
+    return Number.isNaN(v) ? null : v
+  }
+  const merged = [...theirs, ...mine.filter((m) => m.inflight === true)]
+  // Sorted only when every row has a time. A mixed list keeps its order, which is the safe reading of "no time".
+  if (merged.some((m) => when(m) === null)) return merged
+  return merged
+    .map((m, i) => ({ m, i }))
+    .sort((a, b) => when(a.m) - when(b.m) || a.i - b.i)
+    .map(({ m }) => m)
 }
 
 /** Whether the office's own record is what is on screen for this project. */
@@ -526,6 +541,12 @@ export async function ask(slug, text, context, token, to, also, onState) {
     const guest = session.isSample()
     const r = await fetch(guest ? API() : `${TURN()}/turn`, {
       method: 'POST',
+      /*
+        A MESSAGE SURVIVES A RELOAD (cowork round, 30 November). A reload within a second of sending cancelled this request, so
+        the office never created the job, yet the local thread still showed the message as sent. `keepalive` lets the browser
+        finish the request after the page has gone. A chat message is far below the 64 KB limit that keepalive imposes.
+      */
+      keepalive: true,
       headers: { Authorization: `Bearer ${token ?? ''}`, 'Content-Type': 'application/json' },
       /*
         `to` is the studio's short name; the office wants a staff slug.

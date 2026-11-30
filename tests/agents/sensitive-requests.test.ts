@@ -40,3 +40,18 @@ describe('everything else goes on to the team', () => {
     (said) => expect(refusalFor(said)).toBeNull(),
   )
 })
+
+describe('a message the team cannot send is refused plainly (cowork round, 30 November)', () => {
+  it.each(['Send this to Kevin on WhatsApp', 'send an sms to Daniel about Friday'])(
+    'is refused without a confirmation question: %s',
+    (said) => {
+      const answer = refusalFor(said)
+      expect(answer).toContain("can't send WhatsApp or text messages")
+      expect(answer).toContain('nothing has been sent')
+      expect(answer).not.toMatch(/\?\s*$/)
+    },
+  )
+  it('an ordinary email request still goes on to the team', () => {
+    expect(refusalFor('Draft an email to Kevin about the quote')).toBeNull()
+  })
+})

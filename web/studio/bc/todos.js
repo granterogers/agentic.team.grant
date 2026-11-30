@@ -73,7 +73,11 @@ export const lists = (p) => {
     if (bucket !== undefined) bucket.tasks.push(task(t))
     else loose.push(task(t))
   }
-  const out = [...named.values()].filter((l) => l.tasks.length > 0)
+  /*
+    AN EMPTY LIST IS STILL A LIST (cowork round, 30 November). A new list was saved, but this filter dropped every list with no
+    to-dos yet, so "New list" appeared to do nothing. Kept, so the person sees what they made and can add to it.
+  */
+  const out = [...named.values()]
   if (loose.length > 0) out.push({ id: '', name: 'Not in a list', tasks: loose, loose: true })
   for (const l of out) l.tasks.sort(stableOrder)
   return out
