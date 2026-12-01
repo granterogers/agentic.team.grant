@@ -6,6 +6,25 @@ something is unknown, it says unknown rather than guessing.
 Ordered by what would hurt most. `npm run inventory` regenerates the credential
 half of this live, and is the thing to trust when this file and it disagree.
 
+## Cowork round of 1 December 2026: what 0.117.20 changes, and what is still open
+
+**Fixed in 0.117.20 (branch only, NOT deployed):**
+- `**bold**` renders as bold in replies, with everything else still escaped (`web/studio/prose.js`, tests in `tests/bc/prose-bold.test.ts`).
+- Opening a chat goes to the newest message, not the oldest (`web/studio/bc/wire.js`, `followChat`).
+
+**Checked and left as they are:**
+- "A former team member" in Activity: deliberate (CNT-02), so a specialist missing from the roster is named as such. The bug is that Claire's
+  specialist work does not match the roster; not yet found. Tests pin the wording.
+- The top bar wrapping to three rows, and the Card Table title clipping, did not reproduce at 390px in the local copy (two rows; the title read in full).
+- The Settings title clipping: the route /settings/team redirects to home here, so the title could not be checked this way.
+
+**Still open, needing a decision or a live look:**
+- Calendar duty: the Governance exceptions list says the calendar duty is allowed since 17 September, while the calendar switch is Off. Which
+  one is meant? The record (`docs/ops/deployment-state.json`) says the calendar event sync duty is off.
+- "Nobody is on it" when the Team page lists eight people, and a document count that disagrees with the module. Needs a deterministic
+  check against the team and the document rows, like the existing corrections in `src/agents/project-work.ts`.
+- Replies on Legacy are slow (25 to 118 seconds). Not found.
+
 ## Cowork round of 30 November 2026: what 0.117.18 changes, and what is still open
 
 **Changed in 0.117.18 (committed to the branch; NOT yet deployed):**

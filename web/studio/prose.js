@@ -31,6 +31,11 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
 */
 const NUMBERED = /^\s*(\d+)[.)]\s+(.*)$/
 const BULLET = /^\s*[-*•]\s+(.*)$/
+/*
+  BOLD, AND NOTHING ELSE (cowork round, 1 December: "**bold**" showed as raw asterisks). Applied AFTER escaping, so the only tags in
+  the output are the ones this adds. A pair of double asterisks on one line is emphasis; anything else is left as typed.
+*/
+const inline = (s) => esc(s).replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>')
 export const prose = (s) =>
   String(s ?? '')
     .replace(/\r\n?/g, '\n')
@@ -75,7 +80,7 @@ export const prose = (s) =>
       if (lines.length >= 2 && items.every((m) => m !== null)) {
         const from = Number(items[0][1])
         return `<ol class="msglist"${from === 1 ? '' : ` start="${from}"`}>${items
-          .map((m) => `<li>${esc(m[2])}</li>`)
+          .map((m) => `<li>${inline(m[2])}</li>`)
           .join('')}</ol>`
       }
       /*
@@ -90,12 +95,12 @@ export const prose = (s) =>
         if (last !== undefined && last.kind === kind) last.lines.push(m === null ? l : m[1])
         else runs.push({ kind, lines: [m === null ? l : m[1]] })
       }
-      if (runs.every((r) => r.kind === 'text')) return `<p>${esc(para).replace(/\n/g, '<br>')}</p>`
+      if (runs.every((r) => r.kind === 'text')) return `<p>${inline(para).replace(/\n/g, '<br>')}</p>`
       return runs
         .map((r) =>
           r.kind === 'bullet'
-            ? `<ul class="msglist">${r.lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`
-            : `<p>${r.lines.map((x) => esc(x)).join('<br>')}</p>`,
+            ? `<ul class="msglist">${r.lines.map((x) => `<li>${inline(x)}</li>`).join('')}</ul>`
+            : `<p>${r.lines.map((x) => inline(x)).join('<br>')}</p>`,
         )
         .join('')
     })

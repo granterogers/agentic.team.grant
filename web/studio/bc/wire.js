@@ -586,13 +586,18 @@ const followChat = (root) => {
   const last = rows[rows.length - 1]
   const id = `${String(rows.length)}:${last?.textContent?.length ?? 0}:${last?.className ?? ''}`
   const changed = chatLastId !== '' && id !== chatLastId
+  /*
+    OPENING A CHAT SHOWS THE NEWEST MESSAGE (cowork round, 1 December: on a phone the chat opened at the oldest message). The first
+    render of a thread has no earlier state to compare with, so it is treated as an opening and goes to the end.
+  */
+  const opening = chatLastId === ''
   chatLastId = id
   /*
     The messages scroll inside their own box, so "at the end" is the box's position as well as the page's (stress test CHT-05:
     the page followed the reply but the box stayed on the older messages).
   */
   const boxAtEnd = thread.scrollHeight - (thread.scrollTop + thread.clientHeight) < 80
-  if (!changed || !(chatAtEnd || boxAtEnd)) return
+  if (!opening && (!changed || !(chatAtEnd || boxAtEnd))) return
   requestAnimationFrame(() => {
     thread.scrollTop = thread.scrollHeight
     globalThis.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
