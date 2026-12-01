@@ -1571,7 +1571,7 @@ const personRow = (p, c, on) => {
   return `<div class="bcitem" data-bc-person="${esc(c.slug)}">
     <span></span>
     <div class="bcitembody">
-      <span class="bcitemtitle">${esc(c.name ?? c.slug)}</span>
+      <button type="button" class="bcitemtitle bcpersonname" data-bc-person-edit="${esc(c.slug)}" title="Open ${esc(c.name ?? c.slug)}">${esc(c.name ?? c.slug)}</button>
       <span class="bcitemmeta">${esc(c.title ?? '')}</span>
       ${
         words.length === 0

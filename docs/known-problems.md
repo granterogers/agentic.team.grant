@@ -6,6 +6,24 @@ something is unknown, it says unknown rather than guessing.
 Ordered by what would hurt most. `npm run inventory` regenerates the credential
 half of this live, and is the thing to trust when this file and it disagree.
 
+## Cowork round of 1 December 2026: what 0.117.24 changes, and what is still open
+
+**0.117.24 (branch only, NOT deployed):**
+- A to-do's new name is on the record's heading at once after a save (`web/studio/bc/wire.js`). The cause (the heading waiting for the page to redraw) is
+  treated, not traced: the code path that keeps the old heading is still not identified.
+- A person's name on the Team page opens their editor, as the Edit button does (`web/studio/bc/shell.js`, styled in `ux-quick.css`).
+
+**Measurement correction for the slow-reply fix:** the 970 ms reading for the model ranking came through the Management API (the
+`db-query` route). The worker uses the direct database route (its timing list says `route direct`), where that read should be much faster.
+So the 0.117.23 cache is right in principle, but its size on the worker is unmeasured. Only a worker deploy with the step timings
+(0.117.13) will show the real cost of each step.
+
+**Still open:**
+- Stale heading: the cause in the old path is not yet identified (the new heading write is a fix for the symptom).
+- Top bar at 1440px and phone title clipping: need the live build.
+- Document count wording: left, because a test pins the sentence.
+- The rest of the slow-reply path: needs a worker deploy to measure.
+
 ## Cowork round of 1 December 2026: what 0.117.23 changes, and what is still open
 
 **The slow replies: a cause found and a first fix (0.117.23, branch only, NOT deployed).** The job's trace (`job_traces`) showed a 71.5-second

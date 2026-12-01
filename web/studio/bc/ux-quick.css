@@ -78,6 +78,21 @@
 }
 [data-experience='basecamp'] .bcfitnow[hidden] { display: none; }
 
+/* A person's name on the Team page opens their editor (cowork round, 1 December: the names did nothing). Drawn as the name it was. */
+[data-experience='basecamp'] .bcpersonname {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: none;
+}
+[data-experience='basecamp'] .bcpersonname:hover { text-decoration: underline; }
+[data-experience='basecamp'] .bcpersonname:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
 /* The empty-note control keeps its label on one line (cowork round, 30 November: "+ Note" wrapped to "N / ot / e" in 28px). */
 [data-experience='basecamp'] .bcnoteempty { white-space: nowrap; min-width: max-content; }
 [data-experience='basecamp'] .bcfitnow:focus-visible { outline: 2px solid var(--bc-text-strong); outline-offset: 2px; }

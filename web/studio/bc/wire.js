@@ -3321,7 +3321,15 @@ const wireTasks = (root) => {
           }),
         'Saved.',
       )
-      if (done !== null) await ctx.refresh()
+      /*
+        THE NEW NAME IS ON THE SCREEN AT ONCE (cowork round, 1 December: the heading kept the old name until the next action). The
+        record's heading is written here as saved, so it does not wait for the page to re-draw from the refreshed tasks.
+      */
+      if (done !== null) {
+        const heading = root.querySelector('.bcrecordhead h1')
+        if (heading !== null) heading.textContent = title
+        await ctx.refresh()
+      }
     })
   }
 
