@@ -95,7 +95,11 @@ export const describe = (e, { crew = [], projects = [] } = {}) => {
     tone = 'chief'
   } else if (kind === 'agent') {
     // CNT-02 (22 November 2026): a plain phrase, not the roster's wording. The name is not kept on the event, so it cannot be recovered here.
-    who = known?.name ?? 'A former team member'
+    /*
+      "FORMER" ONLY WHEN THE ROSTER IS THERE TO SAY SO (cowork round, 1 December). Before the team has loaded, every specialist is
+      unknown, and "former team member" then described the whole team as having left. With no roster yet, the team is named.
+    */
+    who = known?.name ?? (crew.length === 0 ? 'The team' : 'A former team member')
     tone = known === undefined ? 'unknown' : 'agent'
   } else if (kind === 'external') {
     who = worker === '' ? 'An outside worker' : `${worker.charAt(0).toUpperCase()}${worker.slice(1)} (outside worker)`

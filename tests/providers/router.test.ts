@@ -605,3 +605,20 @@ describe('#127 — the order is measured, taken as given, and explained', () => 
     expect(asked[0]).toContain("'(unattributed)'")
   })
 })
+
+describe('the ranked model list is read once per few seconds, not once per call (cowork round, 1 December)', () => {
+  it('two calls a moment apart read the ranking once', async () => {
+    const db = new FakeDb([model('minimax/minimax-m3:free')])
+    const router = new ProviderRouter(db, 'key', ok())
+    await router.complete({ messages: MESSAGES })
+    await router.complete({ messages: MESSAGES })
+    expect(db.calls('app.model_order(').length).toBe(1)
+  })
+
+  it('a router reads its own ranking, so one router never answers for another', async () => {
+    const db = new FakeDb([model('minimax/minimax-m3:free')])
+    await new ProviderRouter(db, 'key', ok()).complete({ messages: MESSAGES })
+    await new ProviderRouter(db, 'key', ok()).complete({ messages: MESSAGES })
+    expect(db.calls('app.model_order(').length).toBe(2)
+  })
+})

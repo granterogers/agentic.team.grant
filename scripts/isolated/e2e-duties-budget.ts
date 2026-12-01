@@ -315,7 +315,12 @@ try {
   const held1 = json((await one(`select app.defer_over_budget() as r`)).r)
   const st = async (id: string): Promise<Row> =>
     one(
-      `select state::text s, coalesce(not_before > now() + interval '30 minutes', false) as deferred, state_reason r from public.jobs where job_id = ${lit(id)}::uuid`,
+      /*
+        "Held to tomorrow" is exactly the start of the next UTC day (app.defer_over_budget sets it so). It used to be "more than
+        thirty minutes away", which is false for the last half hour of a UTC day, so this proof failed at 23:34 UTC on 1 December
+        2026 with the defer behaving correctly. The exact instant is the claim, and it does not depend on the time of day.
+      */
+      `select state::text s, coalesce(not_before = date_trunc('day', now()) + interval '1 day', false) as deferred, state_reason r from public.jobs where job_id = ${lit(id)}::uuid`,
     )
   const sBg = await st(bBg)
   check(

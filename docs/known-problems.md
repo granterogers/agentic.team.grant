@@ -6,6 +6,28 @@ something is unknown, it says unknown rather than guessing.
 Ordered by what would hurt most. `npm run inventory` regenerates the credential
 half of this live, and is the thing to trust when this file and it disagree.
 
+## Cowork round of 1 December 2026: what 0.117.23 changes, and what is still open
+
+**The slow replies: a cause found and a first fix (0.117.23, branch only, NOT deployed).** The job's trace (`job_traces`) showed a 71.5-second
+instruction in which the model took 11 seconds. Each model call re-read the ranked model list through `app.model_order`, which takes about one
+second on the live database, and each read also wrote a decision trace. The ranked list is now kept for 15 seconds per job, per router
+(`src/providers/router.ts`, `loadAllowList`). The trace write stays. Still to measure after a worker deploy: the remaining gaps in the trace.
+
+**Also in 0.117.23:**
+- A calendar exception says when its switch is off, so "allowed" and "Off" cannot both read as true (`web/studio/app.js`). This is the decision
+  taken on the calendar duty: the switch is the source of truth.
+- Activity says "The team" rather than "A former team member" while the roster has not loaded (`web/studio/bc/activity-model.js`). The roster
+  itself holds all eight people, and Claire's slug matches; once it has loaded, an unknown specialist is still named as a former member.
+- The duties-budget proof checked "held for 30 minutes or more", which is false in the last half hour of a UTC day; it now checks the exact
+  start of tomorrow (`scripts/isolated/e2e-duties-budget.ts`). The defer behaviour was correct. This was the one red proof.
+
+**Still open:**
+- Stale heading after a to-do rename: not located in the code yet (the refresh does re-read the tasks).
+- Document count: the chat says "46 documents" from raw stored records; the module merges copies (by design). Left as is; the sentence is pinned by tests.
+- Top bar at 1440px and phone title clipping: need the live build.
+- Team names are not clickable and there is no person page: a feature request.
+- The rest of the slow-reply path (the trace gaps after the ranking fix) needs a worker deploy to measure.
+
 ## Cowork round of 1 December 2026: what 0.117.22 changes, and what is still open
 
 **0.117.22 (branch only, NOT deployed):**

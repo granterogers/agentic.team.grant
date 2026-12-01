@@ -6030,7 +6030,15 @@ function behaviourTab() {
       name: `${copy.toolName(a.tool)}${a.scope && a.scope !== 'everywhere' ? ` in ${a.scope}` : ''}`,
       desc: ui.html(
         a.live
-          ? `${a.reason ? `${esc(a.reason)} ` : ''}Allowed since ${when.stamp(a.since)}${a.until ? `, until ${when.stamp(a.until)}` : ''}.`
+          ? `${a.reason ? `${esc(a.reason)} ` : ''}Allowed since ${when.stamp(a.since)}${a.until ? `, until ${when.stamp(a.until)}` : ''}.${
+              /*
+                THE SWITCH IS THE SOURCE OF TRUTH (cowork round, 1 December). An exception that is about the calendar says "allowed", but
+                while "Show dated tasks in Google Calendar" is off, nothing runs. Said here, so the two cannot read as agreeing.
+              */
+              /calendar/i.test(`${a.reason ?? ''} ${a.tool ?? ''}`) && B('calendar_tasks')?.value !== true
+                ? ' The "Show dated tasks in Google Calendar" switch above is off, so this does nothing until it is on.'
+                : ''
+            }`
           : `Taken back ${when.stamp(a.revoked)}${
               a.revoked_reason && a.revoked_reason !== 'you took it back' ? `: ${esc(a.revoked_reason)}` : ''
             }.`,

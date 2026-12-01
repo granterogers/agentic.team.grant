@@ -132,6 +132,9 @@ export const DEFAULT_CHAIN_BUDGET_MS = 100_000
 /** Below this a fresh attempt could not finish, so the chain stops rather than start one it must abort at once. */
 const MIN_ATTEMPT_MS = 1_000
 
+/** How long one job's ranked model list is reused before it is read again (see loadAllowList). */
+const ALLOW_LIST_TTL_MS = 15_000
+
 export interface RouterOptions {
   /** Per-request deadline. Injectable so tests need not wait. */
   readonly requestTimeoutMs?: number
@@ -247,6 +250,14 @@ interface ProviderRow {
 export const DEFAULT_MAX_ATTEMPTS = 4
 
 export class ProviderRouter {
+  /* The ranked list per job, kept for ALLOW_LIST_TTL_MS (see loadAllowList). Per router, so one router's reads never answer another's. */
+  private readonly allowListCache = new Map<
+    string,
+    {
+      at: number
+      value: { provider: ProviderRow; models: AllowedModel[]; why: Map<string, string> }
+    }
+  >()
   private readonly maxAttempts: number
   private readonly requestTimeoutMs: number
   private readonly chainBudgetMs: number
@@ -293,7 +304,25 @@ export class ProviderRouter {
    * with no job is not given a false kind: `(unattributed)` is what the record
    * itself calls those rows, and it is a real record of real calls.
    */
+  /*
+    THE RANKING IS READ ONCE PER FEW SECONDS, NOT ONCE PER CALL (cowork round, 1 December). `app.model_order` takes about a second on
+    the live database, and a job makes several model calls, each of which read it again: a 71-second instruction spent about 40 seconds
+    in those reads, and the model itself took 11. A call a few seconds later sees the same ranking, so the read is kept for 15 seconds,
+    the same job only. Availability is still a measured, expiring fact: a model that fails is passed over by the fallback loop, and the
+    next read after 15 seconds sees its new state.
+  */
   private async loadAllowList(
+    jobId?: string,
+  ): Promise<{ provider: ProviderRow; models: AllowedModel[]; why: Map<string, string> }> {
+    const key = jobId ?? ''
+    const hit = this.allowListCache.get(key)
+    if (hit !== undefined && Date.now() - hit.at < ALLOW_LIST_TTL_MS) return hit.value
+    const value = await this.readAllowList(jobId)
+    this.allowListCache.set(key, { at: Date.now(), value })
+    return value
+  }
+
+  private async readAllowList(
     jobId?: string,
   ): Promise<{ provider: ProviderRow; models: AllowedModel[]; why: Map<string, string> }> {
     // raw-sql[2]: keyed by the claimed job; it reads one column (the kind) of the job the caller holds.
