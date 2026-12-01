@@ -6,6 +6,21 @@ something is unknown, it says unknown rather than guessing.
 Ordered by what would hurt most. `npm run inventory` regenerates the credential
 half of this live, and is the thing to trust when this file and it disagree.
 
+## Cowork round of 1 December 2026: what 0.117.22 changes, and what is still open
+
+**0.117.22 (branch only, NOT deployed):**
+- A source that has never synced shows "not read yet", not "last read never" (`web/studio/bc/shell.js`, `lastRead`). The server sends the word "never".
+- Slow replies, measured from the owner's usage record (five days, 86 calls on the owner's office): the model's median is 1.8 seconds on about 750
+  prompt tokens. So the model is not what makes a reply take 25 to 118 seconds. A job's own run time was 10 to 60 seconds, and most of it is
+  work outside the model. Next step: time each step inside a job (the same method as the drain marks), then fix the largest.
+
+**Still open, after this pass:**
+- Calendar duty mismatch and the document-count wording: need your decision (see the 1 December section below).
+- Stale heading after a to-do rename: needs a live browser run (the local prototype has no backend to save the change).
+- Activity labels Claire's work "a former team member": the feed's actor records were not found in `activity_events`; the feed reads another source.
+- Team names not clickable, no person page: a feature request.
+- Top bar at 1440px and phone title clipping: need the live build to check.
+
 ## Cowork round of 1 December 2026: what 0.117.21 changes, and what is still open
 
 **0.117.21 (branch only, NOT deployed):**

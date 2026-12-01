@@ -2457,6 +2457,15 @@ const contactCard = (p, c, i) => {
 const sourceKey = (s, i) => String(s?.id ?? s?.name ?? s?.title ?? i)
 
 /*
+  THE SERVER SAYS "never" WHEN A SOURCE HAS NEVER BEEN READ (cowork round, 1 December: "last read never"). The office sends the word
+  as its value, so it is treated here as no reading at all, and the page says "not read yet" instead.
+*/
+const lastRead = (s) => {
+  const v = typeof s?.last === 'string' ? s.last.trim() : ''
+  return v === '' || v.toLowerCase() === 'never' ? '' : v
+}
+
+/*
   WHAT THIS CONNECTION IS ACTUALLY POINTING AT  (§22)
 
   §22: "`Connected` alone is insufficient. Show enough information to
@@ -2511,7 +2520,7 @@ const sourceRow = (s, i) => {
         ? status(esc(s.problem ?? 'Needs attention'), 'blocked')
         : esc(
             connected
-              ? ['Connected', s.last ? `last read ${s.last}` : 'not read yet'].join(' · ')
+              ? ['Connected', lastRead(s) !== '' ? `last read ${lastRead(s)}` : 'not read yet'].join(' · ')
               : 'A link to read',
           )
     }</span>
@@ -2584,7 +2593,7 @@ const sourceRecord = (p, s) => {
     }
     ${
       connected
-        ? `<p class="bcpmeta bcgap-l">${trouble ? esc(s.problem ?? 'Needs attention') : 'Connected'}${s.last ? ` · last read ${esc(s.last)}` : ''}</p>`
+        ? `<p class="bcpmeta bcgap-l">${trouble ? esc(s.problem ?? 'Needs attention') : 'Connected'}${lastRead(s) !== '' ? ` · last read ${esc(lastRead(s))}` : ''}</p>`
         : ''
     }
     <h2 class="bcsubhead bcgap-l">In this connection</h2>
