@@ -6,6 +6,30 @@ something is unknown, it says unknown rather than guessing.
 Ordered by what would hurt most. `npm run inventory` regenerates the credential
 half of this live, and is the thing to trust when this file and it disagree.
 
+## Cowork round of 1 December 2026: what 0.117.21 changes, and what is still open
+
+**0.117.21 (branch only, NOT deployed):**
+- "Nobody is on it" is checked against the project's Team page: the reply is replaced with the team that page lists
+  (`src/agents/project-work.ts`, `claimsNobodyOnTeam`, `teamReadingLine`; applied in `src/handlers/instruction.ts`). Tests in `tests/agents/team-claim.test.ts`.
+- `/settings/services` opens Services (0.117.20 follow-up).
+
+**Investigated, with the finding:**
+- Document count (46 in chat, about 24 on the module): by design. `dedupe` in `web/studio/bc/docsources.js` merges copies of the same
+  document; the chat counts every stored record. Open decision: say "24 documents (46 copies)" in the chat, or count copies on the module.
+- Polling: the page's own timers run about once a minute. The Slack and Telegram link watchers poll every 3 seconds, but only after a connect
+  button is pressed, so they are not the source of normal traffic. The tester's count of about 1,700 requests needs their network log.
+- Clipboard writes: no code in the studio writes to the clipboard. Likely the browser selecting text on a double press.
+
+**Still open:**
+- Stale heading after a to-do rename: not reproduced in a browser yet.
+- Calendar duty mismatch: needs a decision on which setting is intended.
+- Slow Legacy replies: cause not found.
+- Activity "A former team member" for Claire's work: the roster match needs tracing.
+- Top bar overlap at 1440px and phone title clipping: not reproduced locally.
+- Team names are not clickable and there is no person page: a feature request.
+- Sources show "last read never": needs the source-read writer traced.
+- Google and Slack sign-in: see the links in the chat.
+
 ## Cowork round of 1 December 2026: what 0.117.20 changes, and what is still open
 
 **Fixed in 0.117.20 (branch only, NOT deployed):**

@@ -171,9 +171,11 @@ import {
 import { projectCreateReplyFor } from '../agents/project-create.ts'
 import {
   asksWhichProject,
+  claimsNobodyOnTeam,
   claimsNoRecord,
   contradictedCounts,
   projectReadingLine,
+  teamReadingLine,
 } from '../agents/project-work.ts'
 import {
   type Context,
@@ -7343,6 +7345,18 @@ export function instructionHandler(deps: InstructionDeps): Handler {
               ? 'There are no active projects yet.'
               : `The active ones are ${unknown.active.map((n) => `“${n}”`).join(', ')}.`
           }`
+          wroteInCode = true
+        }
+      }
+      /*
+        "NOBODY IS ON IT" IS CHECKED AGAINST THE TEAM THE PROJECT LISTS (cowork round, 1 December). The reply said nobody was on
+        Legacy Coaching Course while its Team page listed eight people. The team the brief holds is what is said instead.
+      */
+      const teamHere = projectWorkBriefs.find((b) => b.here === true)
+      if (answering && teamHere !== undefined && claimsNobodyOnTeam(said)) {
+        const teamLine = teamReadingLine(teamHere)
+        if (teamLine !== null) {
+          said = `${teamLine} I wrote that from the project's own records. Ask for any part you want in more detail.`
           wroteInCode = true
         }
       }

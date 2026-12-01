@@ -191,6 +191,27 @@ export const claimsNoRecord = (reply: string): boolean =>
     reply,
   )
 
+/*
+  "Nobody is on it", said of a project whose Team page lists people (cowork round, 1 December: the team said nobody was on Legacy
+  Coaching Course while the page listed eight). Checked against the team the brief holds, and replaced with that team.
+*/
+export const claimsNobodyOnTeam = (reply: string): boolean =>
+  /\bnobody\s+is\s+(?:on|assigned\s+to|working\s+on)\s+(?:it|this|the\s+team|this\s+project|the\s+project)\b|\bno\s+one\s+is\s+(?:on|assigned\s+to|working\s+on)\s+(?:it|this|the\s+project)\b|\bno\s+(?:team\s+members|people|roles)\s+(?:(?:are|is|have\s+been)\s+)?(?:recorded|listed|on)\b/i.test(
+    reply,
+  )
+
+/** The team the project's own page lists, as one plain sentence, or null when it lists nobody. */
+export function teamReadingLine(brief: WorkBrief): string | null {
+  const team = brief.context?.team ?? []
+  if (team.length === 0) return null
+  const people = team.map((m) => `${m.name} (${m.role})`)
+  const names =
+    people.length === 1
+      ? people[0]
+      : `${people.slice(0, -1).join(', ')} and ${String(people[people.length - 1])}`
+  return `${brief.name} has ${String(team.length)} ${team.length === 1 ? 'person' : 'people'} on its team: ${names}.`
+}
+
 /** What the project's own read holds, as one plain sentence, or null when it holds nothing. */
 export function projectReadingLine(brief: WorkBrief): string | null {
   const docs = brief.context?.documents.total ?? 0
