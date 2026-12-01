@@ -81,7 +81,8 @@ export const TAB_GROUPS = [
 export const TABS = TAB_GROUPS.flatMap((g) => g.tabs)
 
 /** Old ids that still resolve, to the tab that now holds what they held. */
-export const TAB_ALIAS = { governance: 'requests', setup: 'connections', google: 'connections' }
+/* "services" is the name the tab carries on screen; it was missing, so /settings/services fell back to home (cowork round, 1 December). */
+export const TAB_ALIAS = { governance: 'requests', setup: 'connections', google: 'connections', services: 'connections' }
 
 /*
   An address that names a PART of a tab, not only the tab. /settings/google opens Services and brings the Google tile into
