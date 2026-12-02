@@ -6403,8 +6403,14 @@ function plainDetail(text) {
     Google's permission addresses are not for a person to read (stress test of 23 November 2026: "scopes: https://www.googleapis.com/
     auth/calendar.events …" was printed on the Services row). The sentence keeps what it says, and the addresses are dropped.
   */
-  const withoutScopes = t.replace(/;?\s*scopes?:\s*[^.]*$/i, '').trim()
-  return withoutScopes === '' ? 'Connected.' : withoutScopes.replace(/https?:\/\/\S+/g, '').replace(/\s{2,}/g, ' ').trim()
+  /*
+    To the end of the text, URLs and all (QA round of 2 December 2026): the pattern stopped at the first full stop, and every
+    address has one, so "connected; scopes: https://www.googleapis.com/…" was printed whole on the Google card.
+  */
+  const withoutScopes = t.replace(/;?\s*scopes?:.*$/is, '').trim()
+  const plain = withoutScopes.replace(/https?:\/\/\S+/g, '').replace(/\s{2,}/g, ' ').trim()
+  if (plain === '' || /^connected\.?$/i.test(plain)) return 'Connected.'
+  return `${plain[0].toUpperCase()}${plain.slice(1)}`
 }
 
 function healthTab() {
@@ -7118,7 +7124,7 @@ function connectionsTab() {
       tint: gmailMark.tint,
       tone: gTone[0],
       word: gTone[1],
-      detail: [ledGoogle?.detail ?? '', 'One Google sign-in covers Gmail, Google Drive and Google Calendar.'].filter((x) => x !== '').join(' '),
+      detail: [plainDetail(ledGoogle?.detail ?? ''), 'One Google sign-in covers Gmail, Google Drive and Google Calendar.'].filter((x) => x !== '').join(' '),
       action: gAction,
     }),
     tile({
@@ -7995,6 +8001,25 @@ function settingsSheet() {
     sheet(v, true)
   }
 
+  /*
+    A DECISION ON THE REQUESTS AND MEMORY TABS IS SAID WHERE IT CAN BE SEEN (QA round of 2 December 2026, handover §5 items 5
+    and 6). "Forget this" and "Decline" were reported as doing nothing, and as saying no word at all: the sentence `attempt`
+    writes beside the button is wiped by the redraw that follows a success, and a refusal was written beside a card that a
+    refresh may already have replaced. The outcome is said on the body as well, where a redraw cannot take it away.
+  */
+  const decided = async (b, working, run, doneWords) => {
+    const result = await attempt(b, working, run, doneWords)
+    if (result === null) {
+      const said =
+        b.closest('[data-saidwrap]')?.querySelector('[data-said]') ?? b.parentElement?.querySelector('[data-said]')
+      const why = String(said?.textContent ?? '').trim()
+      settingsUi.toast(why === '' ? 'That did not go through, so nothing was changed. Try again in a moment.' : why, 'warn')
+    } else {
+      settingsUi.toast(typeof doneWords === 'function' ? doneWords(result) : doneWords)
+    }
+    return result
+  }
+
   const applyBehaviour = async (el, via, value) => {
     const [kind, name] = String(via ?? '').split(':')
     const done = await attempt(el, 'Saving…', () => {
@@ -8283,7 +8308,7 @@ function settingsSheet() {
       }
       // One card can stand for several recorded rows (A19c); each is retracted in turn.
       const ids = String(b.dataset.retract ?? '').split(',').filter((x) => x !== '')
-      const done = await attempt(b, 'Retracting…', async () => {
+      const done = await decided(b, 'Retracting…', async () => {
         for (const id of ids) await act('lesson_retract', { p_lesson_id: id })
         return true
       }, 'Retracted.')
@@ -8316,7 +8341,7 @@ function settingsSheet() {
       ) {
         return
       }
-      const done = await attempt(b, 'Saving…', () =>
+      const done = await decided(b, 'Saving…', () =>
         act('proposal_decide', { p_proposal_id: id, p_state: verdict }),
         verdict === 'open' ? 'Reopened.' : `${verdict[0].toUpperCase()}${verdict.slice(1)}.`)
       if (done) await afterGovernance()
@@ -8368,7 +8393,7 @@ function settingsSheet() {
         })
         if (reason === null) return
       }
-      const done = await attempt(b, 'Saving…', () =>
+      const done = await decided(b, 'Saving…', () =>
         act(
           yes ? 'approve_tool' : 'decline_tool',
           yes ? { p_request_id: id } : { p_request_id: id, p_reason: reason },
@@ -8395,7 +8420,7 @@ function settingsSheet() {
       ) {
         return
       }
-      const done = await attempt(b, 'Saving…', () => act('revoke_tool', { p_slug: slug, p_tool: tool }), 'Taken back.')
+      const done = await decided(b, 'Saving…', () => act('revoke_tool', { p_slug: slug, p_tool: tool }), 'Taken back.')
       if (done) await afterGovernance()
     })
   }
@@ -8407,7 +8432,7 @@ function settingsSheet() {
   */
   for (const b of v.querySelectorAll('[data-reopen]')) {
     b.addEventListener('click', async () => {
-      const done = await attempt(
+      const done = await decided(
         b,
         'Saving…',
         () => act('withdraw_refusal', { p_blocker_id: String(b.dataset.reopen) }),
@@ -8459,7 +8484,7 @@ function settingsSheet() {
       ) {
         return
       }
-      const done = await attempt(b, yes ? 'Saving…' : 'Declining…', () =>
+      const done = await decided(b, yes ? 'Saving…' : 'Declining…', () =>
         act('suggestion_decide', { p_suggestion_id: id, p_accept: yes }),
         yes ? 'The team will be shown this.' : 'Declined.')
       if (done) await afterGovernance()

@@ -223,13 +223,39 @@ export const mayAct = async (
   const parsedLevel = typeof parsed.action_level === 'number' ? parsed.action_level : null
   const mayChange =
     verdict === 'proceed' && parsed.approved !== true && (parsedLevel === null || parsedLevel >= 1)
-  const degraded =
+  let degraded =
     mayChange && judged !== null
       ? degradeForFallback(
           { verdict, actionLevel: parsedLevel, approved: parsed.approved === true },
           await fallbackServedTurn(db, judged),
         )
       : { verdict, degraded: false }
+  /*
+    HIS YES TO THIS EXACT ACTION LIFTS THE BACKUP-MODEL QUESTION (QA round of 2 December 2026, handover §5 item 5).
+
+    `authorize_effect` reports `approved` only when its own verdict was `ask`. At an autonomy where the policy says `proceed`,
+    an answer already given is never looked at, so the downgrade above turned every resume back into `ask` and raised the
+    same question again: "write the brief for Grant" was answered "Yes, do it" at 14:45:32 and asked again, same job, same
+    fingerprint, at 14:45:34. "Yes, do it" looked like a button that did nothing. The answer is read here, for the running
+    job and this fingerprint only (the same `app.action_answer` the policy reads), and only when the downgrade applied.
+  */
+  let answeredYes = false
+  if (
+    degraded.degraded &&
+    where.job !== undefined &&
+    where.job !== null &&
+    typeof where.fingerprint === 'string'
+  ) {
+    const { rows: answered } = await db
+      .execute(
+        `select app.action_answer(${lit(where.job)}::uuid, ${lit(where.fingerprint)}, ${
+          typeof where.legacyFingerprint === 'string' ? lit(where.legacyFingerprint) : 'null'
+        }) as a`,
+      )
+      .catch(() => ({ rows: [] as Record<string, unknown>[] }))
+    answeredYes = answered[0]?.a === 'yes'
+    if (answeredYes) degraded = { verdict, degraded: false }
+  }
 
   const s = parsed.standing
   return {
@@ -243,7 +269,7 @@ export const mayAct = async (
     actionLevel: typeof parsed.action_level === 'number' ? parsed.action_level : null,
     autonomy: typeof parsed.autonomy === 'string' ? parsed.autonomy : null,
     askedFor: parsed.asked_for === true,
-    approved: parsed.approved === true,
+    approved: parsed.approved === true || answeredYes,
     declined: parsed.declined === true,
     remembered: parsed.remembered === true,
     reason: degraded.degraded

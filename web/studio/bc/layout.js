@@ -1425,6 +1425,9 @@ export const layout = (slug) => {
   })
 }
 
+/** Which modules on this page the person placed themselves (the rest follow the automatic layout). */
+export const pinnedOn = (slug) => pinnedIds(doc(slug))
+
 /** The document with every module's rectangle written out. Who arranged each one (`placed`) is kept as it was. */
 const materialised = (slug) => {
   const d = doc(slug)

@@ -70,6 +70,13 @@ const hide = () => {
  */
 const wording = (result) => {
   if (typeof result?.note === 'string' && result.note !== '') return result.note
+  /*
+    A to-do's state change carries no note, only the state it is now in. A removal (cancelled) said "Done", which read as the
+    task having been completed (QA round of 2 December 2026, A5). The state the office returned is named instead.
+  */
+  if (result?.state === 'cancelled') return 'Removed.'
+  if (result?.state === 'todo' || result?.state === 'open') return 'Reopened.'
+  if (result?.state === 'done') return 'Done.'
   return 'Done'
 }
 
@@ -85,6 +92,24 @@ const wording = (result) => {
   A change made on this page, not by the office (stress test LAY-02): a module moved or resized. The same strip, and the
   same eleven seconds, but the undo is the page's own, so it does not go to the office.
 */
+/*
+  A WORD AND NOTHING TO TAKE BACK (QA round of 2 December 2026, A5). Adding a to-do, adding a list, saving a layout and putting
+  a module back said nothing at all: the sentence written beside the button went with the redraw that showed the result. The
+  same strip says it, without an Undo, for the same eleven seconds.
+*/
+export function note(text) {
+  const bar = el()
+  if (bar === null) return
+  hide()
+  bar.hidden = false
+  bar.innerHTML = `<span class="undoword"></span>
+    <button class="undoshut" data-undo-dismiss type="button" aria-label="Dismiss">&times;</button>`
+  const word = bar.querySelector('.undoword')
+  if (word !== null) word.textContent = String(text)
+  timer = setTimeout(hide, SHOWN)
+  bar.querySelector('[data-undo-dismiss]')?.addEventListener('click', hide)
+}
+
 export function offerLocal(text, onUndo) {
   const bar = el()
   if (bar === null) return

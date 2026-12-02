@@ -350,6 +350,9 @@ const FORBIDDEN = ['chat', 'sources']
   await page.waitForTimeout(150)
   await page.locator('[data-bc-modoff="documents"]').click()
   await page.waitForTimeout(300)
+  /* Reset view lives in the arrange menu (the plus at the board's top left, 20 October 2026), so the menu is opened first. */
+  await page.locator('[data-bc-plus]').click()
+  await page.waitForTimeout(150)
   await page.locator('[data-bc-viewreset]').click()
   await page.waitForTimeout(300)
   check(

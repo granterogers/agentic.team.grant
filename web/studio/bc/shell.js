@@ -428,10 +428,15 @@ const menuPanel = () => {
  */
 const workTools = () => {
   const s = state()
-  if (s.view !== 'project' || s.tab !== 'overview') return ''
+  /*
+    EVERY PAGE OF A PROJECT, not only its board (QA round of 2 December 2026, handover §5 item 9: Chat with Team and the
+    microphone disappeared on To-dos, Docs and Team). Talking to the team is not a board feature. Off the board the row has
+    no zoom and no put-back chips, which belong to the board.
+  */
+  if (s.view !== 'project') return ''
   const p = project()
   if (p === null || p === undefined) return ''
-  return compose.chosen() === 'c' ? compose.workTools(p) : ''
+  return compose.chosen() === 'c' ? compose.workTools(p, s.tab === 'overview') : ''
 }
 
 /*

@@ -67,6 +67,16 @@ export const lists = (p) => {
   for (const m of p.modules ?? []) {
     named.set(m.id ?? m.name, { id: String(m.id ?? m.name), name: m.name, tasks: [] })
   }
+  /*
+    A LIST IS A MILESTONE TASK, so the office's milestones ARE the lists (QA round of 2 December 2026, handover §5 item 1).
+    No office section sends `modules`, so a list saved with "New list" (a milestone, 0171) was never shown: the button said
+    "Adding…" and the list vanished. Every milestone on the project is a list, and its children are its to-dos.
+  */
+  for (const m of p.tasks ?? []) {
+    if (m.milestone !== true || m.id === undefined || m.id === null) continue
+    if (m.state_raw === 'cancelled' || named.has(m.id)) continue
+    named.set(m.id, { id: String(m.id), name: String(m.title ?? ''), tasks: [] })
+  }
   const loose = []
   for (const t of tasks) {
     const bucket = t.parent !== null && t.parent !== undefined ? named.get(t.parent) : undefined

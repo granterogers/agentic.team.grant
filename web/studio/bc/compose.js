@@ -366,7 +366,7 @@ export const setRestoreRefused = (words) => {
   the freeform workspace can draw it INSIDE the shell's top bar, as one row with the project's name and the office
   controls, instead of as a second band under it (Grant, 10 October: the top of the screen took too much height).
 */
-const headRow = (p, extra = '') => {
+const headRow = (p, extra = '', onBoard = true) => {
   return `<div class="bcheadrow">
       ${extra}
       <span class="bcheadacts">
@@ -474,10 +474,15 @@ const headRow = (p, extra = '') => {
               hidden on the board itself; a second way in was a menu entry that
               opened a panel to do what the page does.
             -->
-            <div class="bcmenuzoom" role="none">
+            ${
+              /* Zoom is the board's; on a project's other pages there is nothing to zoom. */
+              onBoard
+                ? `<div class="bcmenuzoom" role="none">
               <span class="bcmi-t">Zoom</span>
               ${dock(p)}
-            </div>
+            </div>`
+                : ''
+            }
             <button type="button" role="menuitem" data-bc-look="1"><span class="bcmi-t">Appearance</span><span class="bcmi-d">Colours, theme and how this page looks</span></button>
             <button type="button" role="menuitem" data-bc-expand="team"><span class="bcmi-t">The team</span><span class="bcmi-d">Who works on this project, and their roles</span></button>
             <button type="button" role="menuitem" data-bc-sources="1"><span class="bcmi-t">Sources</span><span class="bcmi-d">Where the material comes from: Drive, Notion, notebooks and links</span></button>
@@ -526,8 +531,13 @@ const head = (p, extra = '', inBar = false) => {
  * The freeform workspace's tools, for the shell's top bar: the counters, the workspace dock, Chat with Team, the
  * microphone and the project menu. One row with the project's name and the office controls.
  */
-export const workTools = (p) =>
-  `<div class="bcworktools" data-bc-hue="${esc(p.iconHue ?? p.hue ?? '')}" data-bc-livehost>${headRow(p, `<div class="bcworkbar">${offChips(p)}</div>`)}</div>`
+export const workTools = (p, onBoard = true) =>
+  `<div class="bcworktools" data-bc-hue="${esc(p.iconHue ?? p.hue ?? '')}" data-bc-livehost>${headRow(
+    p,
+    /* Empty off the board, but still there: it is the stretch that keeps Chat and the microphone at the right. */
+    `<div class="bcworkbar">${onBoard ? offChips(p) : ''}</div>`,
+    onBoard,
+  )}</div>`
 
 
 /*

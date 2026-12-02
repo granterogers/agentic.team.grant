@@ -242,17 +242,36 @@ export const wireStage = (root, ctx) => {
   fitNow.title = 'Bring every module and note into view'
   board.append(fitNow)
   fitNow.addEventListener('click', () => {
+    board.scrollTop = 0
+    board.scrollLeft = 0
     setView(grid.fitView([...grid.layout(slug), ...grid.postits(slug)], board.clientWidth, board.clientHeight))
   })
+  /* Scrolling the board can bring a module into view or take one out of it. */
+  board.addEventListener('scroll', () => updateFitNow(), { passive: true })
   function updateFitNow() {
     if (stacked()) {
       fitNow.hidden = true
       return
     }
-    const rects = [...grid.layout(slug), ...grid.postits(slug)]
+    const pins = grid.pinnedOn(slug)
+    const rects = [
+      ...grid.layout(slug).map((m) => ({ ...m, mine: pins.has(m.id) })),
+      ...grid.postits(slug).map((n) => ({ ...n, mine: true })),
+    ]
     const left = -view.x / view.zoom
     const right = (board.clientWidth - view.x) / view.zoom
-    fitNow.hidden = !rects.some((r) => r.x < left - 1 || r.x + r.w > right + 1)
+    /*
+      Up and down count too (QA round of 2 December 2026, handover §5 item 3): a module dragged below the bottom edge left the
+      button hidden, because only the left and right edges were compared. The board scrolls, so what is visible is measured
+      from its scroll position. Vertically it counts only what the person placed (a dragged module, a note) and only when it
+      is wholly out of sight: the automatic layout is taller than the window by design and the board scrolls to it, so the
+      button would otherwise show on every load.
+    */
+    const top = (board.scrollTop - view.y) / view.zoom
+    const bottom = (board.scrollTop + board.clientHeight - view.y) / view.zoom
+    fitNow.hidden = !rects.some(
+      (r) => r.x < left - 1 || r.x + r.w > right + 1 || (r.mine && (r.y >= bottom || r.y + r.h <= top)),
+    )
   }
 
   const commitView = () => {
@@ -421,7 +440,8 @@ export const wireStage = (root, ctx) => {
     } else {
       grid.place(slug, was.id, was.next)
       // The way back, for this change (stress test LAY-02). Ctrl+Z does the same while the canvas has focus.
-      undo.offerLocal('Moved.', () => {
+      // A resize says so (QA round of 2 December 2026, A5: it said "Moved.").
+      undo.offerLocal(was.kind === 'size' ? 'Resized.' : 'Moved.', () => {
         grid.undoLayout(slug)
         paintAll()
       })
@@ -529,7 +549,7 @@ export const wireStage = (root, ctx) => {
         ? { w: now.w + step[0], h: now.h + step[1] }
         : { x: now.x + step[0], y: now.y + step[1] }
       grid.place(slug, id, want)
-      undo.offerLocal('Moved.', () => {
+      undo.offerLocal(e.shiftKey ? 'Resized.' : 'Moved.', () => {
         grid.undoLayout(slug)
         paintAll()
       })
@@ -540,10 +560,16 @@ export const wireStage = (root, ctx) => {
   }
 
   /* Putting one back, from the chips that appear when something is off the page. */
-  for (const b of dock.querySelectorAll('[data-bc-arr-on]')) {
+  /*
+    The chips sit in the work bar (compose.js `offChips`), not in the zoom dock, so they are looked for on the whole page (QA round of
+    2 December 2026: "+ People" did nothing, because it was looked for in the dock only and never wired).
+  */
+  for (const b of document.querySelectorAll('[data-bc-arr-on]')) {
     b.addEventListener('click', () => {
-      grid.add(slug, b.dataset.bcArrOn)
+      const back = b.dataset.bcArrOn
+      grid.add(slug, back)
       ctx.render()
+      if (grid.layout(slug).some((m) => m.id === back)) undo.note(`${NAMES[back] ?? 'The module'} is back on this page.`)
     })
   }
 
@@ -604,6 +630,9 @@ export const wireStage = (root, ctx) => {
     globalThis.setTimeout(() => {
       stageEl.classList.remove('bcstage--zooming')
     }, 260)
+    /* fitView places everything from the board's top-left corner, so a scrolled board is scrolled back first. */
+    board.scrollTop = 0
+    board.scrollLeft = 0
     setView(grid.fitView([...grid.layout(slug), ...grid.postits(slug)], board.clientWidth, board.clientHeight))
   })
 
@@ -830,13 +859,42 @@ export const wireStage = (root, ctx) => {
     const drawn = pop.getBoundingClientRect()
     const w = drawn.width > 0 ? drawn.width : pop.offsetWidth
     const h = drawn.height > 0 ? drawn.height : pop.offsetHeight
-    const vw = globalThis.innerWidth ?? 1200
-    const vh = globalThis.innerHeight ?? 800
+    /*
+      The window WITHOUT its scrollbar (QA round of 2 December 2026, handover §5 item 4: the Layouts panel was cut off at 1440 px).
+      innerWidth counts a scrollbar the panel cannot be drawn under, so its right edge went beneath it.
+    */
+    const vw = document.documentElement?.clientWidth || globalThis.innerWidth || 1200
+    const vh = document.documentElement?.clientHeight || globalThis.innerHeight || 800
     const left = Math.max(6, Math.min(vw - w - 6, a.right - w))
     const below = a.bottom + 6
-    const top = below + h > vh - 6 ? Math.max(6, a.top - h - 6) : below
+    const roomBelow = vh - 6 - below
+    const roomAbove = a.top - 12
+    /* Below when it fits; otherwise on whichever side has more room, and never taller than that room: it scrolls inside. */
+    const goBelow = h <= roomBelow || roomBelow >= roomAbove
+    const room = Math.max(120, goBelow ? roomBelow : roomAbove)
+    if (h > room) {
+      pop.style.maxHeight = `${String(Math.round(room))}px`
+      pop.style.overflowY = 'auto'
+    }
+    const shown = Math.min(h, room)
+    const top = goBelow ? below : Math.max(6, a.top - shown - 6)
     pop.style.left = `${String(Math.round(left))}px`
     pop.style.top = `${String(Math.round(top))}px`
+    /*
+      AND CHECKED WHERE IT LANDED. On the owner's page the Layouts panel still opened almost wholly past the right edge, which
+      the sums above cannot do on the window they measure, so the window the person actually sees (the visual viewport, when
+      the page is zoomed) is asked again once the panel is drawn and its entry animation has run, and the panel is moved in.
+    */
+    const keepInView = () => {
+      if (!pop?.isConnected) return
+      const seenW = Math.min(vw, globalThis.visualViewport?.width ?? vw)
+      const seenH = Math.min(vh, globalThis.visualViewport?.height ?? vh)
+      const r = pop.getBoundingClientRect()
+      if (r.right > seenW - 6 || r.left < 6) pop.style.left = `${String(Math.round(Math.max(6, seenW - r.width - 6)))}px`
+      if (r.bottom > seenH - 6 && r.height < seenH - 12) pop.style.top = `${String(Math.round(Math.max(6, seenH - r.height - 6)))}px`
+    }
+    globalThis.requestAnimationFrame?.(keepInView)
+    pop.addEventListener('animationend', keepInView, { once: true })
     return pop
   }
 
@@ -1044,7 +1102,11 @@ export const wireStage = (root, ctx) => {
     p.querySelector('form[data-save]')?.addEventListener('submit', (ev) => {
       ev.preventDefault()
       const name = ev.target.querySelector('input').value
-      if (grid.saveLayout(slug, name) !== '') again()
+      const saved = grid.saveLayout(slug, name)
+      if (saved !== '') {
+        again()
+        undo.note(`Layout “${saved}” saved.`)
+      }
     })
     for (const f of p.querySelectorAll('form[data-rename]')) {
       f.querySelector('input')?.focus()

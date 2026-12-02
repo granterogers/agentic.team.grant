@@ -66,6 +66,23 @@
     linear-gradient(180deg, color-mix(in srgb, color-mix(in srgb, var(--bc-text-strong) 6%, var(--bc-surface)) var(--bc-glass-keep), transparent) 0%, color-mix(in srgb, var(--bc-surface) var(--bc-glass-keep), transparent) 40%, color-mix(in srgb, color-mix(in srgb, var(--bc-canvas) 20%, var(--bc-surface)) var(--bc-glass-keep), transparent) 100%);
 }
 
+/*
+  MENUS ARE READ, SO THEY STAY NEARLY SOLID (QA round of 2 December 2026, handover §5 item 10: module text showed through the
+  "…" and ☰ menus in the dark theme). A menu is rows of text over a board full of text; at the rich glass setting 18% of what
+  is behind it came through. Menus and popovers keep at least 96% of their surface whatever the glass setting, with the same
+  frosting, so the setting still shows on the larger sheets.
+*/
+:root[data-experience='basecamp'] { --bc-menu-keep: 97%; }
+:root[data-experience='basecamp'][data-glass='rich'] { --bc-menu-keep: 96%; }
+:root[data-experience='basecamp'][data-glass='off'] { --bc-menu-keep: 100%; }
+[data-experience='basecamp'] :is(.bcmenupanel, .bcmenu, .bcpop),
+[data-experience='basecamp'][data-glass] :is(.bcmenupanel, .bcmenu, .bcpop),
+:root[data-experience='basecamp']:not([data-glass]) :is(.bcmenupanel, .bcmenu, .bcpop) {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, color-mix(in srgb, var(--bc-text-strong) 6%, var(--bc-surface)) var(--bc-menu-keep), transparent) 0%, color-mix(in srgb, var(--bc-surface) var(--bc-menu-keep), transparent) 40%, color-mix(in srgb, color-mix(in srgb, var(--bc-canvas) 20%, var(--bc-surface)) var(--bc-menu-keep), transparent) 100%);
+  background-color: color-mix(in srgb, var(--bc-surface) var(--bc-menu-keep), transparent);
+}
+
 /* The Look picker in Settings > Appearance: four cards, each a small canvas with a module face on it. */
 #settings .st-looks {
   display: grid;

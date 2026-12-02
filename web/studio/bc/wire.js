@@ -86,6 +86,7 @@ import * as docthumbs from './docthumbs.js'
 import * as styleForm from './style.js'
 import * as expand from './expand.js'
 import { wireStage } from './stage.js'
+import * as undoBar from '../undo.js'
 import * as contacts from './contacts.js'
 import * as todos from './todos.js'
 import * as docorder from './docorder.js'
@@ -989,6 +990,7 @@ export const wire = (root) => {
 
 
   wireTasks(root)
+  keepOpenForms(root)
   wireOutputs(root)
   wireSearch(root)
   wireDocs(root)
@@ -2785,6 +2787,52 @@ const form = (el, root) => {
   return root.querySelector('[data-bc-taskform]')
 }
 
+/*
+  AN OPEN FORM SURVIVES A REDRAW (QA round of 2 December 2026, "the page re-renders every few seconds, which closed the open New
+  list form once without input"). Whether an add form is open lived only in the DOM, so the office's next answer redrew the
+  page and closed it, taking what had been typed with it. The open forms, their text and the field that had focus are kept
+  here, by form, and put back after every draw. A form closed by Cancel or by a save is forgotten.
+*/
+const openForms = new Map()
+const formKey = (f) =>
+  `${String(ctx.state?.project ?? '')}|${f.matches('[data-bc-listform]') ? 'list' : `task:${f.dataset.bcTaskform ?? ''}`}`
+const keepOpenForms = (root) => {
+  for (const f of root.querySelectorAll('[data-bc-listform], [data-bc-taskform]')) {
+    const key = formKey(f)
+    const kept = openForms.get(key)
+    if (kept !== undefined) {
+      f.hidden = false
+      for (const i of f.querySelectorAll('input, select, textarea')) {
+        const k = i.id || i.name
+        if (k !== '' && kept.values[k] !== undefined) i.value = kept.values[k]
+      }
+      if (kept.focused !== null) {
+        const back = f.querySelector(`#${CSS.escape(kept.focused)}`)
+        if (back instanceof HTMLElement) {
+          back.focus()
+          if (back instanceof HTMLInputElement && back.type === 'text') back.setSelectionRange(back.value.length, back.value.length)
+        }
+      }
+    }
+    const remember = () => {
+      if (f.hidden) {
+        openForms.delete(key)
+        return
+      }
+      const values = {}
+      for (const i of f.querySelectorAll('input, select, textarea')) {
+        const k = i.id || i.name
+        if (k !== '') values[k] = i.value
+      }
+      const active = document.activeElement
+      openForms.set(key, { values, focused: active instanceof HTMLElement && f.contains(active) && active.id !== '' ? active.id : null })
+    }
+    f.addEventListener('input', remember)
+    f.addEventListener('focusin', remember)
+    new MutationObserver(remember).observe(f, { attributes: true, attributeFilter: ['hidden'] })
+  }
+}
+
 const wireTasks = (root) => {
   for (const b of root.querySelectorAll('[data-bc-addtask]')) {
     b.addEventListener('click', () => {
@@ -2895,6 +2943,7 @@ const wireTasks = (root) => {
         for (const i of f.querySelectorAll('input')) i.value = ''
         f.hidden = true
         await ctx.refresh()
+        undoBar.note(`Added “${title}”.`)
       }
     })
   }
@@ -2953,6 +3002,17 @@ const wireTasks = (root) => {
 
   const listForm = () => root.querySelector('[data-bc-listform]')
 
+  /*
+    ENTER IN THE LIST NAME ADDS THE LIST, IN PLACE (QA round of 2 December 2026, handover §5 item 1). The form had no submit
+    listener, so Enter did a native submission and the whole page reloaded. Enter now presses "Add this list".
+  */
+  for (const f of root.querySelectorAll('[data-bc-listform]')) {
+    f.addEventListener('submit', (e) => {
+      e.preventDefault()
+      f.querySelector('[data-bc-listsave]')?.click()
+    })
+  }
+
   for (const b of root.querySelectorAll('[data-bc-addlist]')) {
     b.addEventListener('click', () => {
       const f = listForm()
@@ -3003,6 +3063,7 @@ const wireTasks = (root) => {
         for (const i of f.querySelectorAll('input')) i.value = ''
         f.hidden = true
         await ctx.refresh()
+        undoBar.note(`List “${name}” added.`)
       }
     })
   }
