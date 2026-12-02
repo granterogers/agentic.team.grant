@@ -25,7 +25,7 @@ work. This table is the current state; each line names the evidence.
 | Replies stack under the wrong question | Closed | 0.123.0 (P3): a late answer names the question it answers. |
 | Triple submit; the same words under two message ids | Closed | Browser guard (0.123.0) and migration 1130 / ADR-0080 (0.136.0). |
 | A message sent and reloaded within a second is lost | Unconfirmed | 0.117.18 sends with `keepalive` (`web/studio/chat.js`); 0.117.3 found the earlier "vanishing" was a test closing the dock. Never reproduced since; not proven in a live browser. |
-| Replies are slow | Partly closed | Pickup fixed in 0.128.0 (0.6 s, was up to 170 s). The model call (4 to 11.5 s on the free model) and about 22 single database reads remain: see "Model answer time" below. |
+| Replies are slow | Partly closed | Pickup fixed in 0.128.0 (0.6 s, was up to 170 s). What remains is the model call (3.3 calls a reply, median 1.55 s each); a faster host or model is priced in "Model answer time" below and is the owner's decision. The remaining database reads cost about 0.2 s. |
 | The office answers overdue or blocked questions wrongly | Closed | 0.117.0 corrects them in code; confirmed live in 0.117.5. |
 
 ## Decided and cleared, 2 December 2026 (on the owner's instruction to settle these without him)
@@ -123,7 +123,14 @@ and Telegram's webhook); it goes live with their next deploy.
 **Priced, 2 December 2026 (night): what a faster reply would cost.** Measured from `public.inference_usage` over 14 days:
 openai/gpt-oss-120b served 935 of 971 good calls; median 1.55 s and 90th percentile 3.7 s a call; 3.3 calls, 5,851 tokens in
 and 846 out per reply; about 20 replies a day. It is **not free**: it cost $0.18 over those 14 days, about $0.0004 a reply.
-14% of calls failed and were retried (71 malformed, 48 provider errors, 38 empty, 5 transport), each retry costing about another call.
+162 calls failed in those 14 days (71 malformed, 48 provider errors, 38 empty, 5 transport), but 158 of them fell on 22 to 24
+November, a burst of testing on free models; from 25 November to 2 December 4 of about 370 calls failed (about 1%). Retries are
+not where the time goes.
+
+**The remaining single reads are not worth batching now.** The 22 one-at-a-time reads were costed at about 100 ms each from a
+probe running in us-east-1. Since the region pin (0.128.0) the worker runs beside the database and a statement takes about 10 ms,
+so those reads cost about 0.2 s of a reply. Restructuring the 7,900-line handler for that is not worth its risk; the
+"Not done" list in the next section is kept as the map if it is ever wanted.
 The office's ceiling in `public.providers` (openrouter: $0.20 per million in, $1.00 out, $0.01 a call) shuts out the two
 fastest hosts of the SAME model. Prices are OpenRouter's public list that night; monthly figures assume 600 replies.
 

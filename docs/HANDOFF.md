@@ -1,3 +1,14 @@
+> ## 2026-12-02 (late night) - HOUSEKEEPING (0.139.0 to 0.140.0)
+>
+> - `docs/known-problems.md` opens with a status table for every older "still open" item, each with its evidence.
+> - Migration 1130 was checked live on the Sample Office: three identical typed posts at once gave one command and one job.
+> - GROQ_API_KEY is retired from `npm run inventory`. It was in no store the office holds; the owner deletes it from his own
+>   environment file if it is there.
+> - A faster reply is priced in `docs/known-problems.md` ("Model answer time"). The $0.20/M prompt ceiling excludes Cerebras
+>   and Groq for the same model. Nothing is applied: it is the owner's decision.
+> - Not done, on purpose: batching the last single reads (about 0.2 s a reply since the region pin). A unit test failed once at
+>   about 20:43 UTC and did not recur in ten runs, four of them under double load; its name was not captured.
+>
 > ## 2026-12-02 (night) - SLACK AND TELEGRAM REDEPLOYED, AND THE FOUR LEFTOVERS (0.136.0, migration 1130)
 >
 > 1. **Slack and Telegram redeployed** with the region pin (telegram-webhook v814, slack-events v793; see
