@@ -6,6 +6,24 @@ something is unknown, it says unknown rather than guessing.
 Ordered by what would hurt most. `npm run inventory` regenerates the credential
 half of this live, and is the thing to trust when this file and it disagree.
 
+## QA round of 2 December 2026: released in 0.123.0, and what is still open
+
+**Released (main e94910d8, worker v1135, page dpl_6GUsXXn52v5vYQEyTLCvCaPK8zrE, migrations 1124 and 1125):** the P1 trust items, P2
+(notebook creation, web search), P3 (nothing to write from, which question an answer answers), and the P4 interface items 1 to 6, 9, 10, 12
+and 15. Triple submit is stopped in the browser: the same words to the same project within 3 s, while the first is still going out, are
+one message (`web/studio/chat.js`). The office still treats the same words under two message ids as two commands.
+
+**Still open:**
+- 768 px top bar: three rows, but only with the signed-in counters (item 7).
+- Phone truncation (item 8).
+- The chat dock covers buttons (item 11).
+- Search by date (item 13).
+- Activity shows empty rows and "A former team member" (item 14).
+- Project settings stays on "Reading the office…" (item 16).
+- The stale heading after a rename is not verified (item 17).
+- P5 speed (see below).
+- `verify:basecamp-home` has 5 failures that were there before this work (confirmed with the UI changes stashed).
+
 ## Model answer time: batching in progress (2 December 2026, 0.117.27 on the branch and worker v1129)
 
 **Done, live on worker v1129:**

@@ -1,3 +1,15 @@
+> ## 2026-12-02 - QA ROUND OF 2 DECEMBER: FIXES RELEASED (0.123.0, `main` e94910d8, worker v1135, page dpl_6GUsXXn52v5vYQEyTLCvCaPK8zrE)
+>
+> On the owner's instruction to release, these were merged to `main` and deployed.
+> - Migrations 1124 and 1125 were applied. 1124: a personal task keeps its project. 1125: an approval to-do reads "Say yes or no: ...".
+> - Trust fixes (P1). Record claims are checked against what the turn wrote. "Files you uploaded" is said only when there are some. Other projects' material no longer leaks into a project. "Forget that" withdraws a rule. A bare "No" declines. Step names are said in words. Triple submit is stopped in the browser (`web/studio/chat.js`). The server-side echo guard was reverted because it broke the proven rule that the same words under two message ids are two commands.
+> - P2: notebook creation and the web-search 202.
+> - P3: nothing-to-write-from is said before anything is promised. An answer that arrives late names the question it answers.
+> - P4 interface fixes from handover section 5: New list on Enter, the People chip, Fit, the Layouts panel, menus kept in view, feedback words, and "Yes, do it" lifting the backup-model question.
+>
+> Gates: `verify:critical` 75/75 (3,741 assertions), unit 7,942, lint, typecheck, secrets, migrations and deployment-state all clean. Four proofs were updated for intended behaviour, with no control weakened (see commit e94910d8).
+> Still open: the P4 items 7, 8, 11, 13, 14, 16 and 17 in `docs/handover/HANDOVER-2026-12-03.md`, and P5 (speed). Owner decisions: which calendar setting is intended, and "documents" vs "stored records". The QA items in production stay until the owner confirms each one.
+>
 > ## 2026-10-09 (second run) - LIVE-CODE RECONCILIATION AND RECOVERY VERIFICATION: STILL B, CONDITIONAL GO (branch `claude/v1-integration-main-2026-10-09`, NOT merged, NOT deployed)
 >
 > The "live literals missing from the candidate" were an artefact of the first scanner (it read regular expressions as strings). `scripts/release/reconcile-live.ts` reproduces each function's upload from a source tree and compares ordered canonical syntax trees with the captured live bundle:
