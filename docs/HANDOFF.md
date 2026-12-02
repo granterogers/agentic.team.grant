@@ -1,3 +1,7 @@
+> ## 2026-12-02 (later) - ACTIVITY AND SEARCH (0.126.0, `main` 774ba3e8, page dpl_E628Kpfk6ijPLZGHqR9rSqG41E7e, migration 1126)
+>
+> Item 14: migration 1126 makes `finding.committed` and `job.committed` diagnostic in the activity taxonomy, so the worker's commit receipts no longer fill the owner's Activity. The office actor reads as Team HQ. Item 13: search no longer prints machine names. Critical gate 75/75. activity-gateway, activity-indexes and activity-ledger-review (extended tier) fail the same way with and without 1126; they were already failing and are not fixed here.
+>
 > ## 2026-12-02 - QA ROUND OF 2 DECEMBER: FIXES RELEASED (0.123.0, `main` e94910d8, worker v1135, page dpl_6GUsXXn52v5vYQEyTLCvCaPK8zrE)
 >
 > On the owner's instruction to release, these were merged to `main` and deployed.

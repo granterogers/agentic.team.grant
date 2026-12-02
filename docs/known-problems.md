@@ -17,8 +17,8 @@ one message (`web/studio/chat.js`). The office still treats the same words under
 - 768 px top bar: three rows, but only with the signed-in counters (item 7).
 - Phone truncation (item 8).
 - The chat dock covers buttons (item 11).
-- Search by date (item 13).
-- Activity shows empty rows and "A former team member" (item 14).
+- Search by date (item 13). Its internal labels are fixed in 0.126.0; searching by a date still finds nothing (it needs the server's search to read dates).
+- Activity (item 14) is fixed in 0.126.0 with migration 1126: the worker's commit receipts (4,743 of 4,771 ledger rows in 14 days) are diagnostic, and the office is named Team HQ.
 - Project settings stays on "Reading the office…" (item 16).
 - The stale heading after a rename is not verified (item 17).
 - P5 speed (see below).
