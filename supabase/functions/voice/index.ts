@@ -549,6 +549,21 @@ Deno.serve(async (request: Request): Promise<Response> => {
     const prior = (await found?.json().catch(() => [])) as { command_id?: string }[] | undefined
     commandId = prior?.[0]?.command_id
   }
+  if (commandId === undefined && attempt.ok) {
+    /*
+      AN ECHO (1130). The same person sent the same words to the same project on this channel within three seconds, while
+      the first was still going out (no job, not yet answered): the office did not file it, and it is that first command.
+      Answering with it gives the page the same acknowledgement and, below, the same job, since both steps are idempotent.
+    */
+    const echoed = await rpc('echoed_command', {
+      p_office: office,
+      p_actor: speaker.actor,
+      p_channel: originChannel,
+      p_project: stated,
+      p_instruction: said,
+    }).catch(() => null)
+    if (typeof echoed === 'string' && echoed !== '') commandId = echoed
+  }
   if (commandId === undefined) return json({ error: 'could not record what you said' }, 503)
 
   // 2. Ask the canonical layer whether this is answerable. The decision is

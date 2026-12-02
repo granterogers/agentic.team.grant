@@ -106,6 +106,14 @@
       "note": "2 December 2026, deploy:hq-api from 00ce25ba (0.128.0, main): v1087 ACTIVE, unauthenticated 401, authenticated 200. Its worker kick is pinned to the database's region. Measured with scripts/p4/latency-probe.ts on the Sample Office: the handler's database time fell from 4,985 ms to 1,117 ms (median 101 ms to 10 ms a statement), picked up in 2.4 s, run 5.6 s.",
       "hqApiDeploy20Nov": "20 November 2026: deploy:hq-api from 681b2fce35ef (version 0.60.0): the unused first_load section is removed (K2). Unauthenticated 401, authenticated 200. Before it, v1017 (the earlier record below). Earlier:19 and 20 October 2026: deploy:hq re-deployed hq-api on every run (v968 ACTIVE on the first, from 5b666263; later runs redeployed it too, their version numbers not read back; unauthenticated 401, authenticated 200 counts present each time). 16 October 2026, deploy:hq from f98d527e (v913 ACTIVE; unauthenticated 401; authenticated 200 counts present). Before it v904, 15 October 2026, deploy:hq-api from 754ab4b1 (15 files, closure verified; unauthenticated 401, authenticated 200). Before it v903: 10 October 01:20 UTC V1 release from 047f6f17 (before it v899). Earlier: 9 October, Team HQ release (revisioned layout saves, project backgrounds); rollback bundle v897 captured by that release into .out/rollback-release/hq-api.v897 (gitignored, may no longer exist)"
     },
+    "telegram-webhook": {
+      "version": "v814",
+      "note": "2 December 2026, deploy:telegram from ef5782ce (0.135.0, main; provenance clean), on the owner's instruction: v814 ACTIVE, liveness 200 with the secret configured, setWebhook ok, 0 updates pending, telegram:webhooks 1 of 1 bots listening. It ships the worker kick pinned to the database's region (WORKER_REGION, set project-wide by deploy:voice). Not checked with a real Telegram message."
+    },
+    "slack-events": {
+      "version": "v793",
+      "note": "2 December 2026, deploy:slack from ef5782ce (0.135.0, main; provenance clean), on the owner's instruction: v793 ACTIVE; signed handshake 200 with the challenge echoed, unsigned 401, signed button press 200. It ships the worker kick pinned to the database's region. Not checked with a real Slack message."
+    },
     "voice": {
       "version": "v776",
       "note": "2 December 2026, deploy:voice from 00ce25ba (0.128.0, main; provenance clean): v776 ACTIVE. Unauthenticated 401, a question 200, preflight allow-origin ai-team-hq.vercel.app, mint 200, unauthenticated mint 401. The turn now kicks the worker after queuing a job, pinned to eu-central-1 (WORKER_URL, WORKER_KICK_SECRET and WORKER_REGION set as function secrets by the deploy). Measured with scripts/p4/turn-probe.ts on the Sample Office: picked up in 0.6 s, run 6.6 s; before, the turn waited for the once-a-minute heartbeat.",

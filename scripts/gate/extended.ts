@@ -357,6 +357,26 @@ export const EXTENDED: readonly Proof[] = [
       okRe: 'PASS 08',
     },
   ),
+  via(
+    'sql',
+    'ux-echo-one-command',
+    1,
+    'migration 1130: the same words sent again while the first is going out are that one command; after it, two',
+    {
+      file: 'ux-be/09-echo-is-one-command',
+      okRe: 'PASS 09-echo-is-one-command',
+    },
+  ),
+  via(
+    'ts',
+    'ux-echo-concurrent',
+    1,
+    'migration 1130: three identical posts at once are one command; in three projects, three',
+    {
+      file: 'ux-be/09-echo-concurrent',
+      okRe: 'PASS 09-echo-concurrent',
+    },
+  ),
   via('sql', 'ux-mcp-tools', 1, 'MCP tools per office', {
     file: 'ux-be/03-mcp-tools',
     okRe: 'PASS 03',

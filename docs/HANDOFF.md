@@ -1,3 +1,25 @@
+> ## 2026-12-02 (night) - SLACK AND TELEGRAM REDEPLOYED, AND THE FOUR LEFTOVERS (0.136.0, migration 1130)
+>
+> 1. **Slack and Telegram redeployed** with the region pin (telegram-webhook v814, slack-events v793; see
+>    `docs/ops/deployment-state.json`). Not yet confirmed with a real message.
+> 2. **Top bar usable while a view is open.** On screens wider than 860 px the open view starts below the top bar, so Chat
+>    with Team, the microphone and the menu work without closing it (`web/studio/bc/expand.js` writes `--bc-exp-top`;
+>    `compose.css`). Phones keep the full-screen sheet.
+> 3. **Phone to-do row.** The assignee and date go on a line under the title, so a long title uses the row's width
+>    (`ux-quick.css` rule 97). Touch targets are still 44 px, and desktop is unchanged.
+> 4. **`verify:basecamp-docs` 27/27.** All three failures were the suite's, not the product's:
+>    - the in-app viewer's "Opens a preview" wording; each row's words are now held to what pressing it did;
+>    - list rows' deliberate type cards;
+>    - the service worker hid the picture request from the test's route. The suite now blocks service workers.
+>    Each changed check was shown to go red against a deliberate break.
+> 5. **The same words sent again while the first is going out are one command** (ADR-0080, migration 1130). The rule lives
+>    in a BEFORE INSERT trigger under an advisory lock. After the office acknowledges the first, the same words are a new
+>    command, so H1 is unchanged. New proofs: `ux-echo-one-command` and `ux-echo-concurrent` (extended tier). Both go red
+>    without the trigger, and the concurrent proof goes red without the lock. An earlier draft broke office-ownership and
+>    rm-series in the critical gate; the final rule absorbs only a plain message, runs last, and reads no clock.
+>
+> Gates: `verify:critical` 75/75 (3,741 assertions) with 1130. Unit tests, lint, typecheck, secrets and migrations are clean.
+>
 > ## 2026-12-02 (evening) - THE SEVEN RECOMMENDATIONS (0.128.0 to 0.135.0, page dpl_FShYEssUHYxjbkYHwi28LKFXryYA, voice v776, hq-api v1087, migrations 1127 to 1129)
 >
 > The owner approved seven recommendations and asked for them done without him.

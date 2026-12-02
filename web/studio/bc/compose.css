@@ -4188,6 +4188,11 @@ body:has([data-experience='basecamp'] .bcexp) { overflow: hidden; }
   height: auto;
   padding: 22px 26px 26px;
 }
+/* Below the top bar, so Chat with Team, the microphone and the menu stay in reach (expand.js writes the bar's height). */
+@media (min-width: 861px) {
+  [data-experience='basecamp'] .bcexp { top: var(--bc-exp-top, 0px); }
+  [data-experience='basecamp'] .bcexpbox { max-height: calc(100vh - var(--bc-exp-top, 0px) - 28px); }
+}
 @media (max-width: 860px) {
   [data-experience='basecamp'] .bcexp { padding: 0; }
   [data-experience='basecamp'] .bcexpbox { height: 100vh; max-height: none; border-radius: 0; padding: 18px 14px 22px; }

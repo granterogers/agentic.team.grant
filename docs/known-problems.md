@@ -24,7 +24,7 @@ half of this live, and is the thing to trust when this file and it disagree.
 **Released (main e94910d8, worker v1135, page dpl_6GUsXXn52v5vYQEyTLCvCaPK8zrE, migrations 1124 and 1125):** the P1 trust items, P2
 (notebook creation, web search), P3 (nothing to write from, which question an answer answers), and the P4 interface items 1 to 6, 9, 10, 12
 and 15. Triple submit is stopped in the browser: the same words to the same project within 3 s, while the first is still going out, are
-one message (`web/studio/chat.js`). The office still treats the same words under two message ids as two commands.
+one message (`web/studio/chat.js`). Since 0.136.0 the office applies the same rule itself (ADR-0080, migration 1130).
 
 **Closed later on 2 December (0.128.0 to 0.134.0, page dpl_FShYEssUHYxjbkYHwi28LKFXryYA, migrations 1127 to 1129):**
 - Items 7, 8, 11, 16 and 17 were checked signed in, as the Sample Person against the deployed gateway, and none reproduces:
@@ -41,14 +41,22 @@ one message (`web/studio/chat.js`). The office still treats the same words under
   the 20 October arrangeable grid and the 13 October drawn tiles. The project home's "N needs you" chip is back, drawn only
   when something is waiting.
 
-**Still open:**
-- `verify:basecamp-docs` has 3 failures this work did not touch:
-  - "no row promises something it cannot do";
-  - the gallery and the list draw thumbnails differently;
-  - a picture that will not load is drawn as a real page.
-- With an output or module open, the backdrop covers the top bar, so Chat with Team cannot be pressed until the view is closed.
-- On a phone, a to-do with a long title wraps into a narrow column beside its assignee and date.
-- The office still treats the same words under two message ids as two commands.
+**Closed in 0.136.0 (2 December, migration 1130):**
+- With an output or module open, the top bar is reachable: the view starts below the bar on screens wider than 860 px
+  (`web/studio/bc/expand.js`, `compose.css`). On a phone the view is still a full-screen sheet with its own close.
+- On a phone, a to-do's assignee and date go on a line under the title, so a long title has the row's width
+  (`ux-quick.css` rule 97). Desktop is unchanged.
+- `verify:basecamp-docs` is 27/27. None of the three was a product defect:
+  - the row wording became "Opens a preview" with the in-app viewer, and the check now holds each row's words to what
+    pressing it did;
+  - list rows deliberately keep a type card or glyph (one treatment per surface), and the check now knows the type card;
+  - the studio's service worker answered the picture request, so the test's blocked route never applied. The suite now
+    blocks service workers.
+  Each changed check was shown to fail when its behaviour was broken on purpose.
+- The same words sent again while the first is still going out are one command (ADR-0080). After the office has
+  acknowledged the first, the same words are a new command, as H1 requires.
+
+**Still open:** nothing from this round.
 
 ## The compromised GitHub token (2 December 2026)
 

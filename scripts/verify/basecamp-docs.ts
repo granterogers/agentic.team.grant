@@ -59,7 +59,16 @@ const dismissAll = async (): Promise<void> => {
 }
 
 const browser = await chromium.launch({ args: ['--lang=en-GB'] })
-const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } })
+/*
+  NO SERVICE WORKER (2 December 2026). The studio's sw.js (0.26.0) answers its own static files, and a request a service
+  worker answers never reaches `page.route`: the broken-picture check below aborted nothing, the picture loaded, and the
+  check reported the fallback as missing when it had simply never been exercised. Blocked here so that a route aimed at a
+  file is a route that file actually takes.
+*/
+const ctx = await browser.newContext({
+  viewport: { width: 1600, height: 1000 },
+  serviceWorkers: 'block',
+})
 const page = await ctx.newPage()
 const thrown: string[] = []
 page.on('pageerror', (e) => {
@@ -141,6 +150,7 @@ check(
   the failure, and it is the one this file was written for.
 */
 const outcomes: string[] = []
+const gotBy = new Map<string, string>()
 const wrong: string[] = []
 for (const d of docs) {
   await gallery()
@@ -159,6 +169,7 @@ for (const d of docs) {
   const player = (await page.locator('[data-bc-expanded="document"] [data-bc-audio]').count()) > 0
   const got = tab === 'tab' ? 'tab' : player ? 'player' : detail ? 'details' : 'nothing'
   outcomes.push(`${d.title}: ${got}`)
+  gotBy.set(d.title, got)
   if (got === 'nothing') wrong.push(`${d.title} (${d.kind}) did nothing`)
   if (d.kind === 'Audio' && got !== 'player') wrong.push(`${d.title} is audio and did not play`)
   for (const p of ctx.pages().slice(before)) await p.close()
@@ -198,10 +209,26 @@ check(
     .map((r) => r.title)
     .join(', '),
 )
+/*
+  A PROMISE IS HELD TO WHAT THE PRESS DID (2 December 2026). The in-app viewer (3a4f86329) replaced the new tab, so a row
+  with a file now says "Opens a preview" and this check, which knew only the old three phrases, failed every such row. It
+  now holds each row's words to the outcome the same document produced when it was pressed in section 2: a row that says
+  it plays must have played, one that promises a preview or details must have opened the viewer, and one that promises a
+  new tab must have opened one. Any other phrase fails.
+*/
+const KEEPS: Record<string, string[]> = {
+  'Opens in a new tab': ['tab'],
+  'Opens a preview': ['details', 'player'],
+  'Plays here': ['player'],
+  Details: ['details'],
+}
+const brokenPromises = rows.filter((r) => !(KEEPS[r.says] ?? []).includes(gotBy.get(r.title) ?? ''))
 check(
   'and no row promises something it cannot do',
-  rows.every((r) => ['Opens in a new tab', 'Plays here', 'Details'].includes(r.says)),
-  rows.map((r) => `${r.title}: ${r.says}`).join(' | '),
+  rows.length > 0 && brokenPromises.length === 0,
+  brokenPromises
+    .map((r) => `${r.title}: says "${r.says}", pressing gave ${gotBy.get(r.title) ?? 'no record'}`)
+    .join(' | '),
 )
 
 /* --- 4. a recording plays where it was found ---------------------------- */
@@ -325,6 +352,7 @@ type Face = {
   drawn: boolean
   glyph: boolean
   real: boolean
+  typed: boolean
 }
 const facesIn = async (sel: string): Promise<Face[]> =>
   (await page.evaluate(
@@ -340,6 +368,7 @@ const facesIn = async (sel: string): Promise<Face[]> =>
            drawn: t.querySelector('.bcpline') !== null,
            glyph: t.querySelector('.bcglyph') !== null,
            real: t.querySelector('.realpage') !== null,
+           typed: t.querySelector('.bcftype') !== null,
          })
        }
        return out`),
@@ -417,11 +446,20 @@ await page.locator('[data-bc-docview="list"]').click()
 await page.waitForSelector('.bcitem')
 await page.waitForTimeout(1800)
 const list = await facesIn('.bcitem')
+/*
+  ONE TREATMENT PER SURFACE (wire.js, isSmallTile). A list row is a few dozen pixels, where a real first page is a grey
+  smudge, so the row deliberately keeps the type card (M15, `.bcftype`) or the object's glyph that the gallery shows until
+  its real page arrives. The check knew neither the type card nor that rule, and read a PDF's "PDF" card as "nothing".
+  What it guards is unchanged: the two views name the same kind, and neither draws a written page where the other draws an
+  object.
+*/
 const shape = (f: Face): string =>
-  f.real ? 'real' : f.glyph ? 'glyph' : f.drawn ? 'drawn' : 'nothing'
+  f.real ? 'real' : f.glyph ? 'glyph' : f.typed ? 'type' : f.drawn ? 'drawn' : 'nothing'
+const sameFace = (wallShape: string, listShape: string): boolean =>
+  wallShape === 'real' ? listShape === 'type' || listShape === 'glyph' : listShape === wallShape
 const disagree = wall
   .map((f) => ({ f, r: list.find((x) => x.ref === f.ref) }))
-  .filter(({ f, r }) => r !== undefined && (shape(r) !== shape(f) || r.word !== f.word))
+  .filter(({ f, r }) => r !== undefined && (!sameFace(shape(f), shape(r)) || r.word !== f.word))
 check(
   'the gallery and the list show every document the same way',
   list.length === wall.length && disagree.length === 0,

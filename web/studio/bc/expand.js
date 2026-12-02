@@ -91,8 +91,30 @@ const flip = (box, a, b) => {
   ]
 }
 
+/*
+  THE TOP BAR STAYS IN REACH WHILE A VIEW IS OPEN (2 December 2026). The open view's backdrop covered the whole window, top
+  bar included, so with an output open "Chat with Team", the microphone and the menu could not be pressed until the view
+  was closed. The view now starts below the bar: its height is written to --bc-exp-top whenever a view opens and when the
+  window changes size (the bar wraps to two rows when it is narrow). Phones keep the full-screen sheet (compose.css).
+*/
+const BAR_VAR = '--bc-exp-top'
+let barWatched = false
+const pinBelowBar = () => {
+  const doc = globalThis.document
+  const bar = doc?.querySelector('.bctop')
+  const px = bar === null || bar === undefined ? 0 : Math.max(0, Math.round(bar.getBoundingClientRect().bottom))
+  doc?.documentElement.style.setProperty(BAR_VAR, `${String(px)}px`)
+}
+
 /** Play the entrance, if a card was remembered and motion is welcome. */
 export const play = (root) => {
+  if (root.querySelector('.bcexp') !== null) {
+    pinBelowBar()
+    if (!barWatched && typeof globalThis.addEventListener === 'function') {
+      barWatched = true
+      globalThis.addEventListener('resize', pinBelowBar, { passive: true })
+    }
+  }
   const stale = originSel !== '' && (globalThis.performance?.now?.() ?? 0) - fromAt > 1500
   const card = stale ? null : from
   from = null

@@ -747,3 +747,17 @@ html:not([data-scheme='dark']) .bcmod--tinted .bcmodtitle {
 html:not([data-scheme='dark']) [data-modmode='edge'] .bcmod.bcmod--tinted .bcmodtitle {
   color: color-mix(in srgb, var(--bc-tint) 50%, var(--bc-text-strong));
 }
+
+/*
+  97. A to-do on a phone: the title has the row's width, and who and when go on a line under it (2 December 2026). On one
+  line, a 44px checkbox, an assignee and a date left a long title a column a few words wide ("Read the policy wording on
+  business interruption cover…" ran to nine lines). The title stays a 44px target; the line under it is tucked into the
+  title's lower padding and starts under the title, not under the checkbox.
+*/
+@media (max-width: 600px) {
+  [data-experience='basecamp'] .bctask { flex-wrap: wrap; row-gap: 0; align-items: flex-start; }
+  [data-experience='basecamp'] .bctask > .bctasktitle { flex: 1 1 calc(100% - 54px); margin-bottom: 0; }
+  [data-experience='basecamp'] .bctask > .bctickhit { margin-bottom: -6px; }
+  [data-experience='basecamp'] .bctask > .bctasktitle ~ * { margin-top: -10px; margin-bottom: 8px; line-height: 18px; }
+  [data-experience='basecamp'] .bctask > .bctasktitle + * { margin-left: 48px; }
+}
