@@ -6,6 +6,19 @@ something is unknown, it says unknown rather than guessing.
 Ordered by what would hurt most. `npm run inventory` regenerates the credential
 half of this live, and is the thing to trust when this file and it disagree.
 
+## Decided and cleared, 2 December 2026 (on the owner's instruction to settle these without him)
+
+- **Calendar duty:** stays Off; the switch is the source of truth (ADR-0079).
+- **"Documents":** the word stays (ADR-0079).
+- **QA leftovers in the owner's office are resolved** through the page's own actions, signed in as the owner
+  (`scripts/p4/clear-qa-leftovers.ts`):
+  - The Slack channel request and "write the brief for Grant" are declined; nothing was started.
+  - The two to-dos are cancelled.
+  - The suggestion "Forget that I prefer short answers." is declined.
+  - The lesson "Remember that I prefer short answers." is retracted.
+  - The project QA throwaway 7 is archived, with its evidence and its saved "QA layout"; it can be restored from Archived.
+  - Gmail drafts the round may have made were not opened or touched.
+
 ## QA round of 2 December 2026: released in 0.123.0, and what is still open
 
 **Released (main e94910d8, worker v1135, page dpl_6GUsXXn52v5vYQEyTLCvCaPK8zrE, migrations 1124 and 1125):** the P1 trust items, P2
