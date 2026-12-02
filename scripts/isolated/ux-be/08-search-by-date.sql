@@ -65,6 +65,10 @@ begin
   if app.search_day('31 Feb 2026') is not null or app.search_day('venue') is not null then raise exception 'non-dates are words'; end if;
   -- a project of another office is one that does not exist
   if (select count(*) from app.project_search(a, q, pb, 50)) <> 0 then raise exception 'scoped to a foreign project'; end if;
+  -- a busy day (1129): twenty-five messages do not push the project created that day off a list of twenty
+  perform app.say_in_project(a, pa, 'busy message ' || g) from generate_series(1, 25) g;
+  if (select count(*) from app.project_search(a, q, pa, 20) where kind = 'message') < 15 then raise exception 'control: the busy day has its messages'; end if;
+  if (select kind from app.project_search(a, q, pa, 20) limit 1) <> 'project' then raise exception 'the project created that day is not first on a busy day'; end if;
   raise notice 'PASS 08-search-by-date';
 end $t$;
 rollback;
