@@ -52,7 +52,8 @@ export async function cases(c: Ctx): Promise<void> {
     )
   }
   const mk = await q(
-    `select office_id, title from public.tasks where title like ${lit(`Authorise % ${run}`)} order by title`,
+    // 1125: the to-do is titled as the decision it asks for ("Say yes or no: ..."), not as work for him.
+    `select office_id, title from public.tasks where title like ${lit(`Say yes or no: Authorise % ${run}`)} order by title`,
   )
   c.check(
     mk.length === 2 && mk[0]?.office_id === A && mk[1]?.office_id === B,

@@ -59,7 +59,9 @@ const blockerTask = async (title: string, job: string) => {
     values (app.operator_office(), ${lit(job)}::uuid, ${lit(project)}::uuid, ${lit(title)}, 'An isolated proof needs an answer before it can go on.', 'The isolated proof stays paused until somebody answers it.',
             array['Go ahead'], 'chief-of-staff', false)`)
   await db.execute(
-    `update public.tasks set due_on = current_date + 2, assigned_to_human = false where title = ${lit(title)}`,
+    // 1125 titles the to-do as a decision ("Say yes or no: ..."); this proof is about containment, so it keeps its own name.
+    `update public.tasks set due_on = current_date + 2, assigned_to_human = false, title = ${lit(title)}
+      where title = ${lit(`Say yes or no: ${title}`)}`,
   )
 }
 await blockerTask(`Harness task ${run}`, harnessJob)

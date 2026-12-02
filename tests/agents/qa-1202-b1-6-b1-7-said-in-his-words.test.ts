@@ -27,7 +27,7 @@ describe('B1-6: step names are never said to him', () => {
 
   it('"It tried another route: db.read → draft.create" is said in words', () => {
     const said = RECONSIDERED.tookAnother('db.read → draft.create')
-    expect(said).toBe("It tried another way: read the project's records, then write it up.")
+    expect(said).toBe("It tried another route: read the project's records, then write it up.")
     expect(said).not.toMatch(/[a-z]\.[a-z]/)
   })
 

@@ -395,7 +395,24 @@ export function newMessageId() {
   return `m${Date.now().toString(36)}${r}`.slice(0, 64)
 }
 
+/*
+  THE SAME WORDS SENT AGAIN WHILE THE FIRST IS STILL GOING OUT ARE ONE MESSAGE (QA round of 2 December 2026, B4-28).
+  "Add a to-do: call the caterers by Friday" was filed three times in 0.7 s from one visit, each with its own message id, so
+  the office rightly treated them as three commands (the same words under two message ids ARE two commands, a proven rule).
+  The repeat is stopped here, where it starts: a second send of identical words to the same project within three seconds,
+  while the first is still in flight, adds nothing and asks nothing.
+*/
+const ECHO_MS = 3_000
+const lastSend = new Map()
+const asking = new Set()
+
 export function send(slug, text, context, to, also = []) {
+  const prev = lastSend.get(slug)
+  if (
+    prev !== undefined && prev.text === text && Date.now() - prev.at < ECHO_MS &&
+    thread(slug).some((m) => m.id === prev.rowId && m.pending === true)
+  )
+    return thread(slug)
   const now = new Date(serverNow()).toISOString()
   const mine = {
     id: `m${Date.now()}`, from: 'grant', text, at: now,
@@ -443,6 +460,7 @@ export function send(slug, text, context, to, also = []) {
   }
   const next = [...thread(slug), mine, back]
   write(slug, next)
+  lastSend.set(slug, { text, at: Date.now(), rowId: back.id })
   return next
 }
 
@@ -474,7 +492,21 @@ function mark(slug, id, patch) {
   return next
 }
 
+/** One ask per message at a time: the echo `send` refused leaves the same waiting row last, and it is not asked twice. */
 export async function ask(slug, text, context, token, to, also, onState) {
+  const key = thread(slug).at(-1)?.messageId
+  if (typeof key === 'string' && key !== '') {
+    if (asking.has(key)) return thread(slug)
+    asking.add(key)
+  }
+  try {
+    return await askOnce(slug, text, context, token, to, also, onState)
+  } finally {
+    if (typeof key === 'string') asking.delete(key)
+  }
+}
+
+async function askOnce(slug, text, context, token, to, also, onState) {
   const pendingId = thread(slug).at(-1)?.id
   // The waiting row carries the message's name and the visit it was first sent from (a retry reuses both, so the
   // office sees the same message). A row with none (a direct ask) gets a fresh name for this attempt.

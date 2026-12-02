@@ -191,6 +191,16 @@ for (const [label, sentence, changed] of [
         )
       ).n,
     )
+  /*
+    The report writes only from the project's material, and since B3-21 (QA round of 2 December 2026) a project with none
+    is told so before anything starts. This case is about authority, so both turns run in a project that has something
+    to write from: a forwarded message must still start nothing, and a typed one must start the report.
+  */
+  const probe = await say(fresh('pdfp'), 'What is on my list today?', false)
+  if (probe.projectId !== null)
+    await db.execute(`insert into public.documents (office_id, project_id, title, origin, state)
+      select p.office_id, p.project_id, ${lit(`Venue options ${run}`)}, 'yours', 'approved'
+        from public.projects p where p.project_id = ${lit(probe.projectId)}::uuid`)
   const f = await turn(fresh('pdff'), 'Write me a PDF report on the venue options.', true)
   check(
     'FORWARDED "write me a PDF report" starts no report job',

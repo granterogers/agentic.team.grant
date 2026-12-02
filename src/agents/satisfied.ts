@@ -73,7 +73,7 @@ export const capabilityInWords = (capability: string): string =>
 
 export const RECONSIDERED = {
   tookAnother: (route: string): string =>
-    `It tried another way: ${route
+    `It tried another route: ${route
       .split(/\s*→\s*/)
       .map((c) => capabilityInWords(c.trim()))
       .join(', then ')}.`,

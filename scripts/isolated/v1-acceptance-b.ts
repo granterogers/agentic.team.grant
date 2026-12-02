@@ -589,7 +589,8 @@ const upload = async (bearer: string, project: string, name: string, text: strin
 
 // canonical readers ----------------------------------------------------------------------------------------------
 const outputsOfTree = async (root: string): Promise<Row[]> =>
-  rows(`select o.output_id::text as id, o.job_id::text as job, j.kind, left(o.body, 600) as body, o.deterministic, o.evidence::text as evidence
+  // The whole reply (up to 4000 characters): since B1-6 step names are said in words, and a pursuit's reply runs past 600.
+  rows(`select o.output_id::text as id, o.job_id::text as job, j.kind, left(o.body, 4000) as body, o.deterministic, o.evidence::text as evidence
     from public.outputs o join public.jobs j on j.job_id = o.job_id
    where j.correlation_id = (select correlation_id from public.jobs where job_id = ${lit(root)}::uuid)
    order by o.created_at`)
