@@ -37,6 +37,33 @@ export class PgExecutor implements SqlExecutor {
     await this.client.end()
   }
 
+  /**
+   * Several reads in ONE request (simple query protocol): node-postgres returns one result per statement, in order. Reads only; a
+   * failing statement fails the batch, and the rows come back with the same types a single `execute` would give.
+   */
+  async executeMany(sqls: readonly string[]): Promise<SqlResult[]> {
+    if (sqls.length === 0) return []
+    if (sqls.length === 1) return [await this.execute(sqls[0] as string)]
+    try {
+      const results = (await this.client.query(
+        sqls.map((s) => s.trim().replace(/;+$/, '')).join(';\n'),
+      )) as unknown
+      const list = Array.isArray(results) ? results : [results]
+      if (list.length !== sqls.length) {
+        throw new SqlExecutionError(
+          `batch returned ${String(list.length)} results for ${String(sqls.length)} statements`,
+          null,
+        )
+      }
+      return list.map((r) => ({ rows: (r as { rows: Record<string, unknown>[] }).rows }))
+    } catch (error) {
+      if (error instanceof SqlExecutionError) throw error
+      const err = error as { message?: string; code?: string }
+      const code = err.code === undefined ? '' : `${err.code}: `
+      throw new SqlExecutionError(`${code}${err.message ?? String(error)}`, null)
+    }
+  }
+
   async execute(sql: string): Promise<SqlResult> {
     try {
       // `query` with a multi-statement string uses the simple query protocol,

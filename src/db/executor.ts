@@ -37,6 +37,21 @@ export interface SqlExecutor {
    * migration is not a state this system has to handle.
    */
   execute(sql: string): Promise<SqlResult>
+  /**
+   * Several READ-ONLY statements, with one result per statement in the order given (cowork round, 2 December: a reply made 38
+   * database round trips one after another). A transport that can send them together does so in one request; any other runs them
+   * in turn. A failure in any of them is a failure of the whole batch, which is why only independent reads belong in one.
+   */
+  executeMany?(sqls: readonly string[]): Promise<SqlResult[]>
+}
+
+/** Several reads at once, through `executeMany` when the transport has it, otherwise one after another. */
+export async function executeAll(db: SqlExecutor, sqls: readonly string[]): Promise<SqlResult[]> {
+  if (sqls.length === 0) return []
+  if (db.executeMany !== undefined) return db.executeMany(sqls)
+  const out: SqlResult[] = []
+  for (const sql of sqls) out.push(await db.execute(sql))
+  return out
 }
 
 export class SqlExecutionError extends Error {
