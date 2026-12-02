@@ -16,7 +16,7 @@
  * Stated as a FACT and never as an order (CLAUDE.md, `projectSpine`): a block with "do not invent" in it is one a
  * model over-obeys. The block is either accurate or says the project holds no tasks, and both are facts.
  */
-import type { SqlExecutor } from '../db/executor.ts'
+import { executeAll, type SqlExecutor, type SqlResult } from '../db/executor.ts'
 
 /** Most projects whose work one turn may carry. The asking project plus one named elsewhere is a conversation; more is a dump. */
 export const MAX_PROJECTS_OF_WORK = 2
@@ -138,25 +138,43 @@ export async function readProjectWork(
   try {
     const office = `app.job_office(${lit(jobId)}::uuid)`
     const asking = projectId === null ? 'null' : `${lit(projectId)}::uuid`
-    const reserved = (await db.execute(`select app.unnamed_project(${office})::text as p`))
-      .rows[0] as { p?: string } | undefined
+    /*
+      The two lookups need only the question and the project, so they are sent together (cowork round, 2 December). Any failure
+      here fails the read, as it did when they ran one after another.
+    */
+    const unnamedSql = `select app.unnamed_project(${office})::text as p`
+    const namedSql = `select project_id::text as project_id, name from app.projects_named_in(${office}, ${lit(question)}, ${asking})`
+    const [reservedRows, namedRows] = await executeAll(db, [unnamedSql, namedSql])
+    const reserved = reservedRows?.rows[0] as { p?: string } | undefined
     const own = projectId !== null && projectId !== reserved?.p ? [projectId] : []
-    const named = (
-      await db.execute(
-        `select project_id::text as project_id, name from app.projects_named_in(${office}, ${lit(question)}, ${asking})`,
-      )
-    ).rows as unknown as Named[]
+    const named = (namedRows?.rows ?? []) as unknown as Named[]
     const ids = [
       ...own,
       ...named.map((n) => n.project_id).filter((id) => id !== projectId && id !== reserved?.p),
     ].slice(0, MAX_PROJECTS_OF_WORK)
-    const out: WorkBrief[] = []
-    for (const id of ids) {
-      const r = await db.execute(
+    if (ids.length === 0) return []
+    /*
+      Every brief in one request. A failed brief fails the read, as before. The contexts follow in their own request: a failed
+      context leaves that project's `context` absent (below), so it is read apart from the briefs.
+    */
+    const briefSqls = ids.map(
+      (id) =>
         `select app.project_work_brief(${office}, ${lit(id)}::uuid, 40, app.harness_job(${lit(jobId)}::uuid)) as b`,
+    )
+    const briefResults = await executeAll(db, briefSqls)
+    let contextResults: SqlResult[] | null = null
+    try {
+      contextResults = await executeAll(
+        db,
+        ids.map((id) => `select app.project_context_brief(${office}, ${lit(id)}::uuid) as c`),
       )
-      const raw = (r.rows[0] as { b?: unknown } | undefined)?.b
-      if (raw === null || raw === undefined) continue
+    } catch {
+      contextResults = null
+    }
+    const out: WorkBrief[] = []
+    ids.forEach((id, i) => {
+      const raw = (briefResults[i]?.rows[0] as { b?: unknown } | undefined)?.b
+      if (raw === null || raw === undefined) return
       const brief = (typeof raw === 'string' ? JSON.parse(raw) : raw) as WorkBrief
       /*
         The documents and the team (A20). A failed read leaves `context` absent, which the prompt says is "not read"
@@ -164,17 +182,14 @@ export async function readProjectWork(
       */
       let context: ProjectContext | undefined
       try {
-        const c = await db.execute(
-          `select app.project_context_brief(${office}, ${lit(id)}::uuid) as c`,
-        )
-        const cr = (c.rows[0] as { c?: unknown } | undefined)?.c
+        const cr = (contextResults?.[i]?.rows[0] as { c?: unknown } | undefined)?.c
         if (cr !== null && cr !== undefined)
           context = (typeof cr === 'string' ? JSON.parse(cr) : cr) as ProjectContext
       } catch {
         context = undefined
       }
       out.push({ ...brief, here: id === projectId, ...(context === undefined ? {} : { context }) })
-    }
+    })
     return out
   } catch {
     return []

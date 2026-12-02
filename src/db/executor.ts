@@ -226,6 +226,8 @@ export function memoDb(
       }
       return inner.execute(sql)
     },
+    // Batches go straight to the transport: a batch is not kept (it is not a prefetch), so a failure is the caller's, as it is without the memo.
+    executeMany: (sqls: readonly string[]) => executeAll(inner, sqls),
     prefetch: async (sqls: readonly string[]) => {
       const unique = [...new Set(sqls)]
       if (unique.length === 0) return
