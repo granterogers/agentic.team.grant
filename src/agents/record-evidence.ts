@@ -43,6 +43,14 @@ export const recordEvidenceSql = (jobId: string): string => {
          where q.office_id = ${office} and q.job_id in ${tree}
            and q.operation = 'create_notebook' and q.state = 'applied'
          limit 3)
+       union all
+       -- B2-13: a notebook made for this project on this turn is attached to it, not queued.
+       (select 'notebook', a.external_ref, a.display_name, p.slug, a.created_at
+          from public.project_attachments a
+          join public.projects p on p.project_id = a.project_id and p.office_id = ${office}
+          join public.jobs j on j.job_id = ${job} and j.office_id = ${office} and j.project_id = a.project_id
+         where a.connector = 'notebooklm' and a.created_at >= j.created_at
+         limit 3)
      ) m) as rec_made,
     (select count(*) from public.tasks x ${same}
       where x.office_id = ${office} and x.state <> 'cancelled'

@@ -262,7 +262,7 @@ export function webResearchHandler(deps: WebResearchDeps): Handler {
               provider.urlFor(question),
               found.ok,
               found.ok
-                ? `search: ${String(found.results.length)} result(s)`
+                ? `search: ${String(found.results.length)} result(s)${found.note === undefined ? '' : `; ${found.note}`}`
                 : `search: ${found.detail}`,
               null,
               0,
@@ -272,6 +272,7 @@ export function webResearchHandler(deps: WebResearchDeps): Handler {
               ? {
                   effectRef: `${found.provider}:search`,
                   outcome: {
+                    ...(found.note === undefined ? {} : { note: found.note }),
                     ok: true,
                     results: found.results.map((r) => ({
                       rank: r.rank,
@@ -472,6 +473,12 @@ export function webResearchHandler(deps: WebResearchDeps): Handler {
         )
       } else if (found.length === 0) {
         notes.push('None of the pages it found could be read.')
+      }
+      // B2-13: when the main engine refused and GOV.UK answered instead, the owner is told where the sources came from.
+      if (search?.ok === true && typeof search.note === 'string') {
+        notes.push(
+          'The main web search was unavailable, so these sources come from GOV.UK search only and cover UK government pages, nothing else.',
+        )
       }
       if (run.kind === 'stopped') notes.push(`You asked me to stop, at "${run.at}".`)
       const shot = outcomes.shot

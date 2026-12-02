@@ -237,6 +237,7 @@ import {
   waitingBlock,
 } from '../knowledge/retrieval.ts'
 import { NotebookActions } from '../notebook/actions.ts'
+import { makeNotebookForProject } from '../notebook/make-for-project.ts'
 import { currentPerson } from '../office/person.ts'
 import { EnvelopeCeilingError, envelopeDecision } from '../providers/envelope.ts'
 import type { CompletionRequest, ProviderRouter } from '../providers/router.ts'
@@ -4738,12 +4739,43 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         sentence, and only from his own words (`entitled`, which a forwarded message makes silent). A sentence carrying a
         link is the page request's; this one needs no link.
       */
-      const wantsResearch =
+      /*
+        A NEW NOTEBOOK FOR THIS PROJECT (QA round of 2 December 2026, B2-13). Before research, because "Create a Google
+        Notebook called ..." carries "Google" and used to be searched for. Same guards as a page request: not on a branch
+        (a second reading would make a second notebook), and only from his own words.
+      */
+      const wantsNotebook =
         job.projectId === null ||
         isBranch ||
         wantsFile !== null ||
         alreadyOn !== null ||
         wantsPage !== null
+          ? null
+          : entitled.notebookCreate(turn.kept)
+      const notebookMade =
+        wantsNotebook === null || job.projectId === null
+          ? null
+          : await makeNotebookForProject(
+              deps.db,
+              job.jobId,
+              job.projectId,
+              wantsNotebook.title,
+            ).catch(async (error: unknown) => {
+              await deps.db
+                .execute(`
+                  select app.cannot(${lit(job.jobId)}::uuid, 'not_capable',
+                    'make a notebook', ${lit(who.slug)},
+                    ${lit(String((error as Error).message).slice(0, 400))}, null)`)
+                .catch(() => undefined)
+              return `I could not make the notebook “${wantsNotebook.title}”: ${String((error as Error).message).slice(0, 160)}. Nothing was created that I know of.`
+            })
+      const wantsResearch =
+        job.projectId === null ||
+        isBranch ||
+        wantsFile !== null ||
+        alreadyOn !== null ||
+        wantsPage !== null ||
+        wantsNotebook !== null
           ? null
           : entitled.research(turn.kept)
       const researching =
@@ -4777,7 +4809,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
               })
       const reading =
         wantsPage === null
-          ? researching
+          ? (notebookMade ?? researching)
           : await deps.db
               .execute(`
                 select app.enqueue_child(

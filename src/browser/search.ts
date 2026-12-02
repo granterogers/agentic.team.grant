@@ -33,7 +33,13 @@ export interface SearchResult {
 }
 
 export type SearchOutcome =
-  | { readonly ok: true; readonly results: readonly SearchResult[]; readonly provider: string }
+  | {
+      readonly ok: true
+      readonly results: readonly SearchResult[]
+      readonly provider: string
+      /** Set when these results came from a fallback: which engine refused, and what answered instead. */
+      readonly note?: string
+    }
   | { readonly ok: false; readonly detail: string; readonly provider: string }
 
 export interface SearchProvider {
@@ -140,6 +146,8 @@ export interface DuckDuckGoDeps {
   /** Injected so nothing in a test reaches a network. */
   readonly fetchImpl?: typeof fetch
   readonly timeoutMs?: number
+  /** The pause before the one retry after a 202 or 429. */
+  readonly retryPauseMs?: number
 }
 
 export class DuckDuckGoHtmlSearch implements SearchProvider {
@@ -149,9 +157,12 @@ export class DuckDuckGoHtmlSearch implements SearchProvider {
 
   private readonly timeoutMs: number
 
+  private readonly retryPauseMs: number
+
   constructor(deps: DuckDuckGoDeps = {}) {
     this.fetchImpl = deps.fetchImpl ?? fetch
     this.timeoutMs = deps.timeoutMs ?? 15_000
+    this.retryPauseMs = deps.retryPauseMs ?? 1_200
   }
 
   urlFor(query: string): string {
@@ -165,18 +176,34 @@ export class DuckDuckGoHtmlSearch implements SearchProvider {
     const control = new AbortController()
     const timer = setTimeout(() => control.abort(), this.timeoutMs)
     try {
-      const response = await this.fetchImpl(this.urlFor(q), {
-        headers: {
-          accept: 'text/html',
-          // Named honestly, as the fetched browser does.
-          'user-agent': 'AgenticTeam/1.0 (+https://ai-team-hq.vercel.app)',
-        },
+      const headers = {
+        accept: 'text/html',
+        // Named honestly, as the fetched browser does.
+        'user-agent': 'AgenticTeam/1.0 (+https://ai-team-hq.vercel.app)',
+      }
+      let response = await this.fetchImpl(this.urlFor(q), {
+        headers,
         redirect: 'error',
         signal: control.signal,
       })
+      /*
+        ONCE MORE, THE WAY THE ENGINE'S OWN FORM ASKS (QA round of 2 December 2026, B2-13 and B1-4). The page's search box
+        POSTs; a GET from a datacentre address is the request it answers with 202 most often. One retry after a short
+        pause, with the same honest user agent: never a disguise, and never a loop.
+      */
+      if (response.status === 202 || response.status === 429) {
+        await new Promise((resolve) => setTimeout(resolve, this.retryPauseMs))
+        response = await this.fetchImpl('https://html.duckduckgo.com/html/', {
+          body: new URLSearchParams({ q }).toString(),
+          headers: { ...headers, 'content-type': 'application/x-www-form-urlencoded' },
+          method: 'POST',
+          redirect: 'error',
+          signal: control.signal,
+        })
+      }
       if (response.status === 202 || response.status === 429) {
         return {
-          detail: `the search engine asked me to slow down (http ${String(response.status)})`,
+          detail: `the web search engine is refusing the office's requests right now (it answered http ${String(response.status)} twice)`,
           ok: false,
           provider: this.name,
         }
@@ -221,6 +248,130 @@ export class DuckDuckGoHtmlSearch implements SearchProvider {
   }
 }
 
+/**
+ * GOV.UK's own search, a documented public API (https://www.gov.uk/api/search.json): no key, no account, no cost, and it
+ * answers datacentre addresses. It searches GOV.UK only, so it is a FALLBACK, never the main engine, and every result it
+ * gives is named as GOV.UK's. It is what the round's UK questions needed (B1-1 the Employment Rights Act 2025, B1-12 VAT
+ * on training).
+ */
+export class GovUkSearch implements SearchProvider {
+  readonly name = 'gov.uk'
+
+  private readonly fetchImpl: typeof fetch
+
+  private readonly timeoutMs: number
+
+  constructor(deps: DuckDuckGoDeps = {}) {
+    this.fetchImpl = deps.fetchImpl ?? fetch
+    this.timeoutMs = deps.timeoutMs ?? 10_000
+  }
+
+  urlFor(query: string): string {
+    const q = encodeURIComponent(query.replace(/\s+/g, ' ').trim().slice(0, 300))
+    return `https://www.gov.uk/api/search.json?q=${q}&count=10&fields=title,link,description,public_timestamp`
+  }
+
+  async search(query: string, limit: number): Promise<SearchOutcome> {
+    const q = query.replace(/\s+/g, ' ').trim()
+    if (q === '')
+      return { detail: 'there was nothing to search for', ok: false, provider: this.name }
+    const control = new AbortController()
+    const timer = setTimeout(() => control.abort(), this.timeoutMs)
+    try {
+      const response = await this.fetchImpl(this.urlFor(q), {
+        headers: {
+          accept: 'application/json',
+          'user-agent': 'AgenticTeam/1.0 (+https://ai-team-hq.vercel.app)',
+        },
+        redirect: 'error',
+        signal: control.signal,
+      })
+      if (!response.ok) {
+        return {
+          detail: `GOV.UK search answered http ${String(response.status)}`,
+          ok: false,
+          provider: this.name,
+        }
+      }
+      const body = (await response.json()) as { results?: unknown }
+      const rows = Array.isArray(body.results) ? (body.results as Record<string, unknown>[]) : []
+      const results: SearchResult[] = rows
+        .map((r) => {
+          const link = String(r.link ?? '')
+          const url = link.startsWith('/') ? `https://www.gov.uk${link}` : link
+          const when = String(r.public_timestamp ?? '').slice(0, 10)
+          const about = String(r.description ?? '').trim()
+          return {
+            snippet: [about, when === '' ? '' : `Published or updated ${when}.`]
+              .filter((s) => s !== '')
+              .join(' '),
+            title: String(r.title ?? '').trim(),
+            url,
+          }
+        })
+        .filter((r) => /^https:\/\//.test(r.url) && r.title !== '')
+        .slice(0, Math.max(1, Math.min(limit, 20)))
+        .map((r, i) => ({ ...r, rank: i + 1 }))
+      return { ok: true, provider: this.name, results }
+    } catch (error) {
+      const aborted = (error as Error)?.name === 'AbortError'
+      return {
+        detail: aborted
+          ? 'GOV.UK search timed out'
+          : `GOV.UK search failed: ${String((error as Error).message).slice(0, 120)}`,
+        ok: false,
+        provider: this.name,
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+}
+
+/**
+ * The main engine, and when it refuses, the fallback, said as what it is.
+ *
+ * Results from the fallback carry a provider name that says the main engine refused and which source answered instead,
+ * so what the office tells the owner can be true about where its sources came from. When both fail, the detail says
+ * plainly that web search is unavailable, which is the sentence the owner asked for in place of "asked me to slow down
+ * (http 202)".
+ */
+export class FallbackSearch implements SearchProvider {
+  readonly name: string
+
+  constructor(
+    private readonly primary: SearchProvider,
+    private readonly secondary: SearchProvider,
+  ) {
+    this.name = primary.name
+  }
+
+  urlFor(query: string): string {
+    return this.primary.urlFor(query)
+  }
+
+  async search(query: string, limit: number): Promise<SearchOutcome> {
+    const first = await this.primary.search(query, limit)
+    if (first.ok) return first
+    const second = await this.secondary.search(query, limit)
+    if (second.ok && second.results.length > 0) {
+      return {
+        note: `the main web search was unavailable (${first.detail}); these results are from ${second.provider} only, so they cover UK government pages and nothing else`,
+        ok: true,
+        provider: second.provider,
+        results: second.results,
+      }
+    }
+    return {
+      detail: `web search is unavailable right now: ${first.detail}${
+        second.ok ? `, and ${second.provider} had nothing for this` : `, and ${second.detail}`
+      }`,
+      ok: false,
+      provider: first.provider,
+    }
+  }
+}
+
 /** The provider that ships. A function so a suite can see which one without constructing it. */
 export const defaultSearchProvider = (deps: DuckDuckGoDeps = {}): SearchProvider =>
-  new DuckDuckGoHtmlSearch(deps)
+  new FallbackSearch(new DuckDuckGoHtmlSearch(deps), new GovUkSearch(deps))

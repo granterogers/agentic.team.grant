@@ -32,6 +32,7 @@
  */
 
 import { mentionsWithoutAsking } from './not-a-request.ts'
+import { GOOGLE_PRODUCT, notebookCreateRequest } from './notebook-create.ts'
 
 /** The artifact kinds `notebook.generate` accepts. Literals, not an import: */
 /** §7 keeps operational code free of the notebook module, and this is a table */
@@ -575,7 +576,11 @@ export function researchRequest(text: string): ResearchRequest | null {
   const said = text.trim()
   if (said === '' || FIRST_URL.test(said)) return null
   if (mentionsWithoutAsking(said)) return null
-  if (!WEB_WORD.test(said) || !RESEARCH_VERB.test(said)) return null
+  // B2-13: "Create a Google Notebook called ..." is a notebook to make, not a search; and a Google product named in the
+  // sentence ("my Google Drive") is not the web.
+  if (notebookCreateRequest(said) !== null) return null
+  const withoutProducts = said.replace(GOOGLE_PRODUCT, ' ')
+  if (!WEB_WORD.test(withoutProducts) || !RESEARCH_VERB.test(withoutProducts)) return null
   /*
     `mentionsWithoutAsking` knows making verbs only, so the same three shapes are asked here about the research verb:
     a prohibition ("do not google them"), advice ("should I search the web?") and somebody else's words relayed

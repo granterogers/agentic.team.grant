@@ -28,6 +28,7 @@ import { callsItOff } from './calloff.ts'
 import { connectRequest, populateRequest } from './connect.ts'
 import { readCorrection } from './correction.ts'
 import { linkRequest } from './links.ts'
+import { notebookCreateRequest } from './notebook-create.ts'
 import { readPlan } from './plan.ts'
 import { spokenAnswer } from './spoken-answer.ts'
 import { styleKeepRequest } from './style-keep.ts'
@@ -47,6 +48,8 @@ export const entitled = {
   page: (words: HumanWords) => pageRequest(words),
   /** He asked for something to be looked up on the web. */
   research: (words: HumanWords) => researchRequest(words),
+  /** He asked for a new notebook for this project (B2-13). */
+  notebookCreate: (words: HumanWords) => notebookCreateRequest(words),
   /** He called work off. */
   callsItOff: (words: HumanWords) => callsItOff(words),
   /** He taught a standing rule. */
@@ -78,6 +81,7 @@ export const noneEntitled: typeof entitled = {
   link: () => null,
   page: () => null,
   research: () => null,
+  notebookCreate: () => null,
   callsItOff: () => null,
   teaching: () => null,
   correction: () => null,

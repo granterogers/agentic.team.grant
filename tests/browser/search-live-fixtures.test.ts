@@ -83,9 +83,10 @@ describe('the real challenge page', () => {
     for (const status of [202, 200]) {
       const out = await new DuckDuckGoHtmlSearch({
         fetchImpl: answering(CHALLENGES[0] ?? '', status),
+        retryPauseMs: 0,
       }).search('node.js release schedule', 5)
       expect(out.ok).toBe(false)
-      if (!out.ok) expect(out.detail).toMatch(/slow down|challenge/)
+      if (!out.ok) expect(out.detail).toMatch(/refusing|challenge/)
     }
   })
   it('control: the same search over a real results page succeeds', async () => {
