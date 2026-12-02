@@ -3177,7 +3177,7 @@ const outputRecord = (p) => {
     ${
       sources.length === 0
         ? `<p class="bcpmeta">Nothing cited.</p>`
-        : `<p class="bcpmeta">Read: ${esc(sources.map((x) => String(x)).join(', '))}</p>`
+        : `<p class="bcpmeta">Read: ${esc(bcMini.sourceNames(sources).join(', '))}</p>`
     }`
 }
 

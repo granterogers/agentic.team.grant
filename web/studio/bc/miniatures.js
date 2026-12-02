@@ -1481,6 +1481,23 @@ export const waitingChip = (p) => {
     aria-label="${esc(`${String(n)} ${n === 1 ? 'thing' : 'things'} from the team waiting for you`)}"><span class="bccountn">${esc(n > 99 ? '99+' : String(n))}</span><span class="bccountw">${n === 1 ? 'needs you' : 'need you'}</span></button>`
 }
 
+/*
+  WHAT AN OUTPUT READ, IN WORDS (2 December 2026, found signed in as the Sample Person). The worker records each source as
+  "<where>:<id> <name>" (for example "unknown:ca692cde-6ed3-… monthly-cashflow-forecast-2027.csv"), and the open output
+  printed that as it came, ids and all. A person reads the name. A source with no name is "a document"; the same name
+  twice is said once.
+*/
+const SOURCE_REF = /^\s*(?:[a-z][a-z0-9_.-]*:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*/i
+/** The names of what an output read, without the office's references. */
+export const sourceNames = (sources) => {
+  const out = []
+  for (const s of Array.isArray(sources) ? sources : []) {
+    const name = String(s ?? '').replace(SOURCE_REF, '').trim() || 'a document'
+    if (!out.includes(name)) out.push(name)
+  }
+  return out
+}
+
 /** Late, stuck and open - each a filter, beside the to-dos they narrow. */
 export const taskCounts = (p) => {
   /*
