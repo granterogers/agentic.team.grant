@@ -114,6 +114,14 @@ export function forcedProviderOptions(budget: Budget = NO_BUDGET): Record<string
   const funded = budget.maxPricePrompt > 0 || budget.maxPriceCompletion > 0
   return {
     allow_fallbacks: funded,
+    /*
+      THE FASTEST HOST UNDER THE CEILING (owner's decision, 2 December 2026). OpenRouter otherwise prefers the cheapest
+      host, which for gpt-oss-120b is among the slowest; the model call is most of a reply's wait. `sort` only orders the
+      hosts the price ceiling below already admits, so the most a call can cost is unchanged ($0.20/$1.00 per million,
+      $0.01 a call); at 600 replies a month the estimate is up to $1 against about $0.25. Only when funded: a zero budget
+      stays pinned to its one host, which is what keeps a free model free.
+    */
+    ...(funded ? { sort: 'throughput' } : {}),
     data_collection: 'deny',
     max_price: {
       prompt: budget.maxPricePrompt,

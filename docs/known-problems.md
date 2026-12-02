@@ -141,8 +141,11 @@ fastest hosts of the SAME model. Prices are OpenRouter's public list that night;
 | Same model on Cerebras or Groq | $0.0025 to $0.0027 | about $1.50 to $1.65 | raise the prompt ceiling to $0.35 |
 | Another model: claude-haiku-5.5 ($0.10/$0.50) or gemini-2.5-flash-lite ($0.10/$0.40) | about $0.001 | about $0.60 | change the model order; needs a quality check, since prompts are tuned for gpt-oss |
 
-The hosts' speeds are not in the public list and were not measured: measuring means calling with the office's key. Every
-option is the owner's decision under the cost rule (CLAUDE.md, Hard constraints). None of them is applied.
+The hosts' speeds are not in the public list and were not measured beforehand: measuring means calling with the office's key.
+
+**Applied (0.141.0, the owner's choice): the second row.** `forcedProviderOptions` (`src/providers/guards.ts`) sends
+`sort: 'throughput'` whenever a ceiling bounds the hosts, so OpenRouter picks the fastest host the ceiling admits. The ceiling
+and the $0.01-a-call cap are unchanged, and a zero budget stays pinned to its one host. The other rows are not applied.
 
 **What remains:** the run is mostly one model call of about 4 s (up to 11.5 s) on openai/gpt-oss-120b (cheap rather than free; see above). A faster
 reply means a faster model, which is a cost and quality decision. A burst of messages is still worked one after another in one

@@ -241,9 +241,24 @@ describe('layer 1 — the budget reaches the request body', () => {
     )
     expect(body.provider).toEqual({
       allow_fallbacks: true,
+      sort: 'throughput',
       data_collection: 'deny',
       max_price: { prompt: 0.2, completion: 1, request: 0, image: 0 },
     })
+  })
+
+  it('asks for the fastest host only when a ceiling bounds them all, and a caller cannot undo it', () => {
+    // Owner's decision, 2 December 2026: the fastest host under the ceiling, not the cheapest. The ceiling is untouched.
+    const funded = buildRequestBody(
+      'openai/gpt-oss-120b',
+      { messages: [], provider: { sort: 'price' } },
+      { maxPricePrompt: 0.2, maxPriceCompletion: 1, maxCostPerCallUsd: 0.01 },
+    )
+    expect((funded.provider as Record<string, unknown>).sort).toBe('throughput')
+    expect((funded.provider as { max_price: Record<string, number> }).max_price.prompt).toBe(0.2)
+    // A zero budget is unchanged: pinned to one host, nothing sorted.
+    const free = buildRequestBody('openrouter/free', { messages: [] })
+    expect((free.provider as Record<string, unknown>).sort).toBeUndefined()
   })
 
   it('never lets a caller turn data collection back on, funded or not', () => {
