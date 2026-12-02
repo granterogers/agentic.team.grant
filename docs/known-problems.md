@@ -6,6 +6,25 @@ something is unknown, it says unknown rather than guessing.
 Ordered by what would hurt most. `npm run inventory` regenerates the credential
 half of this live, and is the thing to trust when this file and it disagree.
 
+## Open items, 2 December 2026: what 0.117.26 does, and what is still open
+
+**0.117.26 (branch only; the page change and the migration need a deploy):**
+- **Phone top bar is two rows, not three.** The project name shrinks, so the theme and sign-out controls stay on the first row
+  and Chat with Team and the microphone take the second. The off-page chips appear on a third row only when something is off the page.
+  Measured in Chromium at 390px with the owner's data: no overflow once the page has loaded (`web/studio/bc/ux-quick.css`).
+- **Document count.** Migration `1123_the_project_brief_counts_the_documents_the_page_shows.sql` makes the brief count the documents the
+  page shows (25 for Legacy, not the 46 stored rows). The page's own count is `counts.items` of `app.hq_project_documents` and the
+  two now agree. It is pending: applying it to production needs the owner's approval. Tested on a rebuilt replica (75 of 75 proofs).
+- **Stale heading after a rename.** The save writes the heading directly (0.117.24). The original path that kept the old name is still
+  not found; the round checks the result.
+
+**Open, and what closes each:**
+- **The model's answer time.** Measured on the owner's data, three model calls per instruction took 0.7 to 2 seconds each (about 3 to 4
+  seconds in total). The job took 13 to 17 seconds, so about 2 to 3 seconds were spent between each call and about 3 seconds after the last.
+  Those gaps are inside the answer pipeline. Finding them needs timings inside the instruction handler, which means a worker deploy.
+  Two things are for the owner to approve: deploying that worker, and applying migration 1123.
+- **Phone top bar at 390px** still needs the round to confirm the two-row layout on a real phone.
+
 ## Cowork round of 2 December 2026: what 0.117.25 changes, and what is still open
 
 **0.117.25 (merged to main and deployed with the page):**

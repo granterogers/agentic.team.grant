@@ -113,6 +113,30 @@
   }
 }
 
+/*
+  PHONE: THE TOP BAR IS TWO ROWS, NOT THREE (cowork round, 2 December; measured live at 390px). The project's name shrinks to make room,
+  so the theme and sign-out controls stay on the first row with it, and Chat with Team and the microphone take the second. Before this
+  the bar took three rows and the off-page chips a fourth. Nothing overflows the width (measured: scrollWidth equals the width).
+*/
+@media (max-width: 760px) {
+  [data-experience='basecamp'] header.bctop .bcright {
+    flex: 0 0 auto !important;
+    flex-wrap: nowrap !important;
+  }
+  [data-experience='basecamp'] header.bctop .bcright .bcschemebtn { min-width: 40px; }
+  [data-experience='basecamp'] header.bctop .bcright .bcsignout { min-width: 0 !important; padding-inline: 8px !important; }
+  [data-experience='basecamp'] header.bctop .bchere {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+  }
+  [data-experience='basecamp'] header.bctop .bchere-link { max-width: 100%; min-width: 0; }
+  [data-experience='basecamp'] header.bctop .bcjumpname {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 /* A person's name on the Team page opens their editor (cowork round, 1 December: the names did nothing). Drawn as the name it was. */
 [data-experience='basecamp'] .bcpersonname {
   background: none;
