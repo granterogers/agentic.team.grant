@@ -20,6 +20,11 @@
 >
 > Gates: `verify:critical` 75/75 (3,741 assertions) with 1130. Unit tests, lint, typecheck, secrets and migrations are clean.
 >
+> 6. **GitHub tokens deleted (0.138.0).** On the owner's explicit permission, `github.read_token` (the compromised one) and
+>    `github.dispatch_token` were deleted from the Supabase Vault. No `github*` secret remains. GitHub reads and
+>    `repository_dispatch` now report that no credential is stored. To restore them, follow the steps in
+>    `docs/known-problems.md`.
+>
 > ## 2026-12-02 (evening) - THE SEVEN RECOMMENDATIONS (0.128.0 to 0.135.0, page dpl_FShYEssUHYxjbkYHwi28LKFXryYA, voice v776, hq-api v1087, migrations 1127 to 1129)
 >
 > The owner approved seven recommendations and asked for them done without him.

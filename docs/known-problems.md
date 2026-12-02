@@ -64,16 +64,18 @@ one message (`web/studio/chat.js`). Since 0.136.0 the office applies the same ru
 2 December. GitHub answered `GET /user` with 200 for it. GitHub also reported that it **expires on 2 December 2026 at
 23:33 UTC**, and so does `github.dispatch_token`. The check printed no token, fragment or length.
 
-It was not revoked early: it ends by itself within hours, and revoking it sooner would only stop the GitHub reads a few
-hours early. What it means for the office: after 23:33 UTC on 2 December, both GitHub tokens are dead.
-- `GitHubClient.fromVault` (`src/github/api.ts`) prefers the dead read token, so reading a private repository fails.
-  Public reads fail too, with 401 rather than unauthenticated.
-- `repository_dispatch` (`src/ci/dispatch.ts`) stops.
+**Deleted, 2 December 2026 (night).** The owner said he does not need GitHub access and gave permission to delete both
+tokens. `github.read_token` and `github.dispatch_token` were deleted from `vault.secrets`, matched by id and name; no
+`github*` secret remains. No token value was read or printed. What it means for the office:
+- `GitHubClient.fromVault` (`src/github/api.ts`) finds no credential and says so, so reading a private repository is
+  unavailable.
+- `repository_dispatch` (`src/ci/dispatch.ts`) is unavailable. GitHub Actions are off by the owner's instruction anyway.
+- The GitHub-side tokens expired at 23:33 UTC on 2 December, so nothing remains to revoke at GitHub.
 
-To restore it, the owner does three things:
+If GitHub access is ever wanted again, the owner does three things:
 1. Create a new fine-grained token at https://github.com/settings/personal-access-tokens. Give it read-only Contents on
    the repositories he chooses, and an expiry.
-2. Store it in the Supabase Vault as `github.read_token`, replacing the old value, at
+2. Store it in the Supabase Vault as `github.read_token` at
    https://supabase.com/dashboard/project/baujwlzcziasnfhhkchg/integrations/vault/secrets. Never paste it into a chat.
 3. If `repository_dispatch` is still wanted, do the same for `github.dispatch_token`: Contents read and write on this
    repository only.
