@@ -26,16 +26,53 @@ half of this live, and is the thing to trust when this file and it disagree.
 and 15. Triple submit is stopped in the browser: the same words to the same project within 3 s, while the first is still going out, are
 one message (`web/studio/chat.js`). The office still treats the same words under two message ids as two commands.
 
+**Closed later on 2 December (0.128.0 to 0.134.0, page dpl_FShYEssUHYxjbkYHwi28LKFXryYA, migrations 1127 to 1129):**
+- Items 7, 8, 11, 16 and 17 were checked signed in, as the Sample Person against the deployed gateway, and none reproduces:
+  - 768 px: the top bar is two rows (90 px), and the Arrange "+" is clear.
+  - 390 px: the project name reads "2027 Finan…" (it read "Q…"), and My Tasks is one line.
+  - With an output open and the chat open, "Add to project" and "Back to the team" are clear at 1440, 1024 and 768 px.
+  - Project settings shows "Reading the office…" for 0.5 to 0.8 s; its two reads answer in 0.4 to 0.7 s.
+  - A renamed to-do's heading is right at once, after 5 s and after a reload. The probe renamed it back.
+- Found during those checks and fixed: an open output's "Read:" line printed `unknown:<id> name`. It now prints the names.
+- Search by date (item 13): migrations 1128 and 1129.
+- Activity (item 14): fixed in 0.126.0 with 1126. 1127 stops a person's change being drawn with the first crew member's face.
+- Speed (P5): see the next section.
+- The always-red proofs are green: basecamp-home 46/46 and the three activity proofs. Two of the home checks now describe
+  the 20 October arrangeable grid and the 13 October drawn tiles. The project home's "N needs you" chip is back, drawn only
+  when something is waiting.
+
 **Still open:**
-- 768 px top bar: three rows, but only with the signed-in counters (item 7).
-- Phone truncation (item 8).
-- The chat dock covers buttons (item 11).
-- Search by date (item 13). Its internal labels are fixed in 0.126.0; searching by a date still finds nothing (it needs the server's search to read dates).
-- Activity (item 14) is fixed in 0.126.0 with migration 1126: the worker's commit receipts (4,743 of 4,771 ledger rows in 14 days) are diagnostic, and the office is named Team HQ.
-- Project settings stays on "Reading the office…" (item 16).
-- The stale heading after a rename is not verified (item 17).
-- P5 speed (see below).
-- `verify:basecamp-home` has 5 failures that were there before this work (confirmed with the UI changes stashed).
+- `verify:basecamp-docs` has 3 failures this work did not touch:
+  - "no row promises something it cannot do";
+  - the gallery and the list draw thumbnails differently;
+  - a picture that will not load is drawn as a real page.
+- With an output or module open, the backdrop covers the top bar, so Chat with Team cannot be pressed until the view is closed.
+- On a phone, a to-do with a long title wraps into a narrow column beside its assignee and date.
+- The office still treats the same words under two message ids as two commands.
+
+## The compromised GitHub token (2 December 2026)
+
+`github.read_token`, pasted into a chat on 9 September and marked COMPROMISED in the vault, was **still live** on
+2 December. GitHub answered `GET /user` with 200 for it. GitHub also reported that it **expires on 2 December 2026 at
+23:33 UTC**, and so does `github.dispatch_token`. The check printed no token, fragment or length.
+
+It was not revoked early: it ends by itself within hours, and revoking it sooner would only stop the GitHub reads a few
+hours early. What it means for the office: after 23:33 UTC on 2 December, both GitHub tokens are dead.
+- `GitHubClient.fromVault` (`src/github/api.ts`) prefers the dead read token, so reading a private repository fails.
+  Public reads fail too, with 401 rather than unauthenticated.
+- `repository_dispatch` (`src/ci/dispatch.ts`) stops.
+
+To restore it, the owner does three things:
+1. Create a new fine-grained token at https://github.com/settings/personal-access-tokens. Give it read-only Contents on
+   the repositories he chooses, and an expiry.
+2. Store it in the Supabase Vault as `github.read_token`, replacing the old value, at
+   https://supabase.com/dashboard/project/baujwlzcziasnfhhkchg/integrations/vault/secrets. Never paste it into a chat.
+3. If `repository_dispatch` is still wanted, do the same for `github.dispatch_token`: Contents read and write on this
+   repository only.
+
+`npm run verify:github-token` reports live or dead for each token without printing one. The production guard classifies it
+as a production-heavy suite; the 2 December check made the same call read-only, from a shell, with
+`ALLOW_PRODUCTION_CHECKS=1`.
 
 ## Model answer time: the real cause, and the fix (2 December 2026, 0.128.0, voice v776, hq-api v1087)
 

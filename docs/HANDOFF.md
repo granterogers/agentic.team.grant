@@ -1,3 +1,29 @@
+> ## 2026-12-02 (evening) - THE SEVEN RECOMMENDATIONS (0.128.0 to 0.135.0, page dpl_FShYEssUHYxjbkYHwi28LKFXryYA, voice v776, hq-api v1087, migrations 1127 to 1129)
+>
+> The owner approved seven recommendations and asked for them done without him.
+> 1. **Speed.** A Team HQ message now starts the worker at once, in the database's region. The pickup wait fell from 2 to
+>    170 s to about 0.6 s. The Slack and Telegram functions carry the same region pin in code but are **not redeployed**:
+>    their deploy scripts reset secrets and Telegram's webhook.
+> 2. **Signed-in checks of items 7, 8, 11, 16 and 17.** None reproduces (the evidence is in `docs/known-problems.md`).
+>    Found and fixed there: an output's "Read:" line printed internal ids.
+> 3. **Always-red proofs: green.**
+>    - 1127: a person's change is "you" on the Activity page.
+>    - The activity proofs now count the project's own creation record and start from the precondition 1107 changed.
+>    - `verify:basecamp-home` is 46/46. Its fold and thumbnail checks now describe the 20 October grid and the
+>      13 October drawn tiles, and the "N needs you" chip is back.
+> 4. **Decisions: ADR-0079.** The calendar duty stays Off, and the word stays "documents".
+> 5. **QA leftovers in the owner's office are resolved** through the page's own actions.
+> 6. **GitHub token.** `github.read_token` was still live but expires at 23:33 UTC on 2 December, with
+>    `github.dispatch_token`. GitHub reads and dispatch stop then until the owner stores new tokens (steps in
+>    `docs/known-problems.md`).
+> 7. **Search by date.**
+>    - 1128 answers a whole-query date with what happened that day, in the office's time zone.
+>    - 1129 ranks a project, to-do, document or event above messages.
+>    - New proof: `ux-search-by-date` (extended tier).
+>
+> Gates: `verify:critical` 75/75 before the migrations and the page. Unit 7,958, lint, typecheck, secrets, migrations and
+> deployment-state are all clean. Probes are under `.out/` (git-ignored).
+>
 > ## 2026-12-02 (later) - ACTIVITY AND SEARCH (0.126.0, `main` 774ba3e8, page dpl_E628Kpfk6ijPLZGHqR9rSqG41E7e, migration 1126)
 >
 > Item 14: migration 1126 makes `finding.committed` and `job.committed` diagnostic in the activity taxonomy, so the worker's commit receipts no longer fill the owner's Activity. The office actor reads as Team HQ. Item 13: search no longer prints machine names. Critical gate 75/75. activity-gateway, activity-indexes and activity-ledger-review (extended tier) fail the same way with and without 1126; they were already failing and are not fixed here.
