@@ -90,6 +90,10 @@ export const describe = (e, { crew = [], projects = [] } = {}) => {
   if (kind === 'user') {
     who = 'You'
     tone = 'you'
+  } else if (kind === 'agent' && actor === 'office') {
+    // QA round of 2 December 2026, item 14: "office" is the office acting for itself (a commit, a sweep), not a person who left.
+    who = 'Team HQ'
+    tone = 'system'
   } else if (kind === 'agent' && actor === CHIEF) {
     who = known?.name ?? 'Claire'
     tone = 'chief'
