@@ -26,7 +26,7 @@
  */
 import type { Turn } from './turn.ts'
 
-export type EarlyGate = 'answer' | 'reject' | 'close' | null
+export type EarlyGate = 'answer' | 'declined' | 'reject' | 'close' | null
 
 /** Everything the choice depends on, as facts rather than as readers to call. */
 export interface EarlyFacts {
@@ -40,6 +40,8 @@ export interface EarlyFacts {
   readonly questionWaiting: boolean
   /** The last thing the office said ended in a question. */
   readonly weAsked: boolean
+  /** The whole message is a bare no (`spokenAnswer` read it as 'no', nothing else said). Optional for older callers. */
+  readonly bareNo?: boolean
 }
 
 /**
@@ -48,6 +50,13 @@ export interface EarlyFacts {
  */
 export const decideEarlyGate = (f: EarlyFacts): EarlyGate => {
   if (f.answer === 'yes' || f.answer === 'no') return 'answer'
+  /*
+    B6-42 (QA round of 2 December 2026): "Send the email now." -> "Shall I send it now?" -> "No." was answered "What did I
+    get wrong about Send the email now.?". The question was asked in prose, with no blocker behind it, so no answer was
+    read and the bare "No." fell to the rejection gate. A bare no straight after the office asked a question is the
+    answer to that question: declined, and nothing is done.
+  */
+  if (f.bareNo === true && f.weAsked && !f.questionWaiting) return 'declined'
   if (f.rejects) return 'reject'
   if (f.closes && !f.questionWaiting && !f.weAsked) return 'close'
   return null

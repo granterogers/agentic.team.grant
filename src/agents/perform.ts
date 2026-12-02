@@ -193,7 +193,8 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
               and app.document_in_play(state, origin, project_id, connector, external_parent_ref))::int as docs,
           (select count(*) from public.tasks
             where office_id = ${office}
-              and project_id = ${lit(projectId)}::uuid and state <> 'done')::int as open_tasks,
+              and project_id = ${lit(projectId)}::uuid and state not in ('done', 'cancelled')
+                and not coalesce(is_milestone, false) and satisfies_blocker is null)::int as open_tasks,
           (select coalesce(string_agg(t, '; '), '') from (
              select left(title, 70) as t from public.documents
               where office_id = ${office}
@@ -203,11 +204,17 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
           (select coalesce(string_agg(t, '; '), '') from (
              select left(title, 70) as t from public.tasks
               where office_id = ${office}
-                and project_id = ${lit(projectId)}::uuid and state <> 'done'
+                and project_id = ${lit(projectId)}::uuid and state not in ('done', 'cancelled')
+                and not coalesce(is_milestone, false) and satisfies_blocker is null
               order by created_at desc limit 8) k)::text as task_titles,
           (select coalesce(max(updated_at)::text, '') from public.documents
             where office_id = ${office}
               and project_id = ${lit(projectId)}::uuid) as newest`)
+      /*
+        B1-6 (QA round of 2 December 2026): "Open tasks: QA 7 list B; QA 7 UI test task renamed" - a milestone and a
+        cancelled task, neither on the To-dos page. Open means what the page shows: not done, not cancelled, not a
+        milestone, and not the office's own approval step.
+      */
       const r = (rows[0] ?? {}) as Record<string, unknown>
       const docs = Number(r.docs ?? 0)
       const open = Number(r.open_tasks ?? 0)

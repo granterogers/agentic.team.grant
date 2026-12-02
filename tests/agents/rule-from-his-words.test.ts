@@ -14,7 +14,7 @@ const source = readFileSync('src/handlers/instruction.ts', 'utf8')
 describe('a standing rule is read from his words (completion pass)', () => {
   it('the teaching union reads hisWords, through strongestTeaching, and never the rewrite', () => {
     expect(source).toMatch(
-      /strongestTeaching\(\[\s*\.\.\.asRules\.map\(\(text\) => entitled\.teaching\(asHumanWords\(text\), true\)\),\s*entitled\.teaching\(turn\.kept\),\s*\]\)/,
+      /strongestTeaching\(\[\s*(?:\.\.\.\(forgotten === null \? \[\] : \[entitled\.teaching\(asHumanWords\(forgotten\)\)\]\),\s*)?\.\.\.asRules\.map\(\(text\) => entitled\.teaching\(asHumanWords\(text\), true\)\),\s*entitled\.teaching\(turn\.kept\),\s*\]\)/,
     )
     expect(source).not.toMatch(/readTeaching\(instruction\)/)
     expect(source).not.toMatch(/entitled\.teaching\(turn\.resolved\)/)

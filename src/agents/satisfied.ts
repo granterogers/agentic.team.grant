@@ -51,8 +51,32 @@ import type { Observation } from './perform.ts'
  *
  * One assembly, two callers.
  */
+/*
+  STEP NAMES ARE THE OFFICE'S, NOT HIS (QA round of 2 December 2026, B1-6). "I could not notebook.read" and "It tried
+  another route: db.read → draft.create" reached the owner. Every capability a plan step can name is said in words; one
+  not listed here is said as "one of the steps", never as its internal name.
+*/
+const IN_WORDS: Readonly<Record<string, string>> = {
+  'db.read': "read the project's records",
+  'draft.create': 'write it up',
+  'notebook.read': "read the project's notebook and documents",
+  'task.create': 'add the to-dos',
+  'task.extract': 'pick out the to-dos',
+  'office.extract_tasks': 'pick out the to-dos',
+  'web.research': 'search the web',
+  'browser.gather': 'read the page',
+}
+
+export const capabilityInWords = (capability: string): string =>
+  IN_WORDS[capability] ??
+  (/^[a-z_]+\.[a-z_]+$/.test(capability) ? 'carry out one of the steps' : capability)
+
 export const RECONSIDERED = {
-  tookAnother: (route: string): string => `It tried another route: ${route}.`,
+  tookAnother: (route: string): string =>
+    `It tried another way: ${route
+      .split(/\s*→\s*/)
+      .map((c) => capabilityInWords(c.trim()))
+      .join(', then ')}.`,
   noneLeft: 'It looked for another route and there was no other route available to it.',
   sameAgain: 'It tried another route and arrived at the same place, so it stopped.',
 } as const

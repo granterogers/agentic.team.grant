@@ -158,11 +158,11 @@ export function proposeHandler(db: SqlExecutor, router: ProviderRouter | null = 
             (silent === 0
               ? ''
               : `, ${String(silent)} left alone because you have already said no`) +
-            `. ${count(open, 'proposal', 'proposals')} open on the Governance page.`
+            `. ${count(open, 'proposal', 'proposals')} open in Settings › Requests (https://ai-team-hq.vercel.app/settings/requests).`
       const withNoticed =
         noticed === 0
           ? body
-          : `${body} ${count(noticed, 'thing', 'things')} noticed on the Governance page.`
+          : `${body} ${count(noticed, 'thing', 'things')} noticed in Settings › Requests (https://ai-team-hq.vercel.app/settings/requests).`
       const withRestored =
         restored === 0
           ? withNoticed
@@ -187,16 +187,16 @@ export function proposeHandler(db: SqlExecutor, router: ProviderRouter | null = 
       const said = await sayAs(db, router, 'chief-of-staff', {
         purpose:
           `Tell ${currentPerson().name} what the team has run into that it cannot do, and that each one ` +
-          'is waiting for a yes or no from them on the Governance page. Do not argue for ' +
+          'is waiting for a yes or no from them in Settings › Requests (https://ai-team-hq.vercel.app/settings/requests). Do not argue for ' +
           'any of them and do not invent a cost. Keep the list as given.',
         facts: [
           `there ${waiting.length === 1 ? 'is' : 'are'} ${count(waiting.length, 'thing', 'things')} the team could not do`,
           ...lines,
-          'each one is waiting for him to approve or decline it on the Governance page',
+          'each one is waiting for him to approve or decline it in Settings › Requests (https://ai-team-hq.vercel.app/settings/requests)',
         ],
         fallback:
           `${count(waiting.length, 'thing', 'things')} the team could not do, waiting for you ` +
-          `on the Governance page:\n\n${lines.map((l) => `- ${l}`).join('\n')}`,
+          `in Settings › Requests (https://ai-team-hq.vercel.app/settings/requests):\n\n${lines.map((l) => `- ${l}`).join('\n')}`,
         // #268: attributed, so the call lands under this job KIND.
         job: { jobId: job.jobId, correlationId: job.correlationId },
         words: 90,

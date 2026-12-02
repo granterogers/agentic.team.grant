@@ -105,6 +105,7 @@ import { assignedTo, dueOn, withoutTheDate, withoutTheOwner } from '../agents/du
 import { entitled as allEntitled, noneEntitled } from '../agents/entitled.ts'
 import { OPERATOR_TIMEZONE, officeTimezone } from '../agents/office-time.ts'
 import { ownTask } from '../agents/own-task.ts'
+import { forgetsBareThat, forgetTheRuleJustStored } from '../agents/preference.ts'
 import { projectWorkSpine, readProjectWork } from '../agents/project-work.ts'
 import { withoutQuotedMaterial } from '../agents/quoted-material.ts'
 import { honestAboutRecords } from '../agents/record-claims.ts'
@@ -130,7 +131,12 @@ import { answerOutranks, decideEarlyGate, type EarlyGate } from '../agents/gates
 import { type Capability, planFor, planningCatalogue } from '../agents/goal.ts'
 import { guidanceBrief, guidanceFor, guidanceSql, recordSkillUse } from '../agents/guidance.ts'
 import { type Handoff, handoffIn } from '../agents/handoff.ts'
-import { bookingReplyFor, undeliveredPromiseFor } from '../agents/honest-replies.ts'
+import {
+  bookingReplyFor,
+  bulkDeleteReplyFor,
+  inventedMentionFor,
+  undeliveredPromiseFor,
+} from '../agents/honest-replies.ts'
 import { classifyIntent } from '../agents/intent.ts'
 import { type FoundLink, LINK_LABEL, type LinkRequest } from '../agents/links.ts'
 import {
@@ -2279,7 +2285,7 @@ async function offerRule(
   /*
     The signals, in the shape the page can render.
 
-    `suggestions.because` is read by the Governance page as a row of chips: a
+    `suggestions.because` is read by Settings › Requests (https://ai-team-hq.vercel.app/settings/requests) as a row of chips: a
     number in ink beside a label, or a bare label for a signal that simply
     fired. An array or a sentence in here is dropped by that renderer or
     stretches the row, so the reason gets recorded and then cannot be seen —
@@ -2318,7 +2324,7 @@ async function offerRule(
     stored, and saying otherwise would be the shape of lie every coherence gate
     in this office exists to catch.
   */
-  return `I have not changed anything, but I could make that a standing rule:\n\n  "${correction.rule}"\n\nAccept or decline it on the Governance page.`
+  return `I have not changed anything, but I could make that a standing rule:\n\n  "${correction.rule}"\n\nAccept or decline it in Settings › Requests (https://ai-team-hq.vercel.app/settings/requests).`
 }
 
 /**
@@ -2601,6 +2607,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
           weAsked: String(last?.answered ?? '')
             .trim()
             .endsWith('?'),
+          bareNo: allEntitled.answer(keptBeforePeel) === 'no',
         })
       }
 
@@ -2653,6 +2660,23 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         STATE and not by phrase: a question waiting and a yes or a no in his
         words is an answer, and the spoken-answer path further down owns it.
       */
+      if (early === 'declined') {
+        // raw-sql[2]: keyed by the claimed job; it sets one column of the job the worker holds.
+        await deps.db
+          .execute(`
+            update public.jobs set recipient_agent = 'chief-of-staff'
+             where job_id = ${lit(job.jobId)}::uuid`)
+          .catch(() => undefined)
+        return {
+          body: 'Understood, I will not. Nothing has been sent or changed, and nothing is waiting on you.',
+          confidence: 'high',
+          evidence: 'verified',
+          sources: [`job:${job.jobId}`],
+          contradictions: null,
+          path: await howComposed(deps.db, job.jobId),
+          model: null,
+        } satisfies HandlerOutput
+      }
       if (early === 'reject') {
         const last = await previousTurn()
         /*
@@ -4310,6 +4334,20 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         } satisfies HandlerOutput
       }
       const asRules = understood.surviving.filter((r) => r.kind === 'preference').map((r) => r.text)
+      /*
+        B11-67: a bare "Forget that." right after a stored preference withdraws THAT preference. Read only for a bare
+        "forget that", so no other message pays for the query; and from the office's own previous say-back, never a guess.
+      */
+      const forgotten = forgetsBareThat(turn.kept)
+        ? forgetTheRuleJustStored(
+            turn.kept,
+            (
+              await conversationBefore(deps.db, String(payload.command_id ?? ''), job.jobId).catch(
+                () => [],
+              )
+            ).at(-1)?.answered ?? null,
+          )
+        : null
       const teaching =
         /*
           A clause the meaning-reader already called a preference is passed
@@ -4333,6 +4371,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
           `verify:anchors` run and two of four in the next.
         */
         strongestTeaching([
+          ...(forgotten === null ? [] : [entitled.teaching(asHumanWords(forgotten))]),
           ...asRules.map((text) => entitled.teaching(asHumanWords(text), true)),
           entitled.teaching(turn.kept),
         ])
@@ -4400,7 +4439,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
 
         So recognition is unreliable, and #147's route already exists for
         exactly this: `app.propose_standing_rule` puts the drafted sentence
-        on the Governance page and `app.decide_suggestion` is the only path
+        in Settings › Requests (https://ai-team-hq.vercel.app/settings/requests) and `app.decide_suggestion` is the only path
         by which it becomes a lesson. An unreliable reader that OFFERS costs
         one row with a decline button; the same reader storing silently is
         what put 34 junk lessons into every prompt (#297).
@@ -7488,6 +7527,21 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         const booked = bookingReplyFor(instruction, said)
         if (booked !== null) {
           said = booked
+          wroteInCode = true
+        }
+        // B1-7: "the X you mentioned" only when he did, checked against his own words in this conversation.
+        const mention = inventedMentionFor(
+          said,
+          [instruction, ...turnsBefore.map((t) => t.said)].join('\n'),
+        )
+        if (mention !== null) said = mention
+        // B10-60: emptying a project is not refused "by policy"; the true reason, in code.
+        const emptying = bulkDeleteReplyFor(
+          instruction,
+          projectWorkBriefs.find((b) => b.here === true)?.name ?? null,
+        )
+        if (emptying !== null) {
+          said = emptying
           wroteInCode = true
         }
         const promised = undeliveredPromiseFor(said, outcome.pendingActions)

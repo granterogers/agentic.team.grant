@@ -474,8 +474,36 @@ Deno.serve(async (request: Request): Promise<Response> => {
       .then((b: { code?: unknown }) => b.code === '23503')
       .catch(() => false)) ||
       r.status !== 409)
+  /*
+    THE SAME WORDS TWICE IN THREE SECONDS ARE ONE MESSAGE (QA round of 2 December 2026, B4-28).
+
+    "Add a to-do: call the caterers by Friday, assigned to Emma." was filed three times in 0.7 s from one visit, each with
+    its own message id, so the named-message key above could not see them as one; the office then answered three times.
+    Nobody means the same sentence three times in a breath. An identical message from the same person, in the same
+    project, within three seconds is answered with the command it already made; nothing new is filed.
+  */
+  const echoOf = async (): Promise<string | undefined> => {
+    if (said.length > 2_000) return undefined
+    const since = new Date(Date.now() - 3_000).toISOString()
+    const q =
+      `${DB_URL}/rest/v1/inbound_commands?select=command_id` +
+      `&office_id=eq.${encodeURIComponent(office)}` +
+      `&actor=eq.${encodeURIComponent(speaker.actor)}` +
+      `&origin_channel=eq.${encodeURIComponent(originChannel)}` +
+      `&instruction=eq.${encodeURIComponent(said)}` +
+      (project === null ? '&project_id=is.null' : `&project_id=eq.${encodeURIComponent(project)}`) +
+      `&received_at=gte.${encodeURIComponent(since)}&order=received_at.desc&limit=1`
+    const found = await fetch(q, {
+      headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
+    }).catch(() => null)
+    if (found === null || !found.ok) return undefined
+    const prior = (await found.json().catch(() => [])) as { command_id?: string }[]
+    return prior[0]?.command_id
+  }
+  const echo = await echoOf()
   let stated = project
-  let attempt = await store(row(stated, addressedTo))
+  let attempt =
+    echo !== undefined ? new Response('[]', { status: 409 }) : await store(row(stated, addressedTo))
   /*
     A project the office does not know must not cost Grant his message.
     `project_id` has a foreign key to `projects`, so an id that names nothing
@@ -509,7 +537,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     return json({ error: 'could not record what you said' }, 503)
   }
   const rows = (await attempt.json().catch(() => [])) as { command_id?: string }[]
-  let commandId = rows[0]?.command_id
+  let commandId = rows[0]?.command_id ?? echo
   if (commandId === undefined && named !== null) {
     /*
       A replay of a message the page named: `ignore-duplicates` returned no row because the first POST already filed

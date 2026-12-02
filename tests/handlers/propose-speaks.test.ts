@@ -51,7 +51,9 @@ describe('the proposal round', () => {
     const out = await proposeHandler(db as never, null).handle(job, NOT_USED)
     expect(out.announce).toBe(true)
     expect(out.body).toContain('search the web')
-    expect(out.body).toContain('Governance')
+    expect(out.body).toContain(
+      'Settings › Requests (https://ai-team-hq.vercel.app/settings/requests)',
+    )
   })
 
   it('marks the batch against its OWN job, so the claim can be checked', async () => {

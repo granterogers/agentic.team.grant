@@ -145,7 +145,7 @@ export const boundToThisConversation = (body: string): boolean =>
   already exists.
 */
 const TAKES_IT_BACK =
-  /\b(?:any\s*more|no\s+longer|from\s+now\s+on\s+(?:do\s*n[o']?t|don[’']t|stop))\b|\b(?:forget|scrap|drop|ignore|disregard|cancel)\s+(?:what\s+i\s+said|that\s+rule|that\s+instruction|the\s+(?:rule|instruction|preference))\b|\bstop\s+(?:doing\s+that|that)\b/i
+  /\b(?:any\s*more|no\s+longer|from\s+now\s+on\s+(?:do\s*n[o']?t|don[’']t|stop))\b|\b(?:forget|scrap|drop|ignore|disregard|cancel)\s+(?:what\s+i\s+said|that\s+rule|that\s+instruction|the\s+(?:rule|instruction|preference))\b|\bstop\s+(?:doing\s+that|that)\b|\b(?:forget|scrap|drop|disregard)\s+(?:that\s+|about\s+(?:that\s+|it\s+)?)?(?:i\s+(?:prefer|like|want|said|asked|told)|my\s+(?:preference|rule|request))\b|\b(?:stop|don'?t|do\s+not|no\s+need\s+to)\s+remember(?:ing)?\s+that\b/i
 
 /**
  * Is this taking an existing rule back rather than stating a new one?
@@ -169,6 +169,32 @@ export const EVERYWHERE =
 
 export const withdrawsARule = (body: string): Dimension | null =>
   TAKES_IT_BACK.test(String(body ?? '')) ? dimensionOf(body) : null
+
+/*
+  "FORGET THAT", ON ITS OWN, RIGHT AFTER A PREFERENCE WAS STORED (QA round of 2 December 2026, B11-67).
+
+  The brief's own wording is the bare "Forget that." It names no rule, so `withdrawsARule` has nothing to aim at. When the
+  office's previous reply was the code-written say-back of a stored preference ("Noted as a standing preference: “X”"),
+  "that" is X, by the office's own record. Returned as a withdrawal of X, which `remember()` then retires. Anything else
+  returns null: a bare "forget it" after any other reply is a retraction, never a guess at which rule to drop.
+*/
+const BARE_FORGET =
+  /^\s*(?:ok(?:ay)?[,.]?\s+|actually[,.]?\s+|no[,.]?\s+)?(?:please\s+)?(?:forget|scrap|drop|undo|cancel)\s+(?:that|it|this)(?:\s+(?:one|rule|preference))?(?:[,.]?\s+please)?\s*[.!]?\s*$/i
+const JUST_STORED = [
+  /Noted as a standing preference[^:“]*:\s*“([^”]{4,280})”/,
+  /Already had that one[^“]*“([^”]{4,280})”/,
+]
+
+export const forgetsBareThat = (said: string): boolean => BARE_FORGET.test(String(said ?? ''))
+
+export const forgetTheRuleJustStored = (said: string, lastAnswer: string | null): string | null => {
+  if (lastAnswer === null || !BARE_FORGET.test(String(said ?? ''))) return null
+  for (const re of JUST_STORED) {
+    const m = re.exec(lastAnswer)
+    if (m?.[1] !== undefined) return `Forget what I said: ${m[1]}`
+  }
+  return null
+}
 
 /**
  * Are these two instructions the same instruction?

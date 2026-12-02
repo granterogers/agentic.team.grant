@@ -362,9 +362,9 @@ export async function remember(
           `I have not made that a standing rule: “${teaching.body}” ` +
           `It ${why.replace(/^it /, '')}, and nothing I have learned can do that without your say-so. ` +
           (proposed.offered === true
-            ? 'It is waiting for your yes on the Governance page; until then nothing about what I may do has changed.'
+            ? 'It is waiting for your yes in Settings › Requests (https://ai-team-hq.vercel.app/settings/requests); until then nothing about what I may do has changed.'
             : proposed.error === undefined
-              ? 'It is already on the Governance page, or you have answered it before; either way I have not stored it.'
+              ? 'It is already in Settings › Requests (https://ai-team-hq.vercel.app/settings/requests), or you have answered it before; either way I have not stored it.'
               : 'I could not put it in front of you, so it has not been stored; say it again and I will try once more.'),
         stored: null,
       }
@@ -455,9 +455,9 @@ export async function remember(
       `I have not written that down as a procedure: “${teaching.name}” for ${teaching.whenToUse.toLowerCase()}. ` +
       'A procedure is a standing way of acting, and nothing I have learned becomes one without your say-so. ' +
       (offered.offered === true
-        ? 'It is waiting for your yes on the Governance page; until then nothing has changed.'
+        ? 'It is waiting for your yes in Settings › Requests (https://ai-team-hq.vercel.app/settings/requests); until then nothing has changed.'
         : offered.error === undefined
-          ? 'It is already on the Governance page, or you have answered it before; either way I have not stored it.'
+          ? 'It is already in Settings › Requests (https://ai-team-hq.vercel.app/settings/requests), or you have answered it before; either way I have not stored it.'
           : 'I could not put it in front of you, so it has not been stored; say it again and I will try once more.'),
     stored: null,
   }

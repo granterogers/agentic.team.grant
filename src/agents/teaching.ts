@@ -427,6 +427,13 @@ export function readTeaching(instruction: string, alreadyAPreference = false): T
     one of these phrases, and it opens with a standing marker instead.
   */
   if (opensByDroppingIt(text)) return null
+  /*
+    B11-67 (QA round of 2 December 2026): "Forget that I prefer short answers." was OFFERED as a new rule called "Forget
+    that I prefer short answers". A sentence that opens by forgetting something is a withdrawal or nothing; it is never a
+    rule to store or offer, whatever the meaning-reader called it.
+  */
+  if (!takingItBack && /^\s*(?:please\s+)?(?:forget|disregard|ignore|scrap|drop)\b/i.test(text))
+    return null
 
   /*
     AN "ALWAYS" THAT IS NOT A RULE FOR THE OFFICE (ledger R35).

@@ -41,7 +41,7 @@ import { stoppedPartWay, stoppedToAsk } from '../agents/pause-words.ts'
 import type { Observation } from '../agents/perform.ts'
 import { byStepId, compile, performable } from '../agents/perform.ts'
 import { howComposed } from '../agents/provenance.ts'
-import { assess, RECONSIDERED } from '../agents/satisfied.ts'
+import { assess, capabilityInWords, RECONSIDERED } from '../agents/satisfied.ts'
 import type { SqlExecutor } from '../db/executor.ts'
 import { runSteps } from '../jobs/checkpoint.ts'
 import type { Handler, HandlerOutput, Job } from '../jobs/worker.ts'
@@ -355,7 +355,9 @@ export function pursueHandler(deps: PursueDeps): Handler {
       if (run.kind === 'stopped') lines.push('You asked me to stop, so I did.')
       for (const s of did) lines.push(s.o.saw)
       for (const s of couldNot) {
-        lines.push(`I could not ${s.o.capability}: ${s.o.impediment ?? 'nothing came back'}.`)
+        lines.push(
+          `I could not ${capabilityInWords(s.o.capability)}: ${s.o.impediment ?? 'nothing came back'}.`,
+        )
         /*
           Countable, not just apologetic. Four agents hitting the same wall
           GROUP BY together and a repeated one becomes a proposal (#49).
