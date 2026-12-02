@@ -347,6 +347,16 @@ export const EXTENDED: readonly Proof[] = [
     file: 'ux-be/02-project-search',
     okRe: 'PASS|all checks passed',
   }),
+  via(
+    'sql',
+    'ux-search-by-date',
+    1,
+    'migration 1128: a date finds what happened in the office that day, and only its own',
+    {
+      file: 'ux-be/08-search-by-date',
+      okRe: 'PASS 08',
+    },
+  ),
   via('sql', 'ux-mcp-tools', 1, 'MCP tools per office', {
     file: 'ux-be/03-mcp-tools',
     okRe: 'PASS 03',

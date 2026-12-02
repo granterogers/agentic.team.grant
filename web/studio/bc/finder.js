@@ -145,7 +145,7 @@ export const onArrive = (fn) => {
   arrived = fn
 }
 
-const LABEL = { source: 'Source', page: 'Web page', message: 'Chat', answer: 'Answer', research: 'Research', postit: 'Note', event: 'Event', document: 'Document', task: 'Task', connector: 'Connected service', job: 'Request' }
+const LABEL = { project: 'Project', source: 'Source', page: 'Web page', message: 'Chat', answer: 'Answer', research: 'Research', postit: 'Note', event: 'Event', document: 'Document', task: 'Task', connector: 'Connected service', job: 'Request' }
 /*
   QA round of 2 December 2026, handover §5 item 13: results still showed "office.instruction" (as a title) and "connector" (as a label).
   A machine name is never a title: a dotted job kind is said as what it was, and a label the page does not know is said as a word.
@@ -162,8 +162,12 @@ const plainKind = (k) => {
   if (s.includes('.') || s === '') return 'Team'
   return `${s.charAt(0).toUpperCase()}${s.slice(1).replace(/[_-]+/g, ' ')}`
 }
-/* The page's own search already covers these from what it holds; the office's copy would only repeat them. */
+/*
+  The page's own search already covers these from what it holds; the office's copy would only repeat them. Not for a date: the page
+  searches words, so a document or to-do the office found BY DATE (migration 1128 marks it with `on=<day>` in its link) is kept.
+*/
 const COVERED = new Set(['document', 'task'])
+const foundByDate = (r) => /[?&]on=\d{4}-\d{2}-\d{2}/.test(String(r.url_hint ?? ''))
 
 export const officeHits = (q, env) => {
   const needle = String(q).trim()
@@ -185,7 +189,7 @@ export const officeHits = (q, env) => {
   }
   const names = new Map(env.projects().map((p) => [p.slug, p.name]))
   return hit.rows
-    .filter((r) => !COVERED.has(r.kind))
+    .filter((r) => !COVERED.has(r.kind) || foundByDate(r))
     .map((r) => ({
       /*
         Stress test of 23 November 2026: the office's own kind names ("office.instruction") were printed as labels, and its highlight
