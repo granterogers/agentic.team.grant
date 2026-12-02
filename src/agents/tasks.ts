@@ -329,6 +329,8 @@ export const taskTitle = (clause: string): string | null => {
   text = text.replace(/\s+(?:a|an|the)?\s*(?:tasks?|to-?dos?|reminders?|items?)\s*$/i, '')
   text = text.replace(TRAILING_PLEASE, '').trim().replace(/\s+/g, ' ')
   text = text.replace(/[\s,;:.-]+$/, '')
+  // "Add a to-do: call the caterers" left the colon on the front of the name (QA round of 2 December 2026, B4-28).
+  text = text.replace(/^[\s:;,-]+/, '')
   if (text === '' || NOT_A_TITLE.test(text)) return null
   return text
 }
@@ -497,6 +499,8 @@ export const taskRequest = (
       .trim()
       .replace(/\s+/g, ' ')
       .replace(TRAILING_PLEASE, '')
+      // "Add a to-do: call the caterers" left the colon on the front of the name (QA round of 2 December 2026, B4-28).
+      .replace(/^[\s:;,-]+/, '')
     const title = raw === '' || NOT_A_TITLE.test(raw) ? null : raw
     return { title, matched: hit[0].slice(0, 80) }
   }

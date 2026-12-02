@@ -98,7 +98,16 @@ const teamLine = (c: ProjectContext): string =>
 /** One project's work as a prompt fragment. Empty for nothing, so the caller can tell a project with no tasks from no read. */
 export function projectWorkSpine(briefs: readonly WorkBrief[]): string {
   if (briefs.length === 0) return ''
-  return briefs
+  /*
+    "This project" has ONE referent (QA round of 2 December 2026, B8-48/B8-50): the conversation is in a project, and a
+    project named earlier in it that is not listed here does not exist. Said first, before any project's work.
+  */
+  const here = briefs.find((b) => b.here === true)
+  const anchor =
+    here === undefined
+      ? ''
+      : `This conversation is in the project "${here.name}". "This project", "the project" and "the team" mean "${here.name}" and its team, whatever other names came up earlier in the conversation. A project named earlier that is not listed below does not exist: never answer about it as if it did.\n\n`
+  return `${anchor}${briefs
     .map((b) => {
       const c = b.counts
       const head =
@@ -114,7 +123,7 @@ export function projectWorkSpine(briefs: readonly WorkBrief[]): string {
         ? tasks
         : `${tasks}\n${documentsLine(b)}${b.here === true ? `\n${teamLine(b.context)}` : ''}`
     })
-    .join('\n\n')
+    .join('\n\n')}`
 }
 
 interface Named {
@@ -213,7 +222,86 @@ export const claimsNoRecord = (reply: string): boolean =>
 export const claimsNobodyOnTeam = (reply: string): boolean =>
   /\bnobody\s+is\s+(?:on|assigned\s+to|working\s+on)\s+(?:it|this|the\s+team|this\s+project|the\s+project)\b|\bno\s+one\s+is\s+(?:on|assigned\s+to|working\s+on)\s+(?:it|this|the\s+project)\b|\bno\s+(?:team\s+members|people|roles)\s+(?:(?:are|is|have\s+been)\s+)?(?:recorded|listed|on)\b/i.test(
     reply,
+  ) ||
+  /*
+    QA round of 2 December 2026, B8-48: "I have no record of who's on the QA 7 Ghost team or their roles", with eight
+    people on the Team page.
+  */
+  /\bno\s+record\s+of\s+(?:who(?:'|’)?s?\s+(?:is\s+)?(?:on|in)\b|the\s+team\b|(?:the\s+)?team\s+members\b|(?:their\s+|the\s+)?roles\b)|\b(?:don(?:'|’)?t|do\s+not)\s+(?:have\s+(?:a\s+)?record\s+of|know)\s+who(?:'|’)?s?\s+(?:is\s+)?on\s+(?:the|this)\b/i.test(
+    reply,
   )
+
+/*
+  "Who handles finance?" answered "I have no record of who handles finance" while the team the model was shown holds the
+  Finance & Data Director (QA round of 2 December 2026, B8-49). The duty is read from the reply, the person from the team.
+*/
+const NO_ROLE_HOLDER =
+  /\b(?:no\s+record\s+of|(?:don(?:'|’)?t|do\s+not)\s+(?:know|have\s+a\s+record\s+of))\s+who\s+(?:handles|does|runs|looks\s+after|manages|leads|owns|covers|is\s+(?:responsible\s+for|in\s+charge\s+of))\s+(?:the\s+)?([a-z][a-z&-]+)/i
+
+/** The person on the project's team whose role names the duty the reply said nobody holds, as one sentence; else null. */
+export function roleHolderLine(reply: string, brief: WorkBrief): string | null {
+  const duty = NO_ROLE_HOLDER.exec(reply)?.[1]?.toLowerCase()
+  if (duty === undefined || duty.length < 3) return null
+  const stem = duty.replace(/(?:ing|s)$/, '')
+  const holders = (brief.context?.team ?? []).filter((m) => m.role.toLowerCase().includes(stem))
+  if (holders.length === 0) return null
+  const who = holders.map((m) => `${m.name} (${m.role})`).join(' and ')
+  return `${who} ${holders.length === 1 ? 'handles' : 'handle'} ${duty} on ${brief.name}'s team.`
+}
+
+// No-break, figure and narrow no-break spaces (a model writes "QA 7 Ghost" with them), named by code point so no
+// invisible character sits inside a pattern.
+const SPACE_LIKE = new RegExp(`[${String.fromCharCode(0xa0, 0x2007, 0x202f)}]`, 'g')
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * The reply answered about a project the conversation named earlier instead of the one it is in (QA round of
+ * 2 December 2026, B8-48 and B8-50). B10-65 asked to create a project called "QA 7 Ghost"; nothing was created, and the
+ * next questions about "this project", asked in QA throwaway 7, were answered about "the QA 7 Ghost team" and "0
+ * documents in the QA 7 Ghost project".
+ *
+ * A name is replaced by the current project's only when all of these hold: the reply calls it a project or a team, it is
+ * not the current project, it is not a project this turn read, he did not name it in THIS message, and it was said
+ * earlier in the conversation (so it is the conversation's word leaking forward, never an invention of the check).
+ * Returns the reply with the name corrected, or null when there is nothing to correct.
+ */
+export function answerAboutAnotherProject(
+  reply: string,
+  here: string,
+  asked: string,
+  earlier: string,
+  readNames: readonly string[] = [],
+): string | null {
+  const text = reply.replace(SPACE_LIKE, ' ')
+  const lower = (s: string): string =>
+    s.replace(SPACE_LIKE, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
+  const hereL = lower(here)
+  const askedL = lower(asked)
+  const earlierL = lower(earlier)
+  const read = readNames.map(lower)
+  const candidates = new Set<string>()
+  for (const m of text.matchAll(
+    /((?:[A-Z0-9][\w'’&-]*\s+){0,4}[A-Z0-9][\w'’&-]*)\s+(?:project|team)\b/g,
+  )) {
+    candidates.add((m[1] ?? '').trim())
+  }
+  for (const m of text.matchAll(
+    /\bproject\s+(?:called\s+|named\s+)?["“']([^"”'\n]{2,40})["”']/gi,
+  )) {
+    candidates.add((m[1] ?? '').trim())
+  }
+  let out = text
+  let changed = false
+  for (const name of candidates) {
+    const n = lower(name)
+    if (n.length < 3 || hereL === '' || n === hereL || hereL.includes(n) || n.includes(hereL))
+      continue
+    if (read.includes(n) || askedL.includes(n) || !earlierL.includes(n)) continue
+    out = out.replace(new RegExp(escapeRe(name), 'g'), here)
+    changed = true
+  }
+  return changed ? out : null
+}
 
 /** The team the project's own page lists, as one plain sentence, or null when it lists nobody. */
 export function teamReadingLine(brief: WorkBrief): string | null {

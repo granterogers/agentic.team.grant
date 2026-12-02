@@ -101,12 +101,14 @@ import { bodyHoldsDraft } from '../agents/consequence.ts'
 import type { Correction } from '../agents/correction.ts'
 import { delegationScope, namesColleagueInFrame } from '../agents/delegation-scope.ts'
 import { cleanDictation } from '../agents/dictation.ts'
-import { assignedTo, dueOn, withoutTheDate } from '../agents/due.ts'
+import { assignedTo, dueOn, withoutTheDate, withoutTheOwner } from '../agents/due.ts'
 import { entitled as allEntitled, noneEntitled } from '../agents/entitled.ts'
 import { OPERATOR_TIMEZONE, officeTimezone } from '../agents/office-time.ts'
 import { ownTask } from '../agents/own-task.ts'
 import { projectWorkSpine, readProjectWork } from '../agents/project-work.ts'
 import { withoutQuotedMaterial } from '../agents/quoted-material.ts'
+import { honestAboutRecords } from '../agents/record-claims.ts'
+import { recordEvidenceFrom, recordEvidenceSql } from '../agents/record-evidence.ts'
 import {
   reminderSentence,
   seriesDoneSentence,
@@ -171,11 +173,13 @@ import {
 } from '../agents/plan.ts'
 import { projectCreateReplyFor } from '../agents/project-create.ts'
 import {
+  answerAboutAnotherProject,
   asksWhichProject,
   claimsNobodyOnTeam,
   claimsNoRecord,
   contradictedCounts,
   projectReadingLine,
+  roleHolderLine,
   teamReadingLine,
 } from '../agents/project-work.ts'
 import {
@@ -1405,8 +1409,10 @@ async function addTask(
     word he said and one it accepts is not stored twice. Resolved FIRST and
     removed after, because `dueOn` reads the title.
   */
-  const titled = withoutTheDate(asked.title, when)
   const owner = assignedTo(said_by === '' ? asked.title : said_by)
+  // Who does it is in the assignee column, so ", assigned to Emma" leaves the name too (QA round, 2 December 2026, B4-28).
+  const dated = withoutTheDate(asked.title, when)
+  const titled = owner === null ? dated : withoutTheOwner(dated)
 
   /*
     NAMED arguments, because this signature has eight and CLAUDE.md records
@@ -4977,13 +4983,18 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                     for the convenience of one caller is how a function ends up
                     with eight.
                   */
-                  p_project => ${
-                    job.projectId === null
-                      ? 'null'
-                      : `(select slug from public.projects
-                          where office_id = app.job_office(${lit(job.jobId)}::uuid)
-                            and project_id = ${lit(job.projectId)}::uuid)`
-                  },
+                  /*
+                    Read from the JOB'S OWN ROW as well as the claimed job (QA round, 2 December 2026, B4-28). The
+                    caterers to-do was asked in the QA project's chat, the job row holds that project, and the task was
+                    filed with none, so it never showed on the project's To-dos page or in its search. The row is the
+                    record of where he asked; the in-memory copy is a convenience.
+                  */
+                  p_project => (select p.slug from public.jobs j
+                                  join public.projects p on p.project_id = coalesce(${
+                                    job.projectId === null ? 'null' : `${lit(job.projectId)}::uuid`
+                                  }, j.project_id) and p.office_id = j.office_id
+                                 where j.job_id = ${lit(job.jobId)}::uuid
+                                   and j.office_id = app.job_office(${lit(job.jobId)}::uuid)),
                   /*
                     WHICH JOB MADE IT.
 
@@ -6089,11 +6100,15 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                      and (b.job_id = ${lit(job.jobId)}::uuid
                           or b.job_id in (select c.job_id from public.jobs c
                                            where c.office_id = app.job_office(${lit(job.jobId)}::uuid)
-                                             and c.parent_job_id = ${lit(job.jobId)}::uuid))) as asking`)
+                                             and c.parent_job_id = ${lit(job.jobId)}::uuid))) as asking,
+                 ${recordEvidenceSql(job.jobId)}`)
         .then(
           (r) =>
             r.rows[0] as
-              | { n?: number; kids?: number; colleagues?: number; asking?: number }
+              | ({ n?: number; kids?: number; colleagues?: number; asking?: number } & Record<
+                  string,
+                  unknown
+                >)
               | undefined,
         )
         .catch(() => undefined)
@@ -7381,6 +7396,27 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         Legacy Coaching Course while its Team page listed eight people. The team the brief holds is what is said instead.
       */
       const teamHere = projectWorkBriefs.find((b) => b.here === true)
+      /*
+        AN ANSWER IS ABOUT THE PROJECT IT IS ASKED IN (QA round of 2 December 2026, B8-48, B8-50). A project the
+        conversation named earlier ("QA 7 Ghost", which was never created) took over "this project" in later answers.
+        The name is corrected first, so the team and record checks below read the reply about the right project.
+      */
+      if (answering && teamHere !== undefined) {
+        const corrected = answerAboutAnotherProject(
+          said,
+          teamHere.name,
+          instruction,
+          turnsBefore.map((t) => `${t.said}\n${t.answered ?? ''}`).join('\n'),
+          projectWorkBriefs.map((b) => b.name),
+        )
+        if (corrected !== null) said = corrected
+        // "I have no record of who handles finance" with the Finance & Data Director on the team (B8-49).
+        const holder = roleHolderLine(said, teamHere)
+        if (holder !== null) {
+          said = `${holder} I wrote that from the project's own team list.`
+          wroteInCode = true
+        }
+      }
       if (answering && teamHere !== undefined && claimsNobodyOnTeam(said)) {
         const teamLine = teamReadingLine(teamHere)
         if (teamLine !== null) {
@@ -7427,6 +7463,17 @@ export function instructionHandler(outer: InstructionDeps): Handler {
           said = promised
           wroteInCode = true
         }
+      }
+      /*
+        A RECORD IS CLAIMED ONLY WHEN IT EXISTS, AND THEN IT IS LINKED (QA round of 2 December 2026, B5-37, B3-21).
+        "Reminder set: 'Venue deposit' on the 15th at 10:00. It's been created as a task." reached the owner with no task,
+        no event and nothing on the schedule. Checked per kind against the rows this turn and this conversation wrote, in
+        code and last, so a retry cannot put the claim back. Unreadable evidence changes nothing.
+      */
+      {
+        const records = recordEvidenceFrom(counted)
+        const honest = records === null ? null : honestAboutRecords(said, records)
+        if (honest !== null) said = honest
       }
       // A send to somebody outside the office ends by asking before it sends (0.113.0), whatever the model wrote.
       if (answering && asksToSendOutside(instruction)) said = endsByAskingBeforeSending(said)

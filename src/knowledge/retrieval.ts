@@ -282,6 +282,13 @@ export async function retrieveAcrossOffice(
   query: string,
   projectId: string | null = null,
   limit: number = DEFAULT_LIMIT,
+  /*
+    OFF unless a caller asks (QA round of 2 December 2026, B1-11; the owner's instruction that answers stay inside the
+    current project). With this on, an empty project borrowed its neighbours' material: "give me a brief on the
+    competitor landscape" in an empty QA project pasted bot set-up notes from "learning my AI team" into the brief. A
+    project the question NAMES is still searched, because then he asked for it.
+  */
+  widenWhenEmpty = false,
 ): Promise<readonly Hit[]> {
   const own = (await searchProject(db, office, query, projectId, limit)).map(
     (h): Hit => ({ ...h, scope: 'this_project' }),
@@ -301,7 +308,7 @@ export async function retrieveAcrossOffice(
     // Nobody named, and this project had nothing: look wider, but only for a document that holds EVERY significant word
     // of the question. One shared common word ("meeting") is not a reason to put another project's material in front of
     // a model (review, 1 October).
-    fallback = targets.length === 0 && own.length === 0
+    fallback = widenWhenEmpty && targets.length === 0 && own.length === 0
     if (fallback) {
       targets = read(
         await db.execute(
@@ -561,8 +568,23 @@ export function coverageNote(c: Coverage): string {
       'nothing at all about whether something is in your email — never that ' +
       'there is nothing there. '
     : ''
-  const connectors = c.blank.filter((x) => x !== 'mail')
-  if (connectors.length === 0) return mailNote.trimEnd()
+  /*
+    THE UPLOAD PLACE IS NOT MATERIAL (QA round of 2 December 2026, B1-5 and B1-10).
+
+    Every project has a place for uploads, so an empty one was listed here as "attached and nothing from it has been
+    indexed yet", and the model told the owner "The files you uploaded haven't been indexed" in a project where nothing
+    had ever been uploaded. An empty upload place means nothing was uploaded; it is said as that, and the claim is
+    forbidden in words, because the sentence the model wrote was a fact about the owner's own actions.
+  */
+  const uploadNote = c.blank.includes('upload')
+    ? c.documents === 0
+      ? 'This project holds no documents: nothing has been uploaded or attached to it yet. Say that plainly. ' +
+        'Never say that files were uploaded, or that uploaded files are waiting to be read. '
+      : 'No uploaded file has been read for this project. Never say that he uploaded files unless you can see them in ' +
+        'what you searched. '
+    : ''
+  const connectors = c.blank.filter((x) => x !== 'mail' && x !== 'upload')
+  if (connectors.length === 0) return `${mailNote}${uploadNote}`.trimEnd()
   const named = connectors.map((x) => SAID_AS[x] ?? x)
   const list =
     named.length === 1
@@ -570,6 +592,7 @@ export function coverageNote(c: Coverage): string {
       : `${named.slice(0, -1).join(', ')} and ${named[named.length - 1] ?? ''}`
   return (
     mailNote +
+    uploadNote +
     `What you searched is everything the office has INDEXED for this project ` +
     `(${String(c.documents)} document(s)). ${list} ${
       named.length === 1 ? 'is' : 'are'

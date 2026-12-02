@@ -66,8 +66,29 @@ describe('when a connector is attached and unindexed', () => {
   })
 
   it('and with three', () => {
-    const note = coverageNote(covered({ blank: ['drive', 'notion', 'upload'], complete: false }))
-    expect(note).toContain('Google Drive, Notion and the files you uploaded')
+    const note = coverageNote(covered({ blank: ['drive', 'notion', 'github'], complete: false }))
+    expect(note).toContain('Google Drive, Notion and GitHub')
+  })
+
+  /*
+    QA round of 2 December 2026, B1-5 and B1-10: "The files you uploaded haven't been indexed" in a project where nothing
+    had ever been uploaded. The empty upload place every project has is not material waiting to be read.
+  */
+  it('B1-5: an empty upload place in a project with no documents says nothing was uploaded', () => {
+    const note = coverageNote(covered({ blank: ['upload'], complete: false, documents: 0 }))
+    expect(note).toContain('nothing has been uploaded or attached to it yet')
+    expect(note).toContain('Never say that files were uploaded')
+    expect(note).not.toContain('the files you uploaded')
+    expect(note).not.toContain('is attached to this project')
+  })
+
+  it('B1-10: with documents but no upload read, it never implies he uploaded something', () => {
+    const note = coverageNote(
+      covered({ blank: ['upload', 'drive'], complete: false, documents: 4 }),
+    )
+    expect(note).toContain('No uploaded file has been read')
+    expect(note).toContain('Google Drive is attached')
+    expect(note).not.toContain('the files you uploaded')
   })
 
   it('falls back to the slug for a connector nobody has written words for', () => {

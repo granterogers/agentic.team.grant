@@ -346,6 +346,38 @@ const OWNED = new RegExp(
   'i',
 )
 
+/**
+ * An owner named OUTRIGHT: "assigned to Emma", "assign it to Marcus", "owner: Daniel", "owned by Grace".
+ *
+ * Narrower than `assignedTo` on purpose. "Remind me to ask Emma for the figures" hands nothing to Emma (the reminder is
+ * his), so the handing-over shapes are not enough to say the work is somebody else's. These four are: nobody says
+ * "assigned to Emma" about their own to-do. QA round of 2 December 2026, B4-28: "Add a to-do: call the caterers by
+ * Friday, assigned to Emma" was filed on his OWN list as "Call the caterers , assigned to Emma", with nobody assigned.
+ */
+const NAMED_OWNER = new RegExp(
+  `\\b(?:assign(?:ed)?(?:\\s+(?:it|this|that))?\\s+to|owner\\s*:?|owned\\s+by)\\s+(${NAMES})\\b`,
+  'i',
+)
+
+export const namesAnOwner = (text: string): boolean => NAMED_OWNER.test(String(text ?? ''))
+
+/**
+ * The title with the owner's words taken out, once the owner is in the assignee column: ", assigned to Emma" is who does
+ * it, not what is done. Only the closed shapes `NAMED_OWNER` reads, and only at the end, so the work's own words stay.
+ */
+export const withoutTheOwner = (title: string): string => {
+  const cut = title
+    .replace(
+      new RegExp(
+        `[\\s,;-]*(?:and\\s+)?(?:assign(?:ed)?(?:\\s+(?:it|this|that))?\\s+to|owner\\s*:?|owned\\s+by)\\s+(?:${NAMES})\\s*[.!]?\\s*$`,
+        'i',
+      ),
+      '',
+    )
+    .trim()
+  return cut.length < 3 ? title : cut
+}
+
 export function assignedTo(text: string): string | null {
   const said = String(text ?? '')
   if (said.trim() === '') return null

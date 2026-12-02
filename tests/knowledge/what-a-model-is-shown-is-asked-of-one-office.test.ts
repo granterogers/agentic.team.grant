@@ -231,3 +231,32 @@ describe('every call in src/ to a converted function names an office first', () 
     expect(OK.test((m?.[1] ?? '').trim())).toBe(false)
   })
 })
+
+/*
+  QA round of 2 December 2026, B1-11: an empty project borrowed another project's notes ("learning my AI team") for a
+  competitor brief. With nothing named and nothing found here, nothing is searched elsewhere.
+*/
+describe('B1-11: an empty project does not borrow from its neighbours', () => {
+  it('names nobody and finds nothing: no sibling search is made', async () => {
+    const seen: string[] = []
+    const db = {
+      execute: async (sql: string) => {
+        seen.push(sql.replace(/\s+/g, ' '))
+        if (sql.includes('sibling_projects'))
+          return {
+            rows: [{ project_id: SIBLING, name: 'learning my AI team', account_level: false }],
+          }
+        return { rows: [] }
+      },
+    } as unknown as SqlExecutor
+    const hits = await retrieveAcrossOffice(
+      db,
+      { jobId: JOB },
+      'gather existing competitor information',
+      PROJECT,
+    )
+    expect(hits).toEqual([])
+    expect(seen.some((s) => s.includes('sibling_projects'))).toBe(false)
+    expect(seen.some((s) => s.includes(`'${SIBLING}'::uuid`))).toBe(false)
+  })
+})

@@ -46,7 +46,7 @@
  * purpose and every widening below is argued for.
  */
 
-import { calendarDateIn } from './due.ts'
+import { calendarDateIn, namesAnOwner } from './due.ts'
 import { withoutOpeningAffirmation } from './intent.ts'
 import { mentionsWithoutAsking } from './not-a-request.ts'
 import { localDay, localIsoDay, OPERATOR_TIMEZONE, wallClock, weekdayOf } from './office-time.ts'
@@ -667,6 +667,12 @@ export function personalTaskRequest(
   // A prohibition, an advice question or somebody else's words (ledger R34).
   if (mentionsWithoutAsking(said)) return null
   const remind = REMIND_ME.test(said) && !REMIND_SOMEBODY_ELSE.test(said)
+  /*
+    A to-do with an owner named outright is that person's, not his (QA round of 2 December 2026, B4-28). "Add a to-do:
+    call the caterers by Friday, assigned to Emma" went on his own list with Emma's name in the title and nobody
+    assigned. Declined here so the project-task reader files it with Emma as the assignee. A reminder is still his.
+  */
+  if (!remind && namesAnOwner(said)) return null
   const commit =
     sentencesOf(said).some(isMust) ||
     ADD_COLON.test(said) ||
