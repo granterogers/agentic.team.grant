@@ -167,10 +167,18 @@ try {
   const byProj = await get(S_A, 'activity_feed', `project=${projA}&visibility=diagnostic`)
   check(
     'filters: a project filter reaches the database as a parameter and narrows',
+    // Alpha's two recorded events, and since 1105 the project's own creation record (project.created), which is Alpha's too.
+    // Bravo's event, recorded against Bravo's project, must not come back.
     byProj.status === 200 &&
-      events(byProj).length === 2 &&
+      events(byProj).filter((e) => (e.event_type ?? e.type) === 'budget.threshold_reached')
+        .length === 2 &&
+      events(byProj)
+        .filter((e) => (e.event_type ?? e.type) !== 'budget.threshold_reached')
+        .every((e) => (e.event_type ?? e.type) === 'project.created') &&
       events(byProj).every((e) => e.project_id === projA),
-    `${events(byProj).length} events`,
+    `${events(byProj).length} events: ${events(byProj)
+      .map((e) => e.event_type ?? e.type)
+      .join(', ')}`,
   )
   const sev = await get(S_A, 'activity_feed', 'severity=warning&visibility=diagnostic')
   check(

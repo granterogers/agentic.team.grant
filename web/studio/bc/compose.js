@@ -77,6 +77,7 @@ import {
   needsYouLine,
   timelineMini,
   todosMini,
+  waitingChip,
 } from './miniatures.js'
 
 let ctx = null
@@ -369,6 +370,7 @@ export const setRestoreRefused = (words) => {
 const headRow = (p, extra = '', onBoard = true) => {
   return `<div class="bcheadrow">
       ${extra}
+      ${waitingChip(p)}
       <span class="bcheadacts">
         <!--
           CHAT WITH TEAM, and it is a TOGGLE. Grant: "Clicking it should open

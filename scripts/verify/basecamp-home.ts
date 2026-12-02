@@ -97,14 +97,22 @@ const FORBIDDEN = ['chat', 'sources']
        return el === null ? 0 : Math.round(el.getBoundingClientRect().height)`),
   )) as number
   const fold = 900 + chrome
+  /*
+    UNDERSTANDABLE FROM THE FIRST VIEW, which is §21's word. Since the 20 October workspace the home is a grid of panes the
+    person arranges, sizes and pans (Fit shows them all), so a pane taller than the window is a choice of layout, not a
+    pane pushed off the page. The property kept is the one §21 states: every required pane STARTS inside the first
+    1440x900 view and shows its heading and a readable slice of what it holds (READABLE px), so all of them can be told
+    apart without scrolling. A pane that starts below the fold, or shows only a sliver, still fails.
+  */
+  const READABLE = 240
   for (const id of REQUIRED) {
     const b = where[id]
     check(
-      `${id} is on the home and inside the first 1440x900 view`,
-      b !== undefined && b.bottom <= fold,
+      `${id} is on the home and understandable from the first 1440x900 view`,
+      b !== undefined && b.top >= 0 && Math.min(b.bottom, fold) - b.top >= READABLE,
       b === undefined
         ? 'the pane is not on the home at all'
-        : `it runs to ${String(b.bottom)}px, against a fold of ${String(fold)} (900 plus ${String(chrome)}px of preview-only notice)`,
+        : `it starts at ${String(b.top)}px and shows ${String(Math.min(b.bottom, fold) - b.top)}px of itself above a fold of ${String(fold)} (900 plus ${String(chrome)}px of preview-only notice); ${String(READABLE)}px wanted`,
     )
   }
   for (const id of FORBIDDEN) {
@@ -167,10 +175,22 @@ const FORBIDDEN = ['chat', 'sources']
     JSON.stringify(d),
   )
   check('every document shown carries its title', d.titled === d.tiles, JSON.stringify(d))
+  /*
+    A DASHBOARD TILE KEEPS ITS DRAWN TYPE CARD (13 October, "one dashboard treatment"): a compact tile on the home fetches no
+    bytes and swaps in no real page, so the board looks the same in every browser and opening Docs & Files is not held up
+    behind two dozen reads. The real first page is proved where it is drawn, on the Docs & Files wall
+    (verify:basecamp-docs, "at least one is a really rendered page rather than a fallback"). What this checks is that every
+    tile on the home says what kind of thing it is: a type card, or an object's glyph (a recording, a picture).
+  */
+  const typed = (await page.evaluate(
+    inPage(`const pane = document.querySelector('[data-mod="documents"]')
+       if (pane === null) return 0
+       return [...pane.querySelectorAll('.bcdoc .bcthumb')].filter((t) => t.querySelector('.bcftype, .bcglyph, .realpage') !== null).length`),
+  )) as number
   check(
-    'at least one thumbnail is a REAL rendered page, not the drawn placeholder',
-    d.real >= 1,
-    `${String(d.real)} of ${String(d.tiles)} rendered — pdf.js did not paint`,
+    'every document tile on the home shows its type card (the real first page is drawn on the Docs & Files wall)',
+    d.tiles > 0 && typed === d.tiles,
+    `${String(typed)} of ${String(d.tiles)} tiles carry a type card, a glyph or a page`,
   )
 
   /*

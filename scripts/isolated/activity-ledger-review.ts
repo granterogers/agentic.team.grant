@@ -123,7 +123,7 @@ try {
   const page = json((await one(`select app.activity_for_the_page(${lit(grant)}::uuid, 100) as v`)).v)
   const agentRow = (page.office as Ev[]).find((e) => e.who === 'research-director')
   check('H4: the Team HQ rows carry the raw slug in who, as hq_studio_lately does, with the display name beside it', agentRow !== undefined && agentRow.who_name === 'Research Director', `who=${agentRow?.who} who_name=${agentRow?.who_name}`)
-  check('H4: no row carries a display name where the page looks a face up by slug', (page.office as Ev[]).every((e) => !/ /.test(String(e.who)) || e.who === null), 'no spaced who')
+  check('H4: no row carries a display name where the page looks a face up by slug', (page.office as Ev[]).every((e) => !/ /.test(String(e.who)) || e.who === null), [...new Set((page.office as Ev[]).filter((e) => / /.test(String(e.who)) && e.who !== null).map((e) => `${e.type}:${e.who}`))].join('; ') || 'no spaced who')
 
   // ---------------------------------------------------------------------------------------------- H3: a selective filter on a busy office
   const other = await realParent(db)

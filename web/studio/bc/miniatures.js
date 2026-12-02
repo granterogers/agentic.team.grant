@@ -1465,6 +1465,22 @@ export const needsYouLine = (p) => {
   </div>`
 }
 
+/*
+  THE TEAM'S WAITING WORK, SAID ONLY WHEN THERE IS SOME (2 December 2026).
+
+  The 20 October top bar removed the "0 need you · 0 late · 0 stuck" counters, and with them the only place a project's
+  home said that the team had finished work waiting for the person: with one thing waiting, nothing on the page said so
+  (verify:basecamp-home, red since). Late and stuck stay where the to-dos are; this one returns, as a single pressable chip
+  in the top bar, and is not drawn at all at zero, so the bar the owner asked to be cleaner stays clean on a quiet project.
+*/
+/** One chip, "2 need you", or nothing when nothing is waiting. */
+export const waitingChip = (p) => {
+  const n = (p.waiting ?? []).length
+  if (n === 0) return ''
+  return `<button type="button" class="bccount bccount--waiting bcwaitchip" data-bc-waiting="1"
+    aria-label="${esc(`${String(n)} ${n === 1 ? 'thing' : 'things'} from the team waiting for you`)}"><span class="bccountn">${esc(n > 99 ? '99+' : String(n))}</span><span class="bccountw">${n === 1 ? 'needs you' : 'need you'}</span></button>`
+}
+
 /** Late, stuck and open - each a filter, beside the to-dos they narrow. */
 export const taskCounts = (p) => {
   /*

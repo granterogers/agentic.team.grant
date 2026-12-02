@@ -27,6 +27,10 @@ const check = (what: string, ok: boolean, detail: string) => {
 let exit = 1
 try {
   const office = String((await one(`select office_id from public.offices where kind = 'person' order by created_at limit 1`)).office_id)
+  // 1107 (21 November) builds events_office_time_idx in a migration of its own, for the feed's speed, so a replica built from every
+  // migration already has it. The proof's precondition is the read model with NONE of its staged indexes, so take that one away first;
+  // the build below must then make all of them, this one included.
+  await db.execute('drop index if exists public.events_office_time_idx')
   const gaps0 = (await one('select app.activity_index_gaps() as g')).g as string[]
   check('the migration alone creates none of the access paths, and the gap list names every one', gaps0.length === ACTIVITY_INDEX_NAMES.length, `${gaps0.length} missing of ${ACTIVITY_INDEX_NAMES.length}`)
   const sameList = [...gaps0].sort().join() === [...ACTIVITY_INDEX_NAMES].sort().join()
