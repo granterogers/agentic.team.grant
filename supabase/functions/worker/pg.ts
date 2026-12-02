@@ -63,7 +63,9 @@ export class PostgresExecutor implements SqlExecutor {
     try {
       const sql = postgres(url, {
         max: 2,
-        idle_timeout: 30,
+        // Kept for ten minutes, not thirty seconds (cowork round, 2 December): a reply runs two reads at once, and a second connection
+        // dropped after thirty seconds was re-opened, at about a second each time, by the next reply. The staff listing took 1.3 s for that.
+        idle_timeout: 600,
         connect_timeout: 10,
         // The pooler speaks the wire protocol but not every session feature;
         // prepared statements across a transaction pooler are the classic way
