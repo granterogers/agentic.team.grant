@@ -80,6 +80,14 @@ export class PostgresExecutor implements SqlExecutor {
     }
   }
 
+  /**
+   * Several reads together (cowork round, 2 December). The pool holds two connections, so these run two at a time, each with its own
+   * result and its own error; a failure rejects the batch, and the caller then reads each one alone.
+   */
+  async executeMany(sqls: readonly string[]): Promise<SqlResult[]> {
+    return Promise.all(sqls.map((sql) => this.execute(sql)))
+  }
+
   async execute(sql: string): Promise<SqlResult> {
     try {
       // `unsafe`, because every caller in this codebase composes SQL as text
