@@ -875,5 +875,6 @@
   "1126_a_committed_finding_is_bookkeeping_not_activity.sql": "0df5127ed3204ad55eec6f0b1bfee6826e2230a270929c6d488dc9e1b8b808b8",
   "1127_a_persons_change_reaches_the_page_as_you.sql": "6b7d1226d7d55d467f9e2d77cb43f37b8861686d7fadc730fdc64c57025c1695",
   "1128_search_finds_what_happened_on_a_day.sql": "e84b555c910e2bf70723a1acce4e6f9ffd96fe1670969aba64ce866a892e8d76",
-  "1129_on_a_busy_day_what_happened_outranks_the_messages.sql": "2a735cacdb15bb6ed25987bbcc30d50bb1eb92be739887865b6269116c1f07c6"
+  "1129_on_a_busy_day_what_happened_outranks_the_messages.sql": "2a735cacdb15bb6ed25987bbcc30d50bb1eb92be739887865b6269116c1f07c6",
+  "1130_the_same_words_sent_again_while_the_first_is_going_out_are_one_command.sql": "414bb591218744f7b279fa2257bfc10b31df79b6cf62599d593e5dd7a6381830"
 }
