@@ -6,6 +6,23 @@ something is unknown, it says unknown rather than guessing.
 Ordered by what would hurt most. `npm run inventory` regenerates the credential
 half of this live, and is the thing to trust when this file and it disagree.
 
+## Model answer time: the cause, measured (2 December 2026, 0.117.27)
+
+**Root cause.** A reply's time is mostly the instruction handler's database work, not the model. Measured on the Sample Office by the
+handler's own statement timing (worker v1115, `note` on each job's trace): **38 statements, 5.6 seconds in total** for one reply. The
+three model calls took 0.6 to 2.1 seconds each. The direct connection is one client (`src/db/pg-executor.ts`), so the statements run one
+after another, and each costs a round trip of about 110 to 150 ms. The slowest six were 1.3 s (a staff listing, which is a few rows; its
+time includes waiting behind the statements started with it), 0.28 s, 0.20 s, 0.16 s, 0.13 s and 0.13 s.
+
+**Fixed in 0.117.27:** the handler now uses the database handle the worker passes for the job, so the handler's statements are timed on
+its trace (`src/jobs/worker.ts`, `timedDb`; `src/handlers/instruction.ts`, `handle(job, db)`). Literal values are removed from the record.
+Tests pass (3,615) and the critical tier is 75 of 75.
+
+**Still open, and the way to close it:** the 38 statements can be cut by batching reads that the handler makes one at a time (the staff
+roster, the project brief, the capability index, the recalled conversation, the mail for the project). Each batch is one statement, so the
+count and the round trips fall together. This changes many call sites in a 7,900-line handler and needs its own verification round; it is
+the next piece of work, not something to rush into the reply path.
+
 ## Open items, 2 December 2026: what 0.117.26 does, and what is still open
 
 **0.117.26 (branch only; the page change and the migration need a deploy):**
