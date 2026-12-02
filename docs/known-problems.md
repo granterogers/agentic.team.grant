@@ -18,6 +18,12 @@ half of this live, and is the thing to trust when this file and it disagree.
 **Also live on worker v1131:** the capability and guidance reads are sent together (`capabilitySql`, `guidanceSql` are shared with their
 readers). Probe reply afterwards: 35 statements, the reply 14.4 s; the database total is noisy from run to run (5.0 to 5.3 s).
 
+**Also live on worker v1133:** the payload and the forwarded flag are sent together at the start of a job. Probe reply: 34 statements,
+about 5.0 s of database time, the reply 14.7 s. Batching so far has removed four round trips per reply, which is about 0.4 s, and the
+reply time has not moved much. The rest of the time is spread over the roughly 30 single reads, the router's own writes (decision and usage
+rows, which use the router's connection and are not in the handler's count), and the handler's work between them. A large cut needs most of
+the call sites restructured at once, which is a project in itself, not another batch.
+
 **Not done:** about 22 reads are still one round trip each (roughly 100 ms each). Remaining groups, each needing its SQL builder split from its parser: the capability index and guidance reads (in `src/agents/capability.ts`, `src/agents/guidance.ts`), the conversation reads (in `src/handlers/instruction.ts`), the knowledge reads in `src/knowledge/retrieval.ts` (which search each target project in turn, so they need their own pass), and the router's live-job and routing writes. The model calls are 0.6 to 2.1 s each and are not what remains.
 
 ## Model answer time: the cause, measured (2 December 2026, 0.117.27)
