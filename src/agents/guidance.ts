@@ -83,22 +83,18 @@ const uuid = (v: string | null): string => (v === null || v === '' ? 'null' : `$
  * unavailable is worse than one that answers without it, and this runs on a
  * free tier where a query occasionally does not come back.
  */
-export async function guidanceFor(
-  db: SqlExecutor,
-  /**
-   * Whose memory: the office of the CLAIMED job (or the one a script names), never the deployment's and never an id
-   * taken from a request or a model answer. Lessons and skills of every other office are excluded in the statement.
-   */
+/**
+ * The statement that reads what the office has learned for this person, job and project (one request; see guidanceFor).
+ * Exported so the handler can send it with the reads it needs at the same time: the text is the same either way.
+ */
+export const guidanceSql = (
   office: RetrievalOffice,
   staffSlug: string,
-  jobKind: string | null = null,
-  projectId: string | null = null,
-  limits: { lessons?: number; skills?: number } = {},
-): Promise<Guidance> {
-  const nLessons = limits.lessons ?? 8
-  const nSkills = limits.skills ?? 4
-  try {
-    const { rows } = await db.execute(`
+  jobKind: string | null,
+  projectId: string | null,
+  nLessons: number,
+  nSkills: number,
+): string => `
       select
         (select coalesce(jsonb_agg(jsonb_build_object(
                   'body', l.body, 'scope', l.scope::text, 'observations', l.observations,
@@ -123,7 +119,26 @@ export async function guidanceFor(
                   with ordinality as s(skill_id, name, scope, when_to_use, procedure, tools,
                                        missing, authored_by, version, ord)
            join public.skills own on own.skill_id = s.skill_id and own.office_id = ${officeOf(office)}) as skills
-    `)
+    `
+
+export async function guidanceFor(
+  db: SqlExecutor,
+  /**
+   * Whose memory: the office of the CLAIMED job (or the one a script names), never the deployment's and never an id
+   * taken from a request or a model answer. Lessons and skills of every other office are excluded in the statement.
+   */
+  office: RetrievalOffice,
+  staffSlug: string,
+  jobKind: string | null = null,
+  projectId: string | null = null,
+  limits: { lessons?: number; skills?: number } = {},
+): Promise<Guidance> {
+  const nLessons = limits.lessons ?? 8
+  const nSkills = limits.skills ?? 4
+  try {
+    const { rows } = await db.execute(
+      guidanceSql(office, staffSlug, jobKind, projectId, nLessons, nSkills),
+    )
     const row = (rows[0] ?? {}) as {
       lessons?: { body: string; scope: string; observations: number; stated?: boolean }[]
       skills?: {

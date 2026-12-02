@@ -89,6 +89,7 @@ import { answeringNowLine } from '../agents/answering-now.ts'
 import {
   capabilityBrief,
   capabilityNow,
+  capabilitySql,
   contradictsReality,
   EMPTY_CAPABILITY,
   toolNames,
@@ -125,7 +126,7 @@ import { asksAboutHisOwnList, extractionRequest } from '../agents/extract.ts'
 import { admitFallbackAnswer, limitationAnswer } from '../agents/fallback-policy.ts'
 import { answerOutranks, decideEarlyGate, type EarlyGate } from '../agents/gates.ts'
 import { type Capability, planFor, planningCatalogue } from '../agents/goal.ts'
-import { guidanceBrief, guidanceFor, recordSkillUse } from '../agents/guidance.ts'
+import { guidanceBrief, guidanceFor, guidanceSql, recordSkillUse } from '../agents/guidance.ts'
 import { type Handoff, handoffIn } from '../agents/handoff.ts'
 import { bookingReplyFor, undeliveredPromiseFor } from '../agents/honest-replies.ts'
 import { classifyIntent } from '../agents/intent.ts'
@@ -6669,6 +6670,17 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         hits a boundary has something to propose (#49) instead of asserting a
         limitation it does not have (#64).
       */
+      /*
+        THE CAPABILITY AND THE GUIDANCE ARE READ TOGETHER (cowork round, 2 December). Both are statements about this job and this person,
+        and nothing is written between them, so one request serves both. The text is the same as each reader's own (`capabilitySql`,
+        `guidanceSql`), and a failed batch keeps nothing.
+      */
+      if (answering) {
+        await memo.prefetch([
+          capabilitySql({ jobId: job.jobId }, who.slug),
+          guidanceSql({ jobId: job.jobId }, who.slug, job.kind, job.projectId, 8, 4),
+        ])
+      }
       const cap = !answering
         ? EMPTY_CAPABILITY
         : await capabilityNow(deps.db, { jobId: job.jobId }, who.slug)

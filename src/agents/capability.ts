@@ -126,16 +126,22 @@ export const EMPTY_CAPABILITY: Capability = {
   declined: [],
 }
 
+/**
+ * The statement that reads what this agent may do (one request; see capabilityNow). Exported so the handler can send it together with
+ * the reads it needs: the text is the same either way.
+ */
+export const capabilitySql = (office: RetrievalOffice, staffSlug?: string): string => {
+  const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
+  return `select app.capability_index(${officeOf(office)}, ${staffSlug === undefined ? 'null' : lit(staffSlug)}) as i`
+}
+
 export async function capabilityNow(
   db: SqlExecutor,
   office: RetrievalOffice,
   staffSlug?: string,
 ): Promise<Capability> {
-  const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
   // The reach is the OFFICE'S OWN credentials and grants (connection_health, staff_tools), never the deployment's.
-  const { rows } = await db.execute(
-    `select app.capability_index(${officeOf(office)}, ${staffSlug === undefined ? 'null' : lit(staffSlug)}) as i`,
-  )
+  const { rows } = await db.execute(capabilitySql(office, staffSlug))
   const i = (rows[0] as { i?: Record<string, unknown> } | undefined)?.i
   if (i === undefined) return EMPTY_CAPABILITY
 
