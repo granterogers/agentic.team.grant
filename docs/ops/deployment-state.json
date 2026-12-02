@@ -13,8 +13,9 @@
   },
   "migrations": {
     "ledger": "migrations/applied.json",
-    "appliedAtRecord": 873,
-    "highestAppliedAtRecord": "1125",
+    "appliedAtRecord": 874,
+    "highestAppliedAtRecord": "1126",
+    "migration02Dec1126": "On 2 December 2026 migration 1126 (finding.committed and job.committed are listed in the activity taxonomy as diagnostic, so the worker's commit receipts no longer fill the owner's Activity) was applied with npm run migrate:one and the production write flags for that run, from commit 2c2655fe (0.125.0; provenance clean), under the owner's instruction of that day. Confirmed afterwards: app.activity_type_visrank('finding.committed') is 1 and output.created is 0. It writes one taxonomy table and no data table.",
     "migration02Dec1124and1125": "On 2 December 2026 migrations 1124 (a personal task keeps the project it was asked in; app.my_task_add no longer wipes the project with a SELECT INTO that finds no duplicate) and 1125 (an approval to-do is titled 'Say yes or no: ...') were applied with npm run migrate:one and the production write flags for each run, from commit e19b9d47 (0.122.0; provenance clean), under the owner's instruction of that day to release the QA fixes. Both were confirmed in the live function definitions afterwards. Neither writes to a table.",
     "note1117": "On 23 November 2026 migration 1117 was applied with npm run migrate:one and the production write flags, under the owner's full approval. It changes one sentence in the live app.hq_rename_project (the rename answer now says 'Slack and Telegram channels will update within a minute', not internal wording), by taking the live definition and replacing the sentence. Read back from production: the new sentence is present and the old is absent; 865 applied. Replica: rebuilt from the repository; the same check passes.",
     "deploy23NovG": "On 23 November 2026 the page and gateway were deployed with npm run deploy:hq from 0.107.0 (gateway v1042), with the production flags for that run. Step 3 finished: one name per place (Settings, Team, Add a task); Help copy corrected; Happening now shows plain job names. Step 4 started: the project name in the top bar shortens and no longer runs under Chat with Team. The live site was checked to serve the new code.",

@@ -145,7 +145,23 @@ export const onArrive = (fn) => {
   arrived = fn
 }
 
-const LABEL = { source: 'Source', page: 'Web page', message: 'Chat', answer: 'Answer', research: 'Research', postit: 'Note', event: 'Event', document: 'Document', task: 'Task' }
+const LABEL = { source: 'Source', page: 'Web page', message: 'Chat', answer: 'Answer', research: 'Research', postit: 'Note', event: 'Event', document: 'Document', task: 'Task', connector: 'Connected service', job: 'Request' }
+/*
+  QA round of 2 December 2026, handover §5 item 13: results still showed "office.instruction" (as a title) and "connector" (as a label).
+  A machine name is never a title: a dotted job kind is said as what it was, and a label the page does not know is said as a word.
+*/
+const MACHINE = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/
+const plainTitle = (t, fallback) => {
+  const s = String(t ?? '').replace(/<\/?b>/g, '').trim()
+  if (s === 'office.instruction') return 'Your message'
+  return MACHINE.test(s) ? fallback : s
+}
+const plainKind = (k) => {
+  const s = String(k ?? '')
+  if (Object.hasOwn(LABEL, s)) return LABEL[s]
+  if (s.includes('.') || s === '') return 'Team'
+  return `${s.charAt(0).toUpperCase()}${s.slice(1).replace(/[_-]+/g, ' ')}`
+}
 /* The page's own search already covers these from what it holds; the office's copy would only repeat them. */
 const COVERED = new Set(['document', 'task'])
 
@@ -175,10 +191,10 @@ export const officeHits = (q, env) => {
         Stress test of 23 November 2026: the office's own kind names ("office.instruction") were printed as labels, and its highlight
         tags were printed as text. A kind with no label is named plainly, and the tags are removed.
       */
-      kind: LABEL[r.kind] ?? (String(r.kind ?? '').includes('.') ? 'Team' : String(r.kind ?? '')),
+      kind: plainKind(r.kind),
       project: names.get(r.project_slug) ?? r.project_slug ?? '',
       slug: r.project_slug,
-      title: String(r.title ?? r.snippet ?? '').replace(/<\/?b>/g, ''),
+      title: plainTitle(r.title ?? r.snippet, plainKind(r.kind)),
       excerpt: String(r.snippet ?? '').replace(/<\/?b>/g, ''),
       who: '',
       when: String(r.at ?? '').slice(0, 10),
