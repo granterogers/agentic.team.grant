@@ -54,6 +54,32 @@ const HQ_TOKEN = Deno.env.get('HQ_API_TOKEN') ?? ''
 const DB_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 /*
+  THE TURN STARTS THE WORK IT QUEUED (QA round of 2 December 2026, speed). A message typed in Team HQ was queued and then waited
+  for the once-a-minute heartbeat: measured on the owner's office, 2 to 170 seconds (about 15 typical) between his message and
+  the worker starting it, more than the run itself. Telegram has kicked the worker since it was built; this door now does the
+  same, after the job exists, as an accelerator only: a kick that fails costs latency, never the message, and the heartbeat
+  still runs. The worker is pinned to the database's region (WORKER_REGION), because a kick from a browser far from it would
+  otherwise start the worker far from it too, and every one of a reply's database reads would cross an ocean.
+*/
+const WORKER_URL = Deno.env.get('WORKER_URL') ?? ''
+const WORKER_KICK_SECRET = Deno.env.get('WORKER_KICK_SECRET') ?? ''
+const WORKER_REGION = Deno.env.get('WORKER_REGION') ?? ''
+const kickWorker = (): boolean => {
+  if (WORKER_URL === '' || WORKER_KICK_SECRET === '') return false
+  const kick = fetch(WORKER_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${WORKER_KICK_SECRET}`,
+      ...(/^[a-z]{2}-[a-z]+-[0-9]$/.test(WORKER_REGION) ? { 'x-region': WORKER_REGION } : {}),
+    },
+  }).catch(() => undefined)
+  const keepAlive = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } })
+    .EdgeRuntime?.waitUntil
+  if (keepAlive === undefined) void kick
+  else keepAlive(kick)
+  return true
+}
+/*
   WHO IS SPEAKING (#385, 0614; #400). A turn here is an INSTRUCTION, and an instruction from
   a person is what turns outward work from "ask first" into "he asked for it", so the
   speaker is the verified credential's fact and never a constant:
@@ -554,6 +580,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     })
   }
 
+  const kicked = kickWorker()
   return json({
     speak:
       'Right — I have put that to the team. It takes a few minutes. The answer will ' +
@@ -562,5 +589,6 @@ Deno.serve(async (request: Request): Promise<Response> => {
     did: 'delegated',
     job_id: queued.job_id,
     command_id: commandId,
+    kicked,
   })
 })

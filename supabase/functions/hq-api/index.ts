@@ -238,7 +238,14 @@ const kickWorker = (): void => {
   if (WORKER_URL === '' || WORKER_KICK_SECRET === '') return
   const kick = fetch(WORKER_URL, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${WORKER_KICK_SECRET}`, 'Content-Type': 'application/json' },
+    // Pinned beside the database when WORKER_REGION is set (QA round of 2 December 2026, speed): see the voice turn's kick.
+    headers: {
+      Authorization: `Bearer ${WORKER_KICK_SECRET}`,
+      'Content-Type': 'application/json',
+      ...(/^[a-z]{2}-[a-z]+-[0-9]$/.test(Deno.env.get('WORKER_REGION') ?? '')
+        ? { 'x-region': Deno.env.get('WORKER_REGION') ?? '' }
+        : {}),
+    },
     body: JSON.stringify({ source: 'hq-api' }),
   }).catch(() => undefined)
   const keepAlive = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } })

@@ -68,6 +68,25 @@ if (token === '') {
   process.exit(1)
 }
 
+// So the turn can start the work it queued, pinned beside the database (QA round of 2 December 2026, speed). The kick secret
+// is the worker's own (written by deploy:worker); the region is the project's, read from the platform, never typed in.
+const kickSecret = String(
+  (
+    await db.execute(
+      `select decrypted_secret as v from vault.decrypted_secrets where name = 'worker.kick_secret'`,
+    )
+  ).rows[0]?.v ?? '',
+)
+const projectInfo = await fetch(api, { headers: { Authorization: `Bearer ${supabaseToken}` } })
+const region = projectInfo.ok
+  ? String(((await projectInfo.json()) as { region?: string }).region ?? '')
+  : ''
+if (kickSecret === '' || !/^[a-z]{2}-[a-z]+-[0-9]$/.test(region))
+  console.warn(
+    `the turn will not start the worker itself (kick secret ${kickSecret === '' ? 'missing' : 'present'}, region ${region === '' ? 'unread' : region}); replies wait for the heartbeat`,
+  )
+else console.log(`the turn starts the worker in ${region}`)
+
 // The function's own copy of the token, so it can compare. Never printed —
 // `npm run hq:token` is the only thing that ever puts it in front of Grant,
 // and it sends it to Telegram.
@@ -82,6 +101,13 @@ const setSecrets = await fetch(`${api}/secrets`, {
     // preflight and the phone button reported "Failed to fetch" on desktop and
     // mobile alike. Nothing in the repository set it, so nothing could notice.
     { name: 'VOICE_ALLOWED_ORIGIN', value: PAGE_ORIGINS.join(',') },
+    ...(kickSecret === ''
+      ? []
+      : [
+          { name: 'WORKER_URL', value: `https://${ref}.supabase.co/functions/v1/worker` },
+          { name: 'WORKER_KICK_SECRET', value: kickSecret },
+        ]),
+    ...(/^[a-z]{2}-[a-z]+-[0-9]$/.test(region) ? [{ name: 'WORKER_REGION', value: region }] : []),
   ]),
 })
 console.log(`function secrets set: http ${String(setSecrets.status)}`)

@@ -619,7 +619,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
     kicked = true
     const kick = fetch(WORKER_URL, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${WORKER_KICK_SECRET}` },
+      // Pinned beside the database when WORKER_REGION is set (QA round of 2 December 2026, speed): see the voice turn's kick.
+      headers: {
+        Authorization: `Bearer ${WORKER_KICK_SECRET}`,
+        ...(/^[a-z]{2}-[a-z]+-[0-9]$/.test(Deno.env.get('WORKER_REGION') ?? '')
+          ? { 'x-region': Deno.env.get('WORKER_REGION') ?? '' }
+          : {}),
+      },
     }).catch(() => undefined)
     const keepAlive = (
       globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }
