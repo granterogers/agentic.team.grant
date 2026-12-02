@@ -91,3 +91,32 @@ export const recordEvidenceFrom = (
     },
   }
 }
+
+/**
+ * How many of his messages in this conversation arrived AFTER the one this job answers (QA round of 2 December 2026,
+ * B12-69: five questions in thirty seconds, four answers out of order). The same conversation key as above. A UUID-checked
+ * job id, as above.
+ */
+export const laterTurnsSql = (jobId: string): string => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobId))
+    return 'null::int as later_turns'
+  const office = `app.job_office('${jobId}'::uuid)`
+  return `(select count(*) from public.inbound_commands c
+             join public.inbound_commands me on me.job_id = '${jobId}'::uuid and me.office_id = ${office}
+            where c.office_id = ${office} and c.command_id <> me.command_id
+              and c.received_at > me.received_at
+              and c.origin_channel = me.origin_channel
+              and split_part(c.origin_ref, ':', 1) = split_part(me.origin_ref, ':', 1)
+              and coalesce(c.subject, c.actor) = coalesce(me.subject, me.actor))::int as later_turns`
+}
+
+/**
+ * The answer, opened with the question it answers, when he has asked something else since. Without it, an answer that
+ * lands after a later question's answer reads as the answer to that one.
+ */
+export const answeringWhich = (reply: string, asked: string, laterTurns: unknown): string => {
+  if (Number(laterTurns ?? 0) <= 0) return reply
+  const q = asked.replace(/\s+/g, ' ').trim()
+  if (q === '' || reply.startsWith('On “')) return reply
+  return `On “${q.length > 90 ? `${q.slice(0, 87)}…` : q}”:\n\n${reply}`
+}

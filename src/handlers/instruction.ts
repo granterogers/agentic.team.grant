@@ -103,13 +103,19 @@ import { delegationScope, namesColleagueInFrame } from '../agents/delegation-sco
 import { cleanDictation } from '../agents/dictation.ts'
 import { assignedTo, dueOn, withoutTheDate, withoutTheOwner } from '../agents/due.ts'
 import { entitled as allEntitled, noneEntitled } from '../agents/entitled.ts'
+import { nothingToWriteFromReply } from '../agents/nothing-to-write-from.ts'
 import { OPERATOR_TIMEZONE, officeTimezone } from '../agents/office-time.ts'
 import { ownTask } from '../agents/own-task.ts'
 import { forgetsBareThat, forgetTheRuleJustStored } from '../agents/preference.ts'
 import { projectWorkSpine, readProjectWork } from '../agents/project-work.ts'
 import { withoutQuotedMaterial } from '../agents/quoted-material.ts'
 import { honestAboutRecords } from '../agents/record-claims.ts'
-import { recordEvidenceFrom, recordEvidenceSql } from '../agents/record-evidence.ts'
+import {
+  answeringWhich,
+  laterTurnsSql,
+  recordEvidenceFrom,
+  recordEvidenceSql,
+} from '../agents/record-evidence.ts'
 import {
   reminderSentence,
   seriesDoneSentence,
@@ -4882,11 +4888,47 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                   .catch(() => undefined)
                 return null
               })
-      const writingFile =
-        wantsFile === null
+      /*
+        NOTHING TO WRITE FROM IS SAID ONCE, BEFORE ANYTHING IS PROMISED (QA round of 2 December 2026, B3-21).
+
+        "Create a document called 'QA 7 brief' with a heading and three sections about the project's goals." in a project
+        holding no documents got two replies 14 s apart: "Writing that up as a PDF ... I will send you the file" and then,
+        from the report itself, "I have nothing read in on this project to write a report FROM ... I have not made a file".
+        The report writes only from the project's material (documents in play, or mail filed to the project), so when
+        there is none the answer is known here: say so, make nothing, and ask for what it should say.
+      */
+      const nothingToWriteFrom =
+        wantsFile === null || job.projectId === null
           ? null
           : await deps.db
               .execute(`
+                select p.name, p.slug,
+                       (select count(*) from public.documents d
+                         where d.office_id = p.office_id and d.project_id = p.project_id
+                           and app.document_in_play(d.state, d.origin, d.project_id, d.connector, d.external_parent_ref))::int
+                       + coalesce(jsonb_array_length(
+                           case when jsonb_typeof(app.mail_for_project(app.job_office(${lit(job.jobId)}::uuid), p.project_id, 1)) = 'array'
+                                then app.mail_for_project(app.job_office(${lit(job.jobId)}::uuid), p.project_id, 1) else '[]'::jsonb end), 0) as material
+                  from public.projects p
+                 where p.project_id = ${lit(String(job.projectId))}::uuid
+                   and p.office_id = app.job_office(${lit(job.jobId)}::uuid)`)
+              .then((r) => {
+                const row = r.rows[0] as
+                  | { name?: string; slug?: string; material?: number }
+                  | undefined
+                return row !== undefined && Number(row.material ?? 1) === 0
+                  ? nothingToWriteFromReply(String(row.name ?? ''), String(row.slug ?? ''))
+                  : null
+              })
+              // An unreadable count changes nothing: the report decides, as before.
+              .catch(() => null)
+      const writingFile =
+        wantsFile === null
+          ? null
+          : nothingToWriteFrom !== null
+            ? nothingToWriteFrom
+            : await deps.db
+                .execute(`
                 select app.enqueue_child(
                   app.job_office(${lit(job.jobId)}::uuid), ${lit(job.jobId)}::uuid, 'artifact.report',
                   jsonb_build_object(
@@ -4897,21 +4939,21 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                   ),
                   interval '0', true${callerArgs(job)}
                 )::text as id`)
-              .then(
-                () =>
-                  'Writing that up as a PDF from what this project holds \u2014 I will send you ' +
-                  'the file when it is done.',
-              )
-              .catch(async (error: unknown) => {
-                await deps.db
-                  .execute(`
+                .then(
+                  () =>
+                    'Writing that up as a PDF from what this project holds \u2014 I will send you ' +
+                    'the file when it is done.',
+                )
+                .catch(async (error: unknown) => {
+                  await deps.db
+                    .execute(`
                     select app.cannot(${lit(job.jobId)}::uuid, 'not_capable',
                       'write a report as a file', ${lit(who.slug)},
                       ${lit(`could not start it: ${String((error as Error).message).slice(0, 140)}`)},
                       ${lit(instruction.slice(0, 280))})`)
-                  .catch(() => undefined)
-                return null
-              })
+                    .catch(() => undefined)
+                  return null
+                })
 
       const pullOut =
         job.projectId === null || wantsFile !== null || isBranch || alreadyOn !== null
@@ -6172,7 +6214,8 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                           or b.job_id in (select c.job_id from public.jobs c
                                            where c.office_id = app.job_office(${lit(job.jobId)}::uuid)
                                              and c.parent_job_id = ${lit(job.jobId)}::uuid))) as asking,
-                 ${recordEvidenceSql(job.jobId)}`)
+                 ${recordEvidenceSql(job.jobId)},
+                 ${laterTurnsSql(job.jobId)}`)
         .then(
           (r) =>
             r.rows[0] as
@@ -7563,6 +7606,8 @@ export function instructionHandler(outer: InstructionDeps): Handler {
       }
       // A send to somebody outside the office ends by asking before it sends (0.113.0), whatever the model wrote.
       if (answering && asksToSendOutside(instruction)) said = endsByAskingBeforeSending(said)
+      // B12-69: when he has asked something else since, the answer says which question it answers.
+      if (answering && !isBranch) said = answeringWhich(said, turn.said, counted?.later_turns)
       // Assigned inside `answerRouter`, which the compiler cannot see through.
       const keptRequest = completionRequest as unknown as CompletionRequest | null
       // The passages themselves, not the block that wraps them: its fence and headings are words the answer could share by accident.
