@@ -100,12 +100,12 @@ async function traceHandlerTiming(
 ): Promise<void> {
   if (samples.length === 0) return
   const total = samples.reduce((sum, s) => sum + s.ms, 0)
-  const slowest = [...samples].sort((a, b) => b.ms - a.ms).slice(0, 6)
+  // Every statement, in the order the handler ran it, up to 60: the list is what the batching work is planned from.
   await trace(db, jobId, 'note', {
     what: 'handler statement timing',
     statements: samples.length,
     total_ms: total,
-    slowest: slowest.map((s) => ({ ms: s.ms, sql: s.sql })),
+    in_order: samples.slice(0, 60).map((s) => ({ ms: s.ms, sql: s.sql })),
   })
 }
 
