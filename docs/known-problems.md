@@ -1,10 +1,32 @@
 # Known problems
 
-**Last verified: 2026-09-09.** Everything here was checked, not assumed. Where
+**Last verified: 2026-12-02** (the status table below). Everything here was checked, not assumed. Where
 something is unknown, it says unknown rather than guessing.
 
 Ordered by what would hurt most. `npm run inventory` regenerates the credential
 half of this live, and is the thing to trust when this file and it disagree.
+
+## Where every older "still open" item stands (checked 2 December 2026, night)
+
+The Cowork and QA sections below are kept as written, as history. Several of their "still open" lists were overtaken by later
+work. This table is the current state; each line names the evidence.
+
+| Item (sections from 24 November to 2 December) | State | Evidence |
+|---|---|---|
+| A to-do's heading keeps its old name after a rename | Closed (symptom) | 0.117.24 writes the heading on save; checked signed in on 2 December: right at once, after 5 s and after a reload. The old code path that kept the stale name was never found. |
+| Phone top bar wraps onto three rows | Closed | 0.117.26 makes it two rows; checked signed in at 390 and 768 px on 2 December. |
+| Top bar overlap at 1440 px; Card Table and bottom-bar labels clipped on a phone | Closed | 0.117.25, checked live at 1440 and 390 px. |
+| Chat says "46 documents" where the module shows about 24 | Closed | Migration 1123, applied 2 December: the brief counts what the page shows. |
+| Calendar duty "allowed" while its switch is Off | Decided | ADR-0079: the duty stays Off; the switch is the source of truth (0.117.23 shows it). |
+| Activity names Claire's work "a former team member" | Closed | 0.117.23 says "The team" while the roster loads; 1126 and 1127 (applied 2 December) fix the actor names. |
+| "Nobody is on it" while the Team page lists eight people | Closed | 0.117.21 corrects it in code (`claimsNobodyOnTeam`, `src/handlers/instruction.ts`); live with worker v1135. |
+| Team names are not clickable | Closed | 0.117.24: a name opens that person's editor. |
+| Sources show "last read never" | Closed | 0.117.22 shows "not read yet". |
+| Replies stack under the wrong question | Closed | 0.123.0 (P3): a late answer names the question it answers. |
+| Triple submit; the same words under two message ids | Closed | Browser guard (0.123.0) and migration 1130 / ADR-0080 (0.136.0). |
+| A message sent and reloaded within a second is lost | Unconfirmed | 0.117.18 sends with `keepalive` (`web/studio/chat.js`); 0.117.3 found the earlier "vanishing" was a test closing the dock. Never reproduced since; not proven in a live browser. |
+| Replies are slow | Partly closed | Pickup fixed in 0.128.0 (0.6 s, was up to 170 s). The model call (4 to 11.5 s on the free model) and about 22 single database reads remain: see "Model answer time" below. |
+| The office answers overdue or blocked questions wrongly | Closed | 0.117.0 corrects them in code; confirmed live in 0.117.5. |
 
 ## Decided and cleared, 2 December 2026 (on the owner's instruction to settle these without him)
 
@@ -98,7 +120,24 @@ it, because the chat's door (voice /turn) queued the job and started nothing; th
 1,117 ms. Slack and Telegram carry the pin in code but were not redeployed (not since October; their deploy scripts reset secrets
 and Telegram's webhook); it goes live with their next deploy.
 
-**What remains:** the run is mostly one model call of about 4 s (up to 11.5 s) on the free model (openai/gpt-oss-120b). A faster
+**Priced, 2 December 2026 (night): what a faster reply would cost.** Measured from `public.inference_usage` over 14 days:
+openai/gpt-oss-120b served 935 of 971 good calls; median 1.55 s and 90th percentile 3.7 s a call; 3.3 calls, 5,851 tokens in
+and 846 out per reply; about 20 replies a day. It is **not free**: it cost $0.18 over those 14 days, about $0.0004 a reply.
+14% of calls failed and were retried (71 malformed, 48 provider errors, 38 empty, 5 transport), each retry costing about another call.
+The office's ceiling in `public.providers` (openrouter: $0.20 per million in, $1.00 out, $0.01 a call) shuts out the two
+fastest hosts of the SAME model. Prices are OpenRouter's public list that night; monthly figures assume 600 replies.
+
+| Option | Per reply | A month | Change needed |
+|---|---|---|---|
+| Today: gpt-oss-120b on the cheapest hosts | $0.0004 | about $0.25 | none |
+| Same model, ask OpenRouter for the fastest host within today's ceiling (SambaNova $0.14/$0.95 qualifies) | up to $0.0016 | up to $1 | router sends `provider.sort: 'throughput'` |
+| Same model on Cerebras or Groq | $0.0025 to $0.0027 | about $1.50 to $1.65 | raise the prompt ceiling to $0.35 |
+| Another model: claude-haiku-5.5 ($0.10/$0.50) or gemini-2.5-flash-lite ($0.10/$0.40) | about $0.001 | about $0.60 | change the model order; needs a quality check, since prompts are tuned for gpt-oss |
+
+The hosts' speeds are not in the public list and were not measured: measuring means calling with the office's key. Every
+option is the owner's decision under the cost rule (CLAUDE.md, Hard constraints). None of them is applied.
+
+**What remains:** the run is mostly one model call of about 4 s (up to 11.5 s) on openai/gpt-oss-120b (cheap rather than free; see above). A faster
 reply means a faster model, which is a cost and quality decision. A burst of messages is still worked one after another in one
 worker, deliberately: two jobs from the same conversation at once would each answer without seeing the other.
 
@@ -585,13 +624,12 @@ no SSO — so the backup, the thing that would actually hurt, was never at risk.
 Procedure in [`account-continuity.md`](account-continuity.md), now a rehearsed
 operation rather than an emergency plan.
 
-### 3. `GROQ_API_KEY` returns 401
+### 3. `GROQ_API_KEY` returns 401 — retired 2 December 2026
 
-Found by `npm run inventory`; nobody knew. Grant has parked the question of
-which account it belongs to, so this stays listed as dead rather than quietly
-dropped — the router does not use Groq, so nothing is blocked, but a credential
-in the environment that does not work is a credential something will one day
-believe in.
+Found by `npm run inventory`; nobody knew. The router does not use Groq. On 2 December the owner said to do what could be
+done: the key was in no store the office holds (not the vault, not an agent session), so `npm run inventory` no longer
+probes it. **Owner:** if `GROQ_API_KEY` is in your own environment file (for example a `.env` on your computer), delete
+that line. Nothing else needs it.
 
 ---
 

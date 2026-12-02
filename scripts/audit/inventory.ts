@@ -235,18 +235,12 @@ await check(
   },
 )
 
-await check(
-  'Groq',
-  'inference key',
-  '⏸ parked',
-  'parked 2026-09-06 — Grant asked to leave this',
-  async () => {
-    const r = await fetch('https://api.groq.com/openai/v1/models', {
-      headers: { Authorization: `Bearer ${env('GROQ_API_KEY')}` },
-    })
-    return { ok: r.ok, detail: r.ok ? 'valid' : `http ${String(r.status)}` }
-  },
-)
+/*
+  GROQ IS NOT PROBED ANY MORE (2 December 2026). GROQ_API_KEY answered 401 from September on, nothing in the office uses
+  Groq (the router is OpenRouter only), and the owner was asked about it and said to do what can be done. The key was in no
+  store this office holds (not the vault, not an agent session), so it is retired here and in docs/known-problems.md; the
+  owner removes the variable from his own environment file if it is there.
+*/
 
 await check(
   'Google',
@@ -453,9 +447,8 @@ for (const r of rows) {
 // whole value of this script is that its bottom line can be read in one
 // glance; a bottom line that keeps counting settled items is one that gets
 // skimmed, which is how the credential document it replaced failed.
-// Parking the QUESTION about a row does not park the row. Groq's key is
-// genuinely dead and stays under Dead; what Grant parked was the question of
-// whose account it is, and that is the list it leaves.
+// Parking the QUESTION about a row does not park the row: a dead key stays under Dead, and what Grant parks is a question
+// such as whose account it is. (Groq's dead key was the example here; it was retired on 2 December 2026.)
 const parked = rows.filter((r) => r.state === 'parked')
 const attested = rows.filter((r) => r.state === 'attested')
 const dead = rows.filter((r) => r.state === 'dead')
