@@ -146,6 +146,9 @@ The hosts' speeds are not in the public list and were not measured beforehand: m
 **Applied (0.141.0, the owner's choice): the second row.** `forcedProviderOptions` (`src/providers/guards.ts`) sends
 `sort: 'throughput'` whenever a ceiling bounds the hosts, so OpenRouter picks the fastest host the ceiling admits. The ceiling
 and the $0.01-a-call cap are unchanged, and a zero budget stays pinned to its one host. The other rows are not applied.
+Live on worker v1143. First reading, three probe replies on the Sample Office: median model call 954 ms against 1,550 ms
+over the previous 14 days, $0.0012 a reply (short probe replies; a real reply writes more). Three replies is a small sample;
+`public.inference_usage` will show the steady figure after a few days of real use.
 
 **What remains:** the run is mostly one model call of about 4 s (up to 11.5 s) on openai/gpt-oss-120b (cheap rather than free; see above). A faster
 reply means a faster model, which is a cost and quality decision. A burst of messages is still worked one after another in one
