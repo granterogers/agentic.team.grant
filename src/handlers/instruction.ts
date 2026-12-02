@@ -215,7 +215,7 @@ import {
 import { oneReading, type ReadingKind, understand } from '../agents/understand.ts'
 import { asksWhatTheyFound, asksWhoIsOnIt } from '../agents/whoison.ts'
 import { DeliveryService } from '../channels/delivery.ts'
-import type { SqlExecutor } from '../db/executor.ts'
+import { memoDb, type SqlExecutor } from '../db/executor.ts'
 import { callerArgs } from '../jobs/fence.ts'
 import type { Handler, HandlerOutput, Job } from '../jobs/worker.ts'
 import {
@@ -2480,7 +2480,9 @@ export function instructionHandler(outer: InstructionDeps): Handler {
       are used exactly as before.
     */
     handle: async (job: Job, db?: SqlExecutor): Promise<HandlerOutput> => {
-      const deps: InstructionDeps = db === undefined ? outer : { ...outer, db }
+      // Reads for this job go through a memo: the ones the answer block knows it will need are sent together (see `prefetch` below).
+      const memo = memoDb(db ?? outer.db)
+      const deps: InstructionDeps = { ...outer, db: memo }
       // raw-sql[2]: keyed by the claimed job; it reads the payload of the job the worker holds.
       const { rows } = await deps.db.execute(
         `select pinned_config from public.jobs where job_id = ${lit(job.jobId)}::uuid`,
@@ -6356,14 +6358,20 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         because `public.contacts` is empty and the contact tier is the strong
         one — so this is the common case rather than an edge.
       */
+      /*
+        THE TWO READS BELOW ARE SENT TOGETHER (cowork round, 2 December). Their SQL is built once here and used at their call sites, so
+        the prefetched result is the one each site would have read. A failed batch keeps nothing: each site then reads alone, as before.
+      */
+      const coverageSql = `select app.mail_coverage(app.job_office(${lit(job.jobId)}::uuid), ${lit(job.projectId ?? '')}::uuid) as c`
+      const settledSql = `select app.decisions_about(app.job_office(${lit(job.jobId)}::uuid), ${lit(instruction.slice(0, 500))}, 4) as d`
+      if (answering)
+        await memo.prefetch(job.projectId === null ? [settledSql] : [coverageSql, settledSql])
       const mailCover =
         job.projectId === null || !answering
           ? null
           : (((
               await deps.db
-                .execute(
-                  `select app.mail_coverage(app.job_office(${lit(job.jobId)}::uuid), ${lit(job.projectId)}::uuid) as c`,
-                )
+                .execute(coverageSql)
                 .catch(() => ({ rows: [] as Record<string, unknown>[] }))
             ).rows[0]?.c as MailCoverage | undefined) ?? null)
       const mailContext = mailBlock(mail, mailCover)
@@ -6419,13 +6427,10 @@ export function instructionHandler(outer: InstructionDeps): Handler {
       */
       const settledAlready = !answering
         ? []
-        : (((
-            await deps.db
-              .execute(
-                `select app.decisions_about(app.job_office(${lit(job.jobId)}::uuid), ${lit(instruction.slice(0, 500))}, 4) as d`,
-              )
-              .catch(() => ({ rows: [{ d: '[]' }] }))
-          ).rows[0]?.d as Decided[] | string | undefined) ?? [])
+        : (((await deps.db.execute(settledSql).catch(() => ({ rows: [{ d: '[]' }] }))).rows[0]?.d as
+            | Decided[]
+            | string
+            | undefined) ?? [])
 
       const settled: Decided[] = Array.isArray(settledAlready)
         ? settledAlready

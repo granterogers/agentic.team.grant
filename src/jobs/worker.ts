@@ -89,6 +89,24 @@ function timedDb(inner: SqlExecutor, samples: { sql: string; ms: number }[]): Sq
         })
       }
     },
+    // A batch is timed as one item, and each of its statements is counted in the record.
+    ...(inner.executeMany === undefined
+      ? {}
+      : {
+          executeMany: async (sqls: readonly string[]) => {
+            const started = Date.now()
+            try {
+              const many = inner.executeMany
+              if (many === undefined) throw new Error('batch read on a handle that cannot batch')
+              return await many(sqls)
+            } finally {
+              samples.push({
+                sql: `batch of ${String(sqls.length)} reads`,
+                ms: Date.now() - started,
+              })
+            }
+          },
+        }),
   }
 }
 

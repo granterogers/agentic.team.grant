@@ -205,3 +205,39 @@ export class ManagementApiExecutor implements SqlExecutor {
     return { rows: parsed as Record<string, unknown>[] }
   }
 }
+
+/**
+ * A database handle that can read several statements up front and hand each one back when it is asked for (cowork round, 2
+ * December: a reply made its reads one after another). `prefetch` sends the reads in one request; `execute` returns a prefetched
+ * result for the same SQL text, once, and runs anything else as it always did. If the batch fails nothing is kept, so every read
+ * then runs alone and keeps its own error handling. Reads only: nothing written goes through here.
+ */
+export function memoDb(
+  inner: SqlExecutor,
+): SqlExecutor & { prefetch(sqls: readonly string[]): Promise<void> } {
+  const ready = new Map<string, SqlResult>()
+  return {
+    kind: inner.kind,
+    execute: (sql: string) => {
+      const hit = ready.get(sql)
+      if (hit !== undefined) {
+        ready.delete(sql)
+        return Promise.resolve(hit)
+      }
+      return inner.execute(sql)
+    },
+    prefetch: async (sqls: readonly string[]) => {
+      const unique = [...new Set(sqls)]
+      if (unique.length === 0) return
+      try {
+        const results = await executeAll(inner, unique)
+        unique.forEach((sql, i) => {
+          const r = results[i]
+          if (r !== undefined) ready.set(sql, r)
+        })
+      } catch {
+        // Not kept: each read runs alone, with the error handling its call site already has.
+      }
+    },
+  }
+}
