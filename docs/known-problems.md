@@ -6,6 +6,17 @@ something is unknown, it says unknown rather than guessing.
 Ordered by what would hurt most. `npm run inventory` regenerates the credential
 half of this live, and is the thing to trust when this file and it disagree.
 
+## Model answer time: batching in progress (2 December 2026, 0.117.27 on the branch and worker v1129)
+
+**Done, live on worker v1129:**
+- **Batching primitive.** Several read-only statements go in one request (`executeMany` in `src/db/executor.ts` and `supabase/functions/worker/pg.ts`); results match one-at-a-time reads (checked on the replica).
+- **Memo for the handler's reads** (`memoDb`): the mail-coverage and settled-decision reads are sent together; a failed batch keeps nothing.
+- **Project work reads** (`readProjectWork`): the two lookups in one request, the briefs in one, the contexts in one that may fail alone.
+- **Connections kept for ten minutes** (`idle_timeout: 600`): the staff listing had been taking 1.3 s because a second connection was re-opened each reply; now about 0.1 s.
+- **Measured on a probe reply after all of the above:** 36 statements, about 5.0 s of database time (the earlier 38 and 5.6 s); the reply itself ran 13.1 to 13.4 s (earlier 14 to 17 s).
+
+**Not done:** about 24 reads are still one round trip each (roughly 100 ms each). Remaining groups, each needing its SQL builder split from its parser: the capability index and guidance reads (in `src/agents/capability.ts`, `src/agents/guidance.ts`), the conversation reads (in `src/handlers/instruction.ts`), the knowledge reads in `src/knowledge/retrieval.ts` (which search each target project in turn, so they need their own pass), and the router's live-job and routing writes. The model calls are 0.6 to 2.1 s each and are not what remains.
+
 ## Model answer time: the cause, measured (2 December 2026, 0.117.27)
 
 **Root cause.** A reply's time is mostly the instruction handler's database work, not the model. Measured on the Sample Office by the
