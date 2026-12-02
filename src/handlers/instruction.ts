@@ -2471,10 +2471,16 @@ async function resolveProjects(db: SqlExecutor, plan: Plan, jobId: string): Prom
   return { ...plan, steps }
 }
 
-export function instructionHandler(deps: InstructionDeps): Handler {
+export function instructionHandler(outer: InstructionDeps): Handler {
   return {
     kind: 'office.instruction',
-    handle: async (job: Job): Promise<HandlerOutput> => {
+    /*
+      THE DATABASE HANDLE IS THE ONE THE WORKER PASSES FOR THIS JOB (cowork round, 2 December: the worker's statement timing could
+      not see this handler's statements, because it read its own copy from the dependencies). With no handle passed, the dependencies
+      are used exactly as before.
+    */
+    handle: async (job: Job, db?: SqlExecutor): Promise<HandlerOutput> => {
+      const deps: InstructionDeps = db === undefined ? outer : { ...outer, db }
       // raw-sql[2]: keyed by the claimed job; it reads the payload of the job the worker holds.
       const { rows } = await deps.db.execute(
         `select pinned_config from public.jobs where job_id = ${lit(job.jobId)}::uuid`,
