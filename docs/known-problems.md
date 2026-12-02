@@ -24,6 +24,24 @@ one message (`web/studio/chat.js`). The office still treats the same words under
 - P5 speed (see below).
 - `verify:basecamp-home` has 5 failures that were there before this work (confirmed with the UI changes stashed).
 
+## Model answer time: the real cause, and the fix (2 December 2026, 0.128.0, voice v776, hq-api v1087)
+
+**The earlier measurement was the probe's, not the product's.** The probe kicked the worker from a US sandbox, so the worker ran in
+us-east-1, 90 ms from the database in eu-central-1, and every statement cost about 100 ms. On the owner's real jobs (kicked by
+the database's own heartbeat, in eu-central-1) the handler's database time is 1 to 2 s, a median of about 10 ms a statement.
+
+**What actually cost the owner time was pickup:** 2 to 170 s (about 15 typical) between his Team HQ message and the worker starting
+it, because the chat's door (voice /turn) queued the job and started nothing; the once-a-minute heartbeat picked it up.
+
+**Fixed:** the turn kicks the worker after queuing the job, and every kick pins the worker to the database's region
+(WORKER_REGION). Measured on the Sample Office: chat path picked up in 0.6 s, run 6.6 s; hq-api path database time 4,985 ms to
+1,117 ms. Slack and Telegram carry the pin in code but were not redeployed (not since October; their deploy scripts reset secrets
+and Telegram's webhook); it goes live with their next deploy.
+
+**What remains:** the run is mostly one model call of about 4 s (up to 11.5 s) on the free model (openai/gpt-oss-120b). A faster
+reply means a faster model, which is a cost and quality decision. A burst of messages is still worked one after another in one
+worker, deliberately: two jobs from the same conversation at once would each answer without seeing the other.
+
 ## Model answer time: batching in progress (2 December 2026, 0.117.27 on the branch and worker v1129)
 
 **Done, live on worker v1129:**
