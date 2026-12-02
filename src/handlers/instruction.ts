@@ -2484,10 +2484,15 @@ export function instructionHandler(outer: InstructionDeps): Handler {
       // Reads for this job go through a memo: the ones the answer block knows it will need are sent together (see `prefetch` below).
       const memo = memoDb(db ?? outer.db)
       const deps: InstructionDeps = { ...outer, db: memo }
+      /*
+        The payload and the forwarded flag are both read from the job the worker holds, before anything is written, so they are sent
+        together (cowork round, 2 December). The texts are the ones the two reads below use.
+      */
       // raw-sql[2]: keyed by the claimed job; it reads the payload of the job the worker holds.
-      const { rows } = await deps.db.execute(
-        `select pinned_config from public.jobs where job_id = ${lit(job.jobId)}::uuid`,
-      )
+      const payloadSql = `select pinned_config from public.jobs where job_id = ${lit(job.jobId)}::uuid`
+      const forwardedSql = `select app.job_forwarded(${lit(job.jobId)}::uuid) as f`
+      await memo.prefetch([payloadSql, forwardedSql])
+      const { rows } = await deps.db.execute(payloadSql)
       const payload = ((rows[0] as { pinned_config?: Payload } | undefined)?.pinned_config ??
         {}) as Payload
       let instruction = String(payload.instruction ?? '').trim()
@@ -2816,7 +2821,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         (an older database) reads as not.
       */
       const forwarded = await deps.db
-        .execute(`select app.job_forwarded(${lit(job.jobId)}::uuid) as f`)
+        .execute(forwardedSql)
         .then((r) => (r.rows[0] as { f?: unknown } | undefined)?.f === true)
         .catch((error: unknown) => !/42883|does not exist/i.test(String((error as Error).message)))
       const entitled = forwarded ? noneEntitled : allEntitled
