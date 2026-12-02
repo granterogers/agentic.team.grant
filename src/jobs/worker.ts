@@ -99,6 +99,16 @@ function timedDb(inner: SqlExecutor, samples: { sql: string; ms: number }[]): Sq
               const many = inner.executeMany
               if (many === undefined) throw new Error('batch read on a handle that cannot batch')
               return await many(sqls)
+            } catch (error) {
+              // What made the batch fail, with literal values removed, so a fallback to one-at-a-time reads can be explained.
+              const message = String((error as Error)?.message ?? error)
+                .replace(/'[^']*'/g, "'?'")
+                .slice(0, 120)
+              samples.push({
+                sql: `batch of ${String(sqls.length)} reads failed: ${message}`,
+                ms: Date.now() - started,
+              })
+              throw error
             } finally {
               samples.push({
                 sql: `batch of ${String(sqls.length)} reads`,
