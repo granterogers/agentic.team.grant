@@ -69,6 +69,46 @@ const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
  * file where swallowing is right: the alternative is that observability can
  * break production.
  */
+/** A database handle that times each statement and passes everything else through unchanged (see runJob). */
+function timedDb(inner: SqlExecutor, samples: { sql: string; ms: number }[]): SqlExecutor {
+  return {
+    kind: inner.kind,
+    execute: async (sql: string) => {
+      const started = Date.now()
+      try {
+        return await inner.execute(sql)
+      } finally {
+        // Literal values are dropped: a timing record says which statement was slow, never what the person wrote into it.
+        samples.push({
+          sql: sql
+            .replace(/\s+/g, ' ')
+            .replace(/'[^']*'/g, "'?'")
+            .trim()
+            .slice(0, 80),
+          ms: Date.now() - started,
+        })
+      }
+    },
+  }
+}
+
+/** One 'note' on the job's trace: how many statements the handler ran, their total time, and the slowest few. */
+async function traceHandlerTiming(
+  db: SqlExecutor,
+  jobId: string,
+  samples: readonly { sql: string; ms: number }[],
+): Promise<void> {
+  if (samples.length === 0) return
+  const total = samples.reduce((sum, s) => sum + s.ms, 0)
+  const slowest = [...samples].sort((a, b) => b.ms - a.ms).slice(0, 6)
+  await trace(db, jobId, 'note', {
+    what: 'handler statement timing',
+    statements: samples.length,
+    total_ms: total,
+    slowest: slowest.map((s) => ({ ms: s.ms, sql: s.sql })),
+  })
+}
+
 async function trace(
   db: SqlExecutor,
   jobId: string,
@@ -1168,12 +1208,21 @@ const runJobHeld = async (
     becomes an outage.
   */
   await recordPlan(db, job, handler)
+  /*
+    THE HANDLER'S OWN TIME, BY STATEMENT (cowork round, 2 December: a reply spent about 5 seconds before its first model call and 2 to 3
+    seconds between calls, and nothing said where). The handler gets a database handle that times each statement; when it finishes, one
+    'note' on the job's trace lists how many statements ran, their total time, and the slowest few. A record only: the statements and
+    their results are unchanged.
+  */
+  const samples: { sql: string; ms: number }[] = []
+  const timed = timedDb(db, samples)
   try {
     // WHO the work is for travels with it (#404): the sentences a handler composes name the office's person, never "Grant".
     output = await withJobScope(job.jobId, async () =>
-      withPerson(await personOfJob(db, job.jobId), () => handler.handle(job, db)),
+      withPerson(await personOfJob(db, job.jobId), () => handler.handle(job, timed)),
     )
     output = { ...output, body: withoutStrayQuotes(output.body) }
+    await traceHandlerTiming(db, job.jobId, samples)
   } catch (error) {
     /*
       A zombie writes nothing (review of Run 5). A handler that lost its claim - or was refused as a stale caller by
