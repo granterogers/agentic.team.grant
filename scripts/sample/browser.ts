@@ -41,7 +41,11 @@ export const startStudio = async (port: number): Promise<Studio> => {
     }
   })
   await new Promise<void>((r) => server.listen(port, '127.0.0.1', () => r()))
-  const browser = await chromium.launch()
+  // A preinstalled Chromium can be named with CHROMIUM_EXECUTABLE when the bundled build is not present (cowork round, 2 December).
+  const exe = process.env.CHROMIUM_EXECUTABLE
+  const browser = await chromium.launch(
+    exe === undefined || exe === '' ? {} : { executablePath: exe, args: ['--no-sandbox'] },
+  )
   return {
     base: `http://127.0.0.1:${port}`,
     browser,

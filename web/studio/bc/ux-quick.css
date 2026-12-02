@@ -78,6 +78,41 @@
 }
 [data-experience='basecamp'] .bcfitnow[hidden] { display: none; }
 
+/*
+  THE "NOT ON THIS PAGE" CHIPS LEAVE THE TOP BAR ON A WIDE WINDOW (cowork round, 1 December; checked live at 1440px on 2 December:
+  "+ Schedule" and "+ People" were drawn over the project's name). From 761px they sit on their own line just below the bar, at the
+  left, where nothing is drawn. Phones keep them where they were.
+*/
+@media (min-width: 761px) {
+  [data-experience='basecamp'] .bcoffrow {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 12px;
+    z-index: 40;
+    background: var(--bc-surface);
+    padding: 4px 6px;
+    border-radius: 10px;
+  }
+}
+
+/*
+  PHONE: A TITLE AND A TAB LABEL ARE NOT CUT OFF (cowork round, 1 December; reproduced on the live site at 390px on 2 December).
+  "CARD T" was the Card Table's title, cut by the Columns control. "My Tas…" was the bottom bar's label. A title keeps its
+  full width, and a tab label wraps onto a second line instead of ending in an ellipsis.
+*/
+@media (max-width: 860px) {
+  [data-experience='basecamp'] .bcmod .bcmodtitle {
+    overflow: visible;
+    min-width: max-content;
+  }
+  [data-experience='basecamp'] .bctray > * > span:last-child {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.15;
+  }
+}
+
 /* A person's name on the Team page opens their editor (cowork round, 1 December: the names did nothing). Drawn as the name it was. */
 [data-experience='basecamp'] .bcpersonname {
   background: none;

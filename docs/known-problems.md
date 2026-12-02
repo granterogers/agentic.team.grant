@@ -6,6 +6,21 @@ something is unknown, it says unknown rather than guessing.
 Ordered by what would hurt most. `npm run inventory` regenerates the credential
 half of this live, and is the thing to trust when this file and it disagree.
 
+## Cowork round of 2 December 2026: what 0.117.25 changes, and what is still open
+
+**0.117.25 (merged to main and deployed with the page):**
+- At 1440px the "Not on this page" chips sit below the top bar, clear of the project's name. Checked on the live site with the owner's
+  signed-in session (`web/studio/bc/ux-quick.css`).
+- On a phone the Card Table title and the bottom bar's labels are no longer cut off (`web/studio/bc/ux-quick.css`). Checked live at 390px.
+- The screenshot helper can use a preinstalled Chromium through `CHROMIUM_EXECUTABLE` (`scripts/sample/browser.ts`).
+
+**Still open:**
+- Phone top bar wraps onto three rows (the theme and sign-out controls drop onto a second row, and "Chat with Team" onto a third). Seen live at 390px.
+  The fix needs a decision on where those controls go on a phone.
+- Stale heading after a to-do rename: the save now writes the heading directly (0.117.24), but the path that kept the old name is not found.
+- Document count: the chat's "46 documents" counts stored records; the module merges copies. The sentence is pinned by tests.
+- Replies are slow. Measured on the worker (v1109): the model's answer took 10 to 14 seconds of a 13 to 17 second run. The model is the cost.
+
 ## Cowork round of 1 December 2026: what 0.117.24 changes, and what is still open
 
 **0.117.24 (branch only, NOT deployed):**
