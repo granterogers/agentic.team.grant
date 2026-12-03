@@ -1,3 +1,18 @@
+> ## 2026-12-03 - TELEGRAM CONFIRMED; AN ARCHIVED PROJECT'S QUESTION LEAVES HIS LIST (0.145.0 to 0.146.0, migration 1131)
+>
+> - **Telegram v814 confirmed** with a real message from the owner: "testing testing" was answered in the same minute.
+>   Slack v793 is still unconfirmed by a real message.
+> - **Migration 1131, applied.** The morning brief counted five things waiting on the owner; one asked for a Slack channel
+>   for Test Pop-up Market, an archived project. `public.needs_me` (all eight readers) now leaves out an open blocker whose
+>   project is archived; the blocker stays open and unarchiving brings it back. Live: four left. Proof
+>   `ux-archived-project-question` (extended tier), red with 0569's view and green with 1131.
+> - **The one overnight failure** (job 8a68ea8e, `office.synthesise`, 2 December 14:34 UTC) was the false-attribution
+>   guard refusing a draft that said "you mentioned" with no earlier turn; the request still completed with an answer. It
+>   was a test prompt of this session's. Nothing to fix.
+> - **Still the owner's to answer:** the Slack configuration-token rotation (63 days; only the setup scripts use that token),
+>   channels for #illumina_project and #money_mastery, and the 15 October "summary document of the replies" plan.
+> - `scripts/p4/chat-reload.ts` opens the Sample Office's general chat (`unnamed`); the Personal route is gone.
+>
 > ## 2026-12-03 - A MESSAGE SURVIVES A RELOAD, PROVED LIVE (0.144.0)
 >
 > - `scripts/p4/send-then-reload.ts` signs in as the second person on the deployed page, sends one message in the Sample
