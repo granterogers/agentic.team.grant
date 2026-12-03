@@ -17,6 +17,7 @@
  * proof reads the database rather than the page's own "sent" state.
  */
 import { chromium, type Page } from 'playwright'
+import { chromiumOptions } from '../verify/lib/chromium.ts'
 import { serveStudio } from '../verify/serve-studio.ts'
 import { startEdge } from './edge-emulator.ts'
 import { isolated } from './guard.ts'
@@ -92,8 +93,7 @@ const CORS = {
 }
 const server = await serveStudio(PORT)
 const APP = `http://127.0.0.1:${String(PORT)}`
-const CHROMIUM = process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'
-const browser = await chromium.launch({ executablePath: CHROMIUM, args: ['--no-sandbox'] })
+const browser = await chromium.launch(chromiumOptions())
 
 type Turn = { message: string; session: string; said: string; status: number }
 type Seen = {
@@ -273,10 +273,11 @@ try {
       String(c1.length),
     )
     check(
-      'it is for this person and this project, through the voice door the dock uses',
+      // Through the voice door, recorded as "teamhq" because it was typed (D8 in web/studio/chat.js: `typed: true`).
+      'it is for this person and this project, through the voice door the dock uses, recorded as typed in Team HQ',
       c1[0]?.office === OFFICE &&
         c1[0]?.project === PROJECT_ID &&
-        c1[0]?.origin_channel === 'voice',
+        c1[0]?.origin_channel === 'teamhq',
       JSON.stringify({ office: c1[0]?.office, project: c1[0]?.project, ch: c1[0]?.origin_channel }),
     )
     const t1 = seen.turns.find((t) => t.said === FIRST)

@@ -20,6 +20,7 @@
  */
 import { mkdir } from 'node:fs/promises'
 import { chromium, type Page } from 'playwright'
+import { chromiumOptions } from '../verify/lib/chromium.ts'
 import { auditScript } from '../verify/lib/surface-audit.ts'
 import { serveStudio } from '../verify/serve-studio.ts'
 import { startEdge } from './edge-emulator.ts'
@@ -275,8 +276,7 @@ const server = await serveStudio(4656)
 const BASE = process.argv.find((a) => a.startsWith('--base='))?.slice('--base='.length)
 const APP = BASE ?? 'http://127.0.0.1:4656'
 const BASE_HOST = BASE === undefined ? '' : new URL(BASE).host.replace(/\./g, '\\.')
-const CHROMIUM = process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'
-const browser = await chromium.launch({ executablePath: CHROMIUM, args: ['--no-sandbox'] })
+const browser = await chromium.launch(chromiumOptions())
 if (SHOTS !== '') await mkdir(SHOTS, { recursive: true })
 const VIEWPORTS = [
   { name: '1440', w: 1440, h: 900, touch: false },

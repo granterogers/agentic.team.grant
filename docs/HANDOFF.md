@@ -1,3 +1,22 @@
+> ## 2026-12-03 (late) - BROWSER PROOFS RUN AGAIN; A CHAT RETRY NO LONGER FILES TWICE (0.152.0, page NOT deployed)
+>
+> - **Every local browser proof had stopped launching.** Eight scripts named a Chromium build (`chromium-1194`) the machine
+>   no longer has, so they crashed before their first assertion. They now share `scripts/verify/lib/chromium.ts`, which
+>   uses `CHROMIUM_PATH` or the pinned Playwright's own browser.
+> - **Running again, they found one real defect.** In the chat (dock and page), Try again after a lost response could send
+>   the message under a NEW name. A job's progress row is re-appended at the end of the thread, and the ask took "the last
+>   row" as the message. So the office filed the replay as a second message, and the failed row stayed on "sending".
+>   `web/studio/chat.js` now names the row a retry answers. `chat-dock-browser` was red on this and is green (33/33), and its
+>   `--sabotage-retry` control still goes red. **The page is not deployed:** the fix reaches people with the next
+>   `deploy:hq`.
+> - The rest was the proofs lagging the product, each checked against the owner's decision before being changed: the
+>   Sample has no banner (14 October), the project list opens from the title (20 October), typed messages are `teamhq`
+>   (D8), the header holds three controls. And a phone tap under the fixed tab bar: the proof now scrolls first.
+> - **#436 (Mark done stays):** the current page is already right. New proof `task-record-done` (real page, real gateway,
+>   replica; desktop and phone; double press; refused write) is in the extended gate, and `--sabotage-redraw` turns it red.
+> - Extended tier: 103 of 111 green. The 8 red (duplicate-while-*, policy-slack-channels, policy-learning, policy-retrieval,
+>   chunks, sample-gateway) are identical on clean main 985cbf8, so they predate this work. Filed as an issue.
+>
 > ## 2026-12-03 (night) - INDEXES APPLIED, WORKER FUNCTIONS CLASSIFIED, SHOWCASE EXCEPTION (0.149.0 to 0.151.0, migrations 1132, 1133)
 >
 > - **1132 applied in production:** every table that carries an office has an index led by `office_id`

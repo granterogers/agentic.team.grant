@@ -15,6 +15,7 @@
  */
 import { mkdir } from 'node:fs/promises'
 import { chromium, type Page } from 'playwright'
+import { chromiumOptions } from '../verify/lib/chromium.ts'
 import { auditScript } from '../verify/lib/surface-audit.ts'
 import { serveStudio } from '../verify/serve-studio.ts'
 import { startEdge } from './edge-emulator.ts'
@@ -205,10 +206,7 @@ const TINY_PDF = (() => {
 
 const server = await serveStudio(4657)
 const APP = 'http://127.0.0.1:4657'
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
-  args: ['--no-sandbox'],
-})
+const browser = await chromium.launch(chromiumOptions())
 if (SHOTS !== '') await mkdir(SHOTS, { recursive: true })
 const VIEWPORTS = [
   { name: 'desktop', w: 1440, h: 900, touch: false },

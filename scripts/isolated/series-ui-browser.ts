@@ -21,6 +21,7 @@
  * is what proves the proof does not read the page's own "Stopped." message. `--dump` prints what the page draws and exits.
  */
 import { chromium } from 'playwright'
+import { chromiumOptions } from '../verify/lib/chromium.ts'
 import { serveStudio } from '../verify/serve-studio.ts'
 import { startEdge } from './edge-emulator.ts'
 import { isolated } from './guard.ts'
@@ -124,8 +125,7 @@ const CORS = {
 }
 const server = await serveStudio(PORT)
 const APP = `http://127.0.0.1:${String(PORT)}`
-const CHROMIUM = process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'
-const browser = await chromium.launch({ executablePath: CHROMIUM, args: ['--no-sandbox'] })
+const browser = await chromium.launch(chromiumOptions())
 
 type Seen = { pageErrors: string[]; bad: string[]; stopCalls: number }
 const openPage = async (vp: { w: number; h: number; touch: boolean }) => {
@@ -245,8 +245,22 @@ try {
       // 2. tick the ordinary task and series A. A stays open with a later reminder; the ordinary task becomes done.
       const before = await stateOf(ticked)
       const beforeStop = await stateOf(series)
-      await page.locator(`[data-bc-mytick="${plain}"]`).first().check({ force: true })
-      await page.locator(`[data-bc-mytick="${ticked}"]`).first().check({ force: true })
+      // A person scrolls a row into view before tapping it. On a phone the bottom tab bar is fixed over the last ~70px, and a
+      // forced tap on a box beneath it lands on the bar (3 December 2026: "Clicking the checkbox did not change its state").
+      const tick = async (id: string): Promise<void> => {
+        const box = page.locator(`[data-bc-mytick="${id}"]`).first()
+        await box.evaluate((e) => {
+          e.scrollIntoView({ block: 'center' })
+        })
+        await box.check({ force: true })
+      }
+      await tick(plain)
+      // The list redraws once the first tick lands; tapping the next row mid-redraw finds it detached.
+      for (let i = 0; i < 25 && (await stateOf(plain)).state !== 'done'; i += 1) {
+        await page.waitForTimeout(200)
+      }
+      await page.waitForTimeout(400)
+      await tick(ticked)
       await page.waitForTimeout(2000)
       const afterSeries = await stateOf(ticked)
       const afterPlain = await stateOf(plain)

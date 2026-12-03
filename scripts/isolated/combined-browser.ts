@@ -19,11 +19,12 @@
  * not judge the look, and it closes neither HQ-VIS-001 nor HQ-VIS-003.
  *
  * Proving it can fail (each goes red, restored it goes green): `--sabotage-css=body{min-width:700px}` (overflow),
- * `--sabotage-css=.bcjumpname{display:none!important}` (the name), `--sabotage-bar` (the sample banner), with `--only=390`
- * or `--only=1440` to keep it short.
+ * `--sabotage-css=.bcjumpname{display:none!important}` (the name), `--sabotage-bar` (puts back the Sample banner the owner
+ * removed on 14 October 2026), with `--only=390` or `--only=1440` to keep it short.
  */
 import { mkdir } from 'node:fs/promises'
 import { chromium, type Page } from 'playwright'
+import { chromiumOptions } from '../verify/lib/chromium.ts'
 import { serveStudio } from '../verify/serve-studio.ts'
 import { startEdge } from './edge-emulator.ts'
 import { isolated } from './guard.ts'
@@ -142,8 +143,7 @@ const CORS = {
 
 const server = await serveStudio(4655)
 const APP = 'http://127.0.0.1:4655'
-const CHROMIUM = process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'
-const browser = await chromium.launch({ executablePath: CHROMIUM, args: ['--no-sandbox'] })
+const browser = await chromium.launch(chromiumOptions())
 if (shotsArg !== undefined) await mkdir(shotsArg, { recursive: true })
 
 const SABOTAGE_CSS = process.argv
@@ -228,14 +228,17 @@ const open = async (
     )
   }
   if (SABOTAGE_BAR) {
-    await ctx.route('**/bc/account.js', async (route) => {
-      const res = await route.fetch()
-      const text = (await res.text()).replace(
-        'export const sampleBar = () =>',
-        "export const sampleBar = () => '' ; const unusedBar = () =>",
-      )
-      await route.fulfill({ response: res, body: text })
-    })
+    // The banner the owner removed (14 October 2026), put back on the page: "no banner" must go red.
+    await ctx.addInitScript(`(() => {
+      const put = () => {
+        if (!document.body || document.querySelector('.bcsamplebar')) return
+        const bar = document.createElement('div')
+        bar.className = 'bcsamplebar'
+        bar.textContent = 'You are in the Sample Office'
+        document.body.prepend(bar)
+      }
+      new MutationObserver(put).observe(document, { childList: true, subtree: true })
+    })()`)
   }
   if (who === 'person') {
     await ctx.addInitScript(
@@ -287,6 +290,7 @@ const MEASURE = `(() => {
     leaveShown: !!so && vis(so), leaveText: text ? text.textContent.trim() : '', leaveTextVisible: !!text && vis(text),
     leaveLabel: so ? (so.getAttribute('aria-label') || '') : '',
     sampleBar: !!document.querySelector('.bcsamplebar') && vis(document.querySelector('.bcsamplebar')),
+    who: ((document.querySelector('[data-bc-who]') || {}).textContent || '').trim(),
     sampleText: (document.querySelector('.bcsamplebar') || {}).innerText || '',
     reduce: matchMedia('(prefers-reduced-motion: reduce)').matches, running: running,
     body: document.body.innerText.slice(0, 4000),
@@ -307,6 +311,7 @@ type M = {
   leaveTextVisible: boolean
   leaveLabel: string
   sampleBar: boolean
+  who: string
   sampleText: string
   reduce: boolean
   running: number
@@ -355,8 +360,10 @@ try {
           const m = (await page.evaluate(MEASURE)) as M
           const home = `${m.body} ${m.menu}`
           check(
-            `${tag}: the shell draws and the office's own projects are named (in the menu)`,
-            m.top && m.menu.length > 0 && names.every((n) => m.menu.includes(n.slice(0, 24))),
+            // On the home screen ("Choose a project") or in the menu: the project list opens from the title since 20 October
+            // (277e335a), so the menu no longer carries it.
+            `${tag}: the shell draws and the office's own projects are named (on the home screen or in the menu)`,
+            m.top && m.menu.length > 0 && names.every((n) => home.includes(n.slice(0, 24))),
             `${m.main} chars, menu ${m.menu.length} chars`,
           )
           check(
@@ -383,12 +390,12 @@ try {
             )
             check(`${tag}: and no sample banner is drawn`, !m.sampleBar)
           } else {
+            // No banner (Grant, 14 October 2026, web/studio/bc/account.js): the Sample plays as an ordinary office, and the
+            // header's own label is what says it is the sample and that nothing a visitor does is kept.
             check(
-              `${tag}: a visitor is told they are in the Sample Office, with a way to create their own`,
-              m.sampleBar &&
-                /Sample Office/.test(m.sampleText) &&
-                /made-up|not saved/.test(m.sampleText),
-              m.sampleText.replace(/\s+/g, ' ').slice(0, 90),
+              `${tag}: a visitor is told by the header that this is the Sample office and it is read only, with no banner`,
+              !m.sampleBar && /sample office/i.test(m.who) && /read only/i.test(m.who),
+              m.who,
             )
             check(
               `${tag}: and leaves it (Leave sample, not Sign out)`,
@@ -399,7 +406,14 @@ try {
           if (vp.touch) {
             check(
               `${tag}: every header control is 44px to touch`,
-              m.controls.length >= 4 && m.controls.every((c) => c.h >= 43.5),
+              // The header holds the menu, the theme switch and the leave control (Attention and Settings live in the menu since
+              // ADR-0068). Each is named, not counted, so a control that vanished is a red rather than a smaller count.
+              [
+                'Projects and navigation',
+                'Switch between light',
+                who === 'person' ? 'Sign out' : 'Leave the Sample',
+              ].every((want) => m.controls.some((c) => c.l.startsWith(want.slice(0, 20)))) &&
+                m.controls.every((c) => c.h >= 43.5),
               m.controls.map((c) => `${c.l}:${c.h}`).join(' '),
             )
             check(`${tag}: the leave control is an icon on a phone`, !m.leaveTextVisible)

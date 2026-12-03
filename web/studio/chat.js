@@ -492,25 +492,38 @@ function mark(slug, id, patch) {
   return next
 }
 
+/**
+ * The row an ask answers: the one named, else the last.
+ *
+ * "The last row" was the only rule, and a retry broke it (3 December 2026, chat-dock-browser): a job's progress row
+ * (`turn-<job>`, written by `follow`) is re-appended at the end on every status read, so it could land after the failed
+ * row `retry` had just moved there. The ask then took the progress row as the message: no name on it, so a fresh one was
+ * minted and the office filed the replay as a SECOND message, and the failed row stayed on "sending" for ever.
+ */
+const waitingRowOf = (slug, rowId) =>
+  typeof rowId === 'string' && rowId !== ''
+    ? thread(slug).find((m) => m.id === rowId)
+    : thread(slug).at(-1)
+
 /** One ask per message at a time: the echo `send` refused leaves the same waiting row last, and it is not asked twice. */
-export async function ask(slug, text, context, token, to, also, onState) {
-  const key = thread(slug).at(-1)?.messageId
+export async function ask(slug, text, context, token, to, also, onState, rowId) {
+  const key = waitingRowOf(slug, rowId)?.messageId
   if (typeof key === 'string' && key !== '') {
     if (asking.has(key)) return thread(slug)
     asking.add(key)
   }
   try {
-    return await askOnce(slug, text, context, token, to, also, onState)
+    return await askOnce(slug, text, context, token, to, also, onState, rowId)
   } finally {
     if (typeof key === 'string') asking.delete(key)
   }
 }
 
-async function askOnce(slug, text, context, token, to, also, onState) {
-  const pendingId = thread(slug).at(-1)?.id
+async function askOnce(slug, text, context, token, to, also, onState, rowId) {
   // The waiting row carries the message's name and the visit it was first sent from (a retry reuses both, so the
   // office sees the same message). A row with none (a direct ask) gets a fresh name for this attempt.
-  const waitingRow = thread(slug).at(-1)
+  const waitingRow = waitingRowOf(slug, rowId)
+  const pendingId = waitingRow?.id
   const messageId =
     typeof waitingRow?.messageId === 'string' && waitingRow.messageId !== ''
       ? waitingRow.messageId
@@ -840,5 +853,6 @@ export async function retry(slug, id, token, onState) {
     `ask` takes `also`, so a retry asked fewer people than the first attempt
     and never redrew while it waited.
   */
-  return ask(slug, row.said, row.context ?? null, token, row.to ?? undefined, row.also ?? [], onState)
+  // And the row by name: a progress row can be appended after it while this runs (see waitingRowOf).
+  return ask(slug, row.said, row.context ?? null, token, row.to ?? undefined, row.also ?? [], onState, id)
 }

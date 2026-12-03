@@ -10,6 +10,7 @@
  */
 import { mkdir } from 'node:fs/promises'
 import { chromium, type Page } from 'playwright'
+import { chromiumOptions } from '../verify/lib/chromium.ts'
 import { seedAppearance } from '../verify/seed-appearance.ts'
 import { serveStudio } from '../verify/serve-studio.ts'
 import { seedLedger } from './activity-ui-seed.ts'
@@ -89,8 +90,7 @@ const GW = 'https://gw.invalid/functions/v1'
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, apikey, x-client-info', 'access-control-allow-methods': 'GET, POST, OPTIONS' }
 const server = await serveStudio(4657)
 const APP = 'http://127.0.0.1:4657'
-const CHROMIUM = process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'
-const browser = await chromium.launch({ executablePath: CHROMIUM, args: ['--no-sandbox'] })
+const browser = await chromium.launch(chromiumOptions())
 const VIEWPORTS = [
   { name: '1440', w: 1440, h: 900, touch: false },
   { name: '768', w: 768, h: 1024, touch: true },

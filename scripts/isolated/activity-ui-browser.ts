@@ -18,6 +18,7 @@
  */
 import { mkdir } from 'node:fs/promises'
 import { chromium, type Page } from 'playwright'
+import { chromiumOptions } from '../verify/lib/chromium.ts'
 import { serveStudio } from '../verify/serve-studio.ts'
 import { seedLedger } from './activity-ui-seed.ts'
 import { startEdge } from './edge-emulator.ts'
@@ -80,8 +81,7 @@ const GW = 'https://gw.invalid/functions/v1'
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, apikey, x-client-info', 'access-control-allow-methods': 'GET, POST, OPTIONS' }
 const server = await serveStudio(4656)
 const APP = 'http://127.0.0.1:4656'
-const CHROMIUM = process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'
-const browser = await chromium.launch({ executablePath: CHROMIUM, args: ['--no-sandbox'] })
+const browser = await chromium.launch(chromiumOptions())
 if (shotsDir !== undefined) await mkdir(shotsDir, { recursive: true })
 const VIEWPORTS = [
   { name: '1440', w: 1440, h: 900, touch: false },

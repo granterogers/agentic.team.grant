@@ -323,6 +323,12 @@ export const EXTENDED: readonly Proof[] = [
     'Team HQ My Tasks, real page and real gateway: ticking a recurring reminder completes that time only, Stop repeating is its own press that asks twice and cancels exactly that series (also from the Repeating reminders section when it is not due: #450), stopping again is a no-op, another office cannot stop it, and the proof reads the database (a refused stop turns it red)',
     { timeoutS: 420 },
   ),
+  p(
+    'task-record-done',
+    20,
+    'Team HQ task record, real page and real gateway, desktop and phone: Mark done turns into Reopen without a reload and back again, the list tick agrees, a double press writes once, and a refused write leaves the record as it was and says so (#436; `--sabotage-redraw` turns it red)',
+    { timeoutS: 420 },
+  ),
 
   // ---- migration-specific and structural proofs ----------------------------------------------------------------------
   via(

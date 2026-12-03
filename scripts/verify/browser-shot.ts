@@ -28,9 +28,9 @@ import { createServer } from 'node:http'
 import { extname, join } from 'node:path'
 import { chromium, devices } from 'playwright'
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { chromiumOptions } from './lib/chromium.ts'
 import { namesAnOffice } from './lib/office-seam.ts'
 
-const CHROMIUM = process.env.CHROMIUM_PATH ?? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome'
 const PORT = Number(process.env.SHOT_BROWSER_PORT ?? 8973)
 const TYPES: Record<string, string> = {
   '.html': 'text/html',
@@ -189,7 +189,7 @@ const SECTIONS: Record<string, unknown> = {
   ],
 }
 
-const browser = await chromium.launch({ executablePath: CHROMIUM })
+const browser = await chromium.launch(chromiumOptions())
 let drew = 0
 
 for (const [label, device] of [
