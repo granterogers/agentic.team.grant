@@ -1663,6 +1663,399 @@ async function scans(c: Ctx, e: Env): Promise<void> {
     'k-proof: app.principal_refusal is the resolver: it takes a name and no office, refuses an empty or unknown one with a fixed sentence and says nothing for a person the office knows',
     c.json([refusal, refusalUnknown, refusalKnown]),
   )
+
+  await added(c, e)
+}
+
+// ==========================================================================================================================
+// FUNCTIONS ADDED AFTER THE MANIFEST WAS WRITTEN (classified 3 December 2026, migration 1133). Each override in
+// conversion-overrides.json for these names a title below. They run as the database owner, the role the worker uses.
+// ==========================================================================================================================
+async function added(c: Ctx, e: Env): Promise<void> {
+  const { A, B, run, nobody, one, sealed, job, pa, pb } = e
+  const wq = async (sql: string): Promise<unknown> => {
+    const row = await one(sql)
+    return row === undefined ? null : Object.values(row)[0]
+  }
+  const noOfficeParam = async (sig: string): Promise<boolean> =>
+    (
+      await one(
+        `select not coalesce('p_office' = any(proargnames), false) as ok from pg_proc where oid = '${sig}'::regprocedure`,
+      )
+    ).ok === true
+  const setOffice = async (office: string, state: 'active' | 'disabled'): Promise<void> => {
+    await c.db.execute(
+      `update public.offices set state = '${state}', disabled_at = ${state === 'disabled' ? 'app.now_utc()' : 'null'} where office_id = '${office}'`,
+    )
+  }
+  const REAL = `teamhq:k-added-${run}`
+
+  // ---- B. job-bound ------------------------------------------------------------------------------------------------------
+  const lwA = await job(A, pa, 'lw-a', { state: 'failed', requestedBy: REAL })
+  const lwB = await job(B, pb, 'lw-b', { state: 'failed', requestedBy: REAL })
+  await c.db.execute(`select app.settle_last_word('${lwA}')`)
+  await c.db.execute(`select app.settle_last_word('${nobody}')`)
+  const told = async (id: string): Promise<boolean> =>
+    (
+      await one(
+        `select coalesce((pinned_config ->> 'last_word_told')::boolean, false) as t from public.jobs where job_id = '${id}'`,
+      )
+    ).t === true
+  c.check(
+    (await sealed('app.settle_last_word(uuid)')) && (await told(lwA)) && !(await told(lwB)),
+    'k-proof: app.settle_last_word is job-bound: service-only, it marks the held job told and no other, and a job that does not exist changes nothing',
+    '',
+  )
+
+  const rsParent = await job(A, pa, 'rs-parent', { kind: 'office.instruction', requestedBy: REAL })
+  const rsFailed = await job(A, pa, 'rs-child', {
+    kind: 'office.instruction',
+    state: 'failed',
+    parent: rsParent,
+    requestedBy: REAL,
+    pinned: { addressed_to: 'research-lead', instruction: `reassign probe ${run}` },
+  })
+  const rs = JSON.parse(
+    String(await wq(`select app.reassign_failed_specialist('${rsFailed}')::text`)),
+  ) as { reassigned?: boolean; job_id?: string }
+  const rsMade =
+    typeof rs.job_id === 'string'
+      ? await one(
+          `select office_id::text as o, parent_job_id::text as p, pinned_config ->> 'addressed_to' as a from public.jobs where job_id = '${rs.job_id}'`,
+        )
+      : {}
+  const rsMissing = String(await wq(`select app.reassign_failed_specialist('${nobody}')::text`))
+  c.check(
+    (await sealed('app.reassign_failed_specialist(uuid)')) &&
+      rs.reassigned === true &&
+      rsMade.o === A &&
+      rsMade.p === rsParent &&
+      rsMade.a === 'chief-of-staff' &&
+      rsMissing.includes('no such job'),
+    "k-proof: app.reassign_failed_specialist is job-bound: service-only, the hand-off it makes is the failed job's own office and parent, and a job that does not exist is refused",
+    c.json([rs, rsMade, rsMissing]),
+  )
+
+  // ---- C. deployment scans: each row keeps its office, and an office that is not active is not swept ----------------------
+  const claimedResult = async (office: string, project: string, tag: string): Promise<string> => {
+    const j = await job(office, project, tag, {
+      state: 'complete',
+      requestedBy: REAL,
+      cols: { announce: 'true' },
+    })
+    await c.db.execute(
+      `insert into public.outputs (job_id, body, confidence, evidence) values ('${j}', 'k redrive ${run}', 'high', 'verified')`,
+    )
+    await c.db.execute(
+      `insert into public.deliveries (job_id, channel, dedupe_key, account_ref, target_ref, purpose, state, lease_expires_at, office_id)
+       values ('${j}', 'teamhq', ${lit(`job:${j}:k-${run}`)}, 'k-acct', ${lit(`k-${run}-${tag}`)}, 'result', 'claimed',
+               app.now_utc() - interval '1 hour', '${office}')`,
+    )
+    return j
+  }
+  const rdA = await claimedResult(A, pa, 'rd-a')
+  const rdB = await claimedResult(B, pb, 'rd-b')
+  const redrive = async (): Promise<string[]> =>
+    (await e.q(`select job_id::text as j from app.deliveries_to_redrive(50)`)).map((r) =>
+      String(r.j),
+    )
+  const before = await redrive()
+  await setOffice(B, 'disabled')
+  const whileOff = await redrive()
+  await setOffice(B, 'active')
+  c.check(
+    (await sealed('app.deliveries_to_redrive(integer)')) &&
+      before.includes(rdA) &&
+      before.includes(rdB) &&
+      whileOff.includes(rdA) &&
+      !whileOff.includes(rdB),
+    "k-proof: app.deliveries_to_redrive is a deployment scan: service-only, it lists each office's own lapsed result, and an office that is not active is not redriven (1133)",
+    c.json([
+      before.includes(rdA),
+      before.includes(rdB),
+      whileOff.includes(rdA),
+      whileOff.includes(rdB),
+    ]),
+  )
+
+  // A failed job whose question came from a person's chat is owed a word (the trigger on jobs records the failure).
+  const owed = async (office: string, project: string, tag: string): Promise<string> => {
+    const cmd = await e.command(office, project, tag, { key: `teamhq:k_owe:${run}-${tag}` })
+    return job(office, project, tag, {
+      state: 'failed',
+      requestedBy: REAL,
+      pinned: { command_id: cmd },
+    })
+  }
+  const owedA = await owed(A, pa, 'ow-a')
+  const owedB = await owed(B, pb, 'ow-b')
+  const owing = async (): Promise<Record<string, unknown>[]> =>
+    e.q(
+      `select w.job_id::text as j, w.office_id::text as o, (select office_id::text from public.jobs x where x.job_id = w.job_id) as own
+         from app.jobs_owing_a_word(500, interval '7 days') w`,
+    )
+  const owingOn = await owing()
+  await setOffice(B, 'disabled')
+  const owingOff = await owing()
+  await setOffice(B, 'active')
+  const has = (rows: Record<string, unknown>[], j: string): boolean => rows.some((r) => r.j === j)
+  c.check(
+    (await sealed('app.jobs_owing_a_word(integer,interval)')) &&
+      owingOn.every((r) => r.o === r.own) &&
+      has(owingOn, owedA) &&
+      has(owingOn, owedB) &&
+      has(owingOff, owedA) &&
+      !owingOff.some((r) => r.o === B),
+    "k-proof: app.jobs_owing_a_word is a deployment scan: service-only, each row is its own job's office, and an office that is not active is not listed",
+    c.json([has(owingOn, owedA), has(owingOn, owedB), has(owingOff, owedA), has(owingOff, owedB)]),
+  )
+
+  // ---- predicates over the row they are handed: they return a boolean and carry nothing between offices --------------------
+  const fixture = String(
+    (
+      await one(
+        `insert into public.projects (slug, name, status, office_id)
+         values (${lit(`fixture-k-${run}`)}, ${lit(`fixture-k-${run}`)}, 'paused', '${A}') returning project_id`,
+      )
+    ).project_id,
+  )
+  const realJob = await job(A, pa, 'hb-real', { requestedBy: REAL })
+  const harnessJob = await job(A, pa, 'hb-harness', { cols: { synthetic: 'true' } })
+  const hb = async (j: string | null, p: string | null): Promise<unknown> =>
+    wq(
+      `select app.harness_browsing(${j === null ? 'null' : `'${j}'`}, ${p === null ? 'null' : `'${p}'`})`,
+    )
+  const hbs = [
+    await hb(realJob, pa),
+    await hb(harnessJob, pa),
+    await hb(null, fixture),
+    await hb(null, null),
+    await hb(realJob, pb),
+  ]
+  c.check(
+    (await sealed('app.harness_browsing(uuid,uuid)')) &&
+      hbs[0] === false &&
+      hbs[1] === true &&
+      hbs[2] === true &&
+      hbs[3] === true &&
+      hbs[4] === false,
+    'k-proof: app.harness_browsing is a predicate over the job and project it is handed: service-only, a real job in a real project is not harness, a harness job or a fixture project is, and nothing that can vouch for it is',
+    c.json(hbs),
+  )
+
+  const ref = `k-folder-${run}`
+  await c.db.execute(
+    `insert into public.project_attachments (project_id, connector, external_ref, display_name, role, enabled, disabled_reason)
+     values ('${pa}', 'drive', ${lit(ref)}, 'k folder', 'source', false, 'k: switched off')`,
+  )
+  const sc = async (origin: string): Promise<unknown> =>
+    wq(`select app.source_connected(${lit(origin)}, '${pa}', 'drive', ${lit(ref)})`)
+  const offSource = await sc('source')
+  const offUpload = await sc('upload')
+  const inPlayOff = await wq(
+    `select app.document_in_play('active', 'source', '${pa}', 'drive', ${lit(ref)})`,
+  )
+  await c.db.execute(
+    `update public.project_attachments set enabled = true, disabled_reason = null where project_id = '${pa}' and external_ref = ${lit(ref)}`,
+  )
+  const onSource = await sc('source')
+  const inPlayOn = await wq(
+    `select app.document_in_play('active', 'source', '${pa}', 'drive', ${lit(ref)})`,
+  )
+  const inPlayArchived = await wq(
+    `select app.document_in_play('archived', 'source', '${pa}', 'drive', ${lit(ref)})`,
+  )
+  c.check(
+    (await sealed('app.source_connected(text,uuid,text,text)')) &&
+      offSource === false &&
+      offUpload === true &&
+      onSource === true,
+    'k-proof: app.source_connected is a predicate over the project it is handed: service-only, a source whose attachment is switched off is not connected, one switched on is, and a document that is not from a source always is',
+    c.json([offSource, offUpload, onSource]),
+  )
+  c.check(
+    (await sealed('app.document_in_play(text,text,uuid,text,text)')) &&
+      inPlayOff === false &&
+      inPlayOn === true &&
+      inPlayArchived === false,
+    'k-proof: app.document_in_play is a predicate over the row it is handed: service-only, an archived document or one from a switched-off source is not in play',
+    c.json([inPlayOff, inPlayOn, inPlayArchived]),
+  )
+
+  // ---- D. resolvers: they take no office from a caller ---------------------------------------------------------------------
+  const who = async (office: string): Promise<{ id: string; email: string }> => {
+    const r = await one(
+      `select o.auth_user_id::text as id, u.email from public.offices o join auth.users u on u.id = o.auth_user_id where o.office_id = '${office}'`,
+    )
+    return { id: String(r.id), email: String(r.email) }
+  }
+  // The replica's auth stub has no confirmation column; the hosted one does (as backup-restore-typed.ts adds it).
+  await c.db.execute(
+    `alter table auth.users add column if not exists email_confirmed_at timestamptz`,
+  )
+  const pA = await who(A)
+  const pB = await who(B)
+  await c.db.execute(
+    `update auth.users set email_confirmed_at = coalesce(email_confirmed_at, app.now_utc()) where id in ('${pA.id}', '${pB.id}')`,
+  )
+  const provision = async (fn: string, id: string, email: string): Promise<string> =>
+    String(await wq(`select ${fn}('${id}', ${lit(email)}, 'k office')::text`))
+  const ownApp = await provision('app.self_provision_office', pA.id, pA.email)
+  const ownPublic = await provision('public.self_provision_office', pA.id, pA.email)
+  const crossed = await provision('app.self_provision_office', pA.id, pB.email)
+  c.check(
+    (await sealed('app.self_provision_office(uuid,text,text)')) &&
+      (await sealed('public.self_provision_office(uuid,text,text)')) &&
+      (await noOfficeParam('app.self_provision_office(uuid,text,text)')) &&
+      ownApp.includes(A) &&
+      ownPublic.includes(A) &&
+      !crossed.includes(B) &&
+      crossed.includes('"ok": false'),
+    "k-proof: app.self_provision_office is the resolver of a sign-in: it takes no office, a person's own sign-in finds their own office, and another person's address is refused, never their office",
+    c.json([ownApp, crossed]),
+  )
+  const redeemed = String(
+    await wq(
+      `select public.channel_link_redeem('telegram', ${lit(`k-no-such-token-${run}`)}, 'k-actor', ${lit(`k-chat-${run}`)}, null)::text`,
+    ),
+  )
+  c.check(
+    (await sealed('public.channel_link_redeem(text,text,text,text,text)')) &&
+      (await noOfficeParam('public.channel_link_redeem(text,text,text,text,text)')) &&
+      !redeemed.includes('"ok": true') &&
+      !redeemed.includes(A) &&
+      !redeemed.includes(B),
+    'k-proof: public.channel_link_redeem is the resolver of a link token: service-only, it takes no office, and a token nobody issued links nothing',
+    redeemed,
+  )
+
+  // ---- more job-bound ones -----------------------------------------------------------------------------------------------
+  const clA = await job(A, pa, 'cl-a', { state: 'failed', requestedBy: REAL })
+  const clB = await job(B, pb, 'cl-b', { state: 'failed', requestedBy: REAL })
+  const tries = async (id: string): Promise<number> =>
+    Number(
+      (
+        await one(
+          `select coalesce((pinned_config ->> 'last_word_tries')::int, 0) as n from public.jobs where job_id = '${id}'`,
+        )
+      ).n,
+    )
+  const won = await wq(`select app.claim_last_word('${clA}')`)
+  const wonAgain = await wq(`select app.claim_last_word('${clA}')`)
+  const wonMissing = await wq(`select app.claim_last_word('${nobody}')`)
+  c.check(
+    (await sealed('app.claim_last_word(uuid)')) &&
+      won === true &&
+      wonAgain === false &&
+      wonMissing === false &&
+      (await tries(clA)) === 1 &&
+      (await tries(clB)) === 0,
+    'k-proof: app.claim_last_word is job-bound: service-only, it claims the held job once and touches no other, and a job that does not exist wins nothing',
+    c.json([won, wonAgain, wonMissing]),
+  )
+
+  const fp = `k-fp-${run}`
+  const aaA = await job(A, pa, 'aa-a', { state: 'paused', requestedBy: REAL })
+  const aaB = await job(B, pb, 'aa-b', { state: 'paused', requestedBy: REAL })
+  const blocker = String(
+    (
+      await one(
+        `insert into public.blockers (office_id, project_id, job_id, requested_action, why_needed, consequences_of_delay,
+                                      approval_options, originating_agent, work_can_continue, decline_option, action_fingerprint)
+         values ('${B}', '${pb}', '${aaB}', 'k: send it', 'k: it was asked for', 'k: it waits', array['Yes, do it', 'No'],
+                 'chief-of-staff', false, 'No', ${lit(fp)})
+         returning blocker_id`,
+      )
+    ).blocker_id,
+  )
+  await c.db.execute(
+    `update public.blockers set state = 'resolved', answered_option = 'Yes, do it', resolved_at = app.now_utc() where blocker_id = '${blocker}'`,
+  )
+  const ansB = await wq(`select app.action_answer('${aaB}', ${lit(fp)}, null)`)
+  const ansA = await wq(`select app.action_answer('${aaA}', ${lit(fp)}, null)`)
+  const ansNone = await wq(`select app.action_answer('${nobody}', ${lit(fp)}, null)`)
+  c.check(
+    (await sealed('app.action_answer(uuid,text,text)')) &&
+      ansB === 'yes' &&
+      ansA === null &&
+      ansNone === null,
+    "k-proof: app.action_answer is job-bound: service-only, it reads only the held job's own answered question, so B's yes is no answer for A's job, exactly as for a job that does not exist",
+    c.json([ansB, ansA, ansNone]),
+  )
+
+  // ---- another deployment scan: it only closes rows, each in its own office ---------------------------------------------
+  const midSend = async (office: string, tag: string): Promise<string> => {
+    const j = await job(office, office === A ? pa : pb, tag, {
+      state: 'complete',
+      requestedBy: REAL,
+    })
+    return String(
+      (
+        await one(
+          `insert into public.deliveries (job_id, channel, dedupe_key, account_ref, target_ref, purpose, state, lease_expires_at, send_started_at, office_id)
+           values ('${j}', 'teamhq', ${lit(`job:${j}:k-mid-${run}`)}, 'k-acct', ${lit(`k-${run}-${tag}`)}, 'result', 'claimed',
+                   app.now_utc() - interval '1 hour', app.now_utc() - interval '2 hours', '${office}')
+           returning delivery_id`,
+        )
+      ).delivery_id,
+    )
+  }
+  const msA = await midSend(A, 'ms-a')
+  const msB = await midSend(B, 'ms-b')
+  await c.db.execute(`select app.settle_lapsed_deliveries(interval '2 days')`)
+  const settled = await e.q(
+    `select delivery_id::text as d, office_id::text as o, state::text as s, error_code as e
+       from public.deliveries where delivery_id in ('${msA}', '${msB}') order by office_id = '${A}' desc`,
+  )
+  const nowSent = Number(
+    (
+      await one(
+        `select count(*)::int as n from public.deliveries where delivery_id in ('${msA}', '${msB}') and state in ('sent', 'claimed')`,
+      )
+    ).n,
+  )
+  c.check(
+    (await sealed('app.settle_lapsed_deliveries(interval)')) &&
+      settled.length === 2 &&
+      settled[0]?.o === A &&
+      settled[1]?.o === B &&
+      settled.every((r) => r.s === 'failed' && String(r.e).startsWith('indeterminate:')) &&
+      nowSent === 0,
+    'k-proof: app.settle_lapsed_deliveries is a deployment scan: service-only, it only closes a lapsed delivery, never sends one, and each row it closes stays in its own office',
+    c.json(settled.map((r) => [r.o === A ? 'A' : 'B', r.s, r.e])),
+  )
+
+  // ---- the deployment's own health: no office's data -----------------------------------------------------------------------
+  const health = String(await wq(`select app.backup_health()::text`))
+  const keys = Object.keys(JSON.parse(health) as Record<string, unknown>).sort()
+  const fixedKeys = [
+    'backup_overdue',
+    'finished_backups_kept',
+    'last_passing_rehearsal_age_hours',
+    'last_passing_rehearsal_at',
+    'last_rehearsal_at',
+    'last_rehearsal_outcome',
+    'newest_backup_age_hours',
+    'newest_backup_at',
+    'newest_backup_bytes',
+    'newest_backup_objects',
+    'offsite',
+    'offsite_note',
+    'partial_uploads',
+    'rehearsal_overdue',
+    'thresholds',
+    'vault_exported',
+  ]
+  c.check(
+    (await sealed('app.backup_health()')) &&
+      c.json(keys) === c.json(fixedKeys) &&
+      !health.includes(A) &&
+      !health.includes(B) &&
+      !health.includes(c.canary.A) &&
+      !health.includes(c.canary.B),
+    "k-proof: app.backup_health is the deployment's own: service-only, it takes nothing and answers a fixed set of times and counts about the backup bucket, with no office's id or words in it",
+    c.json(keys),
+  )
 }
 
 /** The job the resolver cases ask about: the one running job of A that the first half of this file made. */

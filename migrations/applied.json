@@ -877,5 +877,6 @@
   "1128_search_finds_what_happened_on_a_day.sql": "e84b555c910e2bf70723a1acce4e6f9ffd96fe1670969aba64ce866a892e8d76",
   "1129_on_a_busy_day_what_happened_outranks_the_messages.sql": "2a735cacdb15bb6ed25987bbcc30d50bb1eb92be739887865b6269116c1f07c6",
   "1130_the_same_words_sent_again_while_the_first_is_going_out_are_one_command.sql": "414bb591218744f7b279fa2257bfc10b31df79b6cf62599d593e5dd7a6381830",
-  "1131_a_question_about_an_archived_project_is_not_waiting_on_him.sql": "68d1c7f29875c55359662162742cb1f7e69d82c50b7d82fc89df743d59379bab"
+  "1131_a_question_about_an_archived_project_is_not_waiting_on_him.sql": "68d1c7f29875c55359662162742cb1f7e69d82c50b7d82fc89df743d59379bab",
+  "1132_every_office_table_has_an_index_led_by_its_office.sql": "abbaffa64c874ac8efc941edbcfdfc12b20f6b617e741bc3b5235fb2e9883eb0"
 }

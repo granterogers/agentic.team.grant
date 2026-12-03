@@ -194,10 +194,80 @@
     "reason": "The resolver itself: the office of the CLAIMED job, which the worker passes to every later call. It takes no office; a job that does not exist has no office (no_office). Service-only.",
     "proof": "k-proof: app.job_office is the resolver: it takes no office, answers the claimed job's own office, and a job that does not exist has no office"
   },
-  "app.delivery_office(p_job uuid, p_channel text, p_target_ref text)": {
+  "app.delivery_office(p_job uuid, p_channel text, p_target_ref text, p_dedupe_key text)": {
     "class": "OFFICE_TRUSTED_DERIVED",
-    "reason": "The delivery resolver: the job's office, else the test office for a registered test destination, else the operator's. It takes no office from a caller. Service-only.",
-    "proof": "k-proof: app.delivery_office is the resolver: it takes no office, a delivery for a job is that job's office, and one for no job is the operator's"
+    "reason": "The delivery resolver (0883 added the dedupe key): the job's office, else the test office for a registered test destination, else the SYSTEM office, never the operator's. It takes no office from a caller. Service-only.",
+    "proof": "k-proof: app.delivery_office is the resolver: it takes no office, a delivery for a job is that job's office, and one with no job and no registered sender is the SYSTEM office, never the operator's (0883)"
+  },
+  "app.settle_last_word(p_job_id uuid)": {
+    "class": "OFFICE_TRUSTED_DERIVED",
+    "reason": "Job-bound: the id IS the claim. It marks the held job's last word as told and touches no other row. Service-only; the worker calls it for the job it holds.",
+    "proof": "k-proof: app.settle_last_word is job-bound: service-only, it marks the held job told and no other, and a job that does not exist changes nothing"
+  },
+  "app.claim_last_word(p_job_id uuid)": {
+    "class": "OFFICE_TRUSTED_DERIVED",
+    "reason": "Job-bound: the id IS the claim. It counts one attempt on the held job's last word, at most once in two minutes, and touches no other row. Service-only.",
+    "proof": "k-proof: app.claim_last_word is job-bound: service-only, it claims the held job once and touches no other, and a job that does not exist wins nothing"
+  },
+  "app.reassign_failed_specialist(p_job uuid)": {
+    "class": "OFFICE_TRUSTED_DERIVED",
+    "reason": "Job-bound: the id IS the claim. The hand-off it makes goes through app.enqueue_child_once with the failed job's own office, parent and project. Service-only since 1133, which revoked PostgreSQL's default PUBLIC grant.",
+    "proof": "k-proof: app.reassign_failed_specialist is job-bound: service-only, the hand-off it makes is the failed job's own office and parent, and a job that does not exist is refused"
+  },
+  "app.action_answer(p_job uuid, p_fingerprint text, p_legacy text)": {
+    "class": "OFFICE_TRUSTED_DERIVED",
+    "reason": "Job-bound: reads the answer to a question asked about the held job, keyed by that job's id. An answer on another office's job is not an answer for this one. Service-only.",
+    "proof": "k-proof: app.action_answer is job-bound: service-only, it reads only the held job's own answered question, so B's yes is no answer for A's job, exactly as for a job that does not exist"
+  },
+  "app.deliveries_to_redrive(p_limit integer)": {
+    "class": "GLOBAL",
+    "reason": "Deployment scan: lists lapsed result deliveries for the worker to resend, each with its own job (joined on the delivery's office). Since 1133 it skips an office that is not active, as every scan that moves work toward running has since 0681. Service-only.",
+    "proof": "k-proof: app.deliveries_to_redrive is a deployment scan: service-only, it lists each office's own lapsed result, and an office that is not active is not redriven (1133)"
+  },
+  "app.jobs_owing_a_word(p_limit integer, p_window interval)": {
+    "class": "GLOBAL",
+    "reason": "Deployment scan: failed jobs whose person has not been told, each returned with its own job's office. It skips an office that is not active. Service-only.",
+    "proof": "k-proof: app.jobs_owing_a_word is a deployment scan: service-only, each row is its own job's office, and an office that is not active is not listed"
+  },
+  "app.settle_lapsed_deliveries(p_max_age interval)": {
+    "class": "GLOBAL",
+    "reason": "Deployment scan: closes deliveries whose lease lapsed (failed, suppressed or superseded); it never sends. Every update is keyed by the row's own delivery and office. A row it leaves due is resent only by deliveries_to_redrive, which skips an office that is not active. Service-only.",
+    "proof": "k-proof: app.settle_lapsed_deliveries is a deployment scan: service-only, it only closes a lapsed delivery, never sends one, and each row it closes stays in its own office"
+  },
+  "app.backup_health()": {
+    "class": "SYSTEM",
+    "reason": "The deployment's own backup status: times and counts about the private backups bucket and the backup rehearsal events. It takes nothing and returns no office's data. Service-only.",
+    "proof": "k-proof: app.backup_health is the deployment's own: service-only, it takes nothing and answers a fixed set of times and counts about the backup bucket, with no office's id or words in it"
+  },
+  "app.harness_browsing(p_job uuid, p_project uuid)": {
+    "class": "OFFICE_TRUSTED_DERIVED",
+    "reason": "A predicate over the job and project the caller already holds: whether a browse is harness work. It returns a boolean and carries nothing between offices. Service-only.",
+    "proof": "k-proof: app.harness_browsing is a predicate over the job and project it is handed: service-only, a real job in a real project is not harness, a harness job or a fixture project is, and nothing that can vouch for it is"
+  },
+  "app.source_connected(p_origin text, p_project uuid, p_connector text, p_parent text)": {
+    "class": "OFFICE_TRUSTED_DERIVED",
+    "reason": "A predicate over the project the caller already holds: whether a document's source attachment is switched on. It returns a boolean and carries nothing between offices. Service-only.",
+    "proof": "k-proof: app.source_connected is a predicate over the project it is handed: service-only, a source whose attachment is switched off is not connected, one switched on is, and a document that is not from a source always is"
+  },
+  "app.document_in_play(p_state text, p_origin text, p_project uuid, p_connector text, p_parent text)": {
+    "class": "OFFICE_TRUSTED_DERIVED",
+    "reason": "A predicate over the row the caller already holds: not archived and its source is connected (app.source_connected). It returns a boolean. Service-only.",
+    "proof": "k-proof: app.document_in_play is a predicate over the row it is handed: service-only, an archived document or one from a switched-off source is not in play"
+  },
+  "app.self_provision_office(p_auth uuid, p_email text, p_name text)": {
+    "class": "OFFICE_TRUSTED_DERIVED",
+    "reason": "The sign-in resolver: the office is found from the verified auth user (whose address must match and be confirmed), or a new one is made for them. It takes no office from a caller. Service-only; the gateway calls it after verifying the token.",
+    "proof": "k-proof: app.self_provision_office is the resolver of a sign-in: it takes no office, a person's own sign-in finds their own office, and another person's address is refused, never their office"
+  },
+  "public.self_provision_office(p_auth uuid, p_email text, p_name text)": {
+    "class": "OFFICE_TRUSTED_DERIVED",
+    "reason": "A service-only wrapper over app.self_provision_office, so the gateway can reach it through PostgREST. No browser role can execute it.",
+    "proof": "k-proof: app.self_provision_office is the resolver of a sign-in: it takes no office, a person's own sign-in finds their own office, and another person's address is refused, never their office"
+  },
+  "public.channel_link_redeem(p_channel text, p_token text, p_actor text, p_conversation text, p_bot_id text)": {
+    "class": "OFFICE_TRUSTED_DERIVED",
+    "reason": "A service-only wrapper over app.link_redeem: the office is the one that issued the link token, never the caller's choice. No browser role can execute it.",
+    "proof": "k-proof: public.channel_link_redeem is the resolver of a link token: service-only, it takes no office, and a token nobody issued links nothing"
   },
   "app.operator_chat(p_bot_id text)": {
     "class": "OFFICE_TRUSTED_DERIVED",
