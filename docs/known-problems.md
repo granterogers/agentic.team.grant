@@ -24,7 +24,8 @@ work. This table is the current state; each line names the evidence.
 | Sources show "last read never" | Closed | 0.117.22 shows "not read yet". |
 | Replies stack under the wrong question | Closed | 0.123.0 (P3): a late answer names the question it answers. |
 | Triple submit; the same words under two message ids | Closed | Browser guard (0.123.0) and migration 1130 / ADR-0080 (0.136.0). |
-| A message sent and reloaded within a second is lost | Unconfirmed | 0.117.18 sends with `keepalive` (`web/studio/chat.js`); 0.117.3 found the earlier "vanishing" was a test closing the dock. Never reproduced since; not proven in a live browser. |
+| A message sent and reloaded within a second is lost | Closed | Checked live on 3 December, signed in on the Sample Office against the deployed page (`scripts/p4/send-then-reload.ts`, 8/8): the reload began 3 ms after Send and cut the request off in the page (`net::ERR_ABORTED`), yet the office recorded the message exactly once, and the reloaded page and a fresh browser both showed it. 0.117.18's `keepalive` (`web/studio/chat.js`) is what finishes it. |
+| A unit test failed once (2 December, about 20:43 UTC, name not captured) | Probably closed | `tests/agent/ledger.test.ts` "six separate processes" was found failing 1 run in 5 on 3 December (a lock released between a failed create and a `stat`); fixed in 0.143.0, 0 in 20 since. That it was the same test is likely, not proven. |
 | Replies are slow | Partly closed | Pickup fixed in 0.128.0 (0.6 s, was up to 170 s). What remains is the model call (3.3 calls a reply, median 1.55 s each); a faster host or model is priced in "Model answer time" below and is the owner's decision. The remaining database reads cost about 0.2 s. |
 | The office answers overdue or blocked questions wrongly | Closed | 0.117.0 corrects them in code; confirmed live in 0.117.5. |
 
@@ -326,7 +327,7 @@ second on the live database, and each read also wrote a decision trace. The rank
 ## Cowork round of 30 November 2026: what 0.117.18 changes, and what is still open
 
 **Changed in 0.117.18 (committed to the branch; NOT yet deployed):**
-- A message sent and then reloaded within a second is no longer lost: the request is sent with `keepalive`, so the browser finishes it after the page goes (`web/studio/chat.js`). Not yet proved in a live browser.
+- A message sent and then reloaded within a second is no longer lost: the request is sent with `keepalive`, so the browser finishes it after the page goes (`web/studio/chat.js`). Proved in a live browser on 3 December (see the status table).
 - The thread is in time order: this device's own acknowledgements no longer sit below later answers (`web/studio/chat.js`, `thread()`).
 - A new list stays on screen when it has no to-dos yet (`web/studio/bc/todos.js`, `lists()`).
 - The Layouts popover is measured where it is drawn, so at 1440px it sits inside the window. Checked in Chromium at 1440px: 1173 to 1437px.

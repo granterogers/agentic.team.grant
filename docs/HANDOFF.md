@@ -1,3 +1,16 @@
+> ## 2026-12-03 - A MESSAGE SURVIVES A RELOAD, PROVED LIVE (0.144.0)
+>
+> - `scripts/p4/send-then-reload.ts` signs in as the second person on the deployed page, sends one message in the Sample
+>   Office's "Conversations", and reloads at once. Result 8/8: the reload began 3 ms after Send and the browser cut the
+>   request off in the page (`net::ERR_ABORTED`), but `keepalive` finished it. The office recorded it exactly once, and the
+>   reloaded page and a fresh browser with empty storage both showed it. known-problems marks the item Closed.
+> - The first attempt sent nothing: it clicked before the office had accepted the session. The probe now waits for the
+>   history to draw and checks the page accepted the click before it reloads.
+> - The Sample Office's Personal project no longer opens as a route (`/p/personal/chat` lands on "Choose a project"); its
+>   general chat is slug `unnamed`, shown as "Conversations". `scripts/p4/chat-reload.ts` still uses `personal`.
+> - Not done: a control showing the probe goes red without `keepalive`. It would need a page served without it and a
+>   second message.
+>
 > ## 2026-12-03 - THE OCTOBER MISSION CLOSED, AND A FLAKY TEST FOUND (0.143.0)
 >
 > - **No autonomous mission is active.** `docs/agent/CURRENT-MISSION.md` still presented the 14 October continuity repair
