@@ -1,11 +1,12 @@
 {
   "schema": 1,
-  "revision": 0,
-  "updatedAt": "2026-10-14T09:20:00.000Z",
+  "revision": 1,
+  "updatedAt": "2026-12-03T00:00:00.000Z",
   "mission": {
     "id": "P0-CONTINUITY-2026-10-14",
     "title": "Autonomous development continuity repair",
-    "status": "active",
+    "status": "complete",
+    "endedReason": "Every requirement done; pull request #475 merged into main on 2026-10-16. Closed on 2026-12-03: no mission is active, and current work is directed by the owner in conversation.",
     "startedAt": "2026-10-14T08:14:00.000Z",
     "deadline": "2026-10-14T16:14:00.000Z",
     "authorisedHours": 8,
@@ -83,9 +84,9 @@
         "evidence": "draft pull request #475; verification in its body"
       }
     ],
-    "nextAction": "Owner decision on R7 (live trial). Nothing else is actionable; the mission ends as blocked on that decision.",
+    "nextAction": "None. The mission is complete and archived at docs/agent/history/MISSION-P0-CONTINUITY-2026-10-14.md.",
     "issues": ["#474"],
-    "pullRequest": "#475 (draft)",
+    "pullRequest": "#475 (merged 2026-10-16)",
     "lastCheckpoint": {
       "at": "2026-10-14T09:20:00.000Z",
       "commit": null,

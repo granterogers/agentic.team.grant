@@ -133,7 +133,16 @@ export async function acquireLock(lockPath, { waitMs = 5_000, staleMs = STALE_LO
     } catch {
       owner = null
     }
-    const age = now() - (owner?.at ? Date.parse(owner.at) : statSync(lockPath).mtimeMs)
+    // The holder can release the lock between our failed create and this look at it. A lock that is gone is free: try
+    // to take it again at once rather than fail on reading it.
+    let createdAt
+    try {
+      createdAt = owner?.at ? Date.parse(owner.at) : statSync(lockPath).mtimeMs
+    } catch (error) {
+      if (error.code === 'ENOENT') continue
+      throw error
+    }
+    const age = now() - createdAt
     const dead = owner?.pid !== undefined && !processAlive(owner.pid)
     if (dead || age > staleMs) {
       takenOver = { previousPid: owner?.pid ?? null, reason: dead ? 'owner process gone' : 'lock too old' }

@@ -23,7 +23,8 @@ working. `docs/agent/CONTINUITY.md` says how.
   `docs/testing/backend-acceptance-verdict-2026-09-15.md`.
 - The Team HQ release was deployed on 9 October 2026 and recorded in `docs/ops/deployment-state.json`, which is the only
   place deployment facts are kept. Do not restate them here.
-- The current mission is in `docs/agent/CURRENT-MISSION.md`.
+- No autonomous mission is active (closed 3 December 2026); work is directed by Grant in conversation.
+  `docs/agent/CURRENT-MISSION.md` says so, and says how a new mission is recorded.
 
 ## Where things are
 

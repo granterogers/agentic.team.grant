@@ -1,3 +1,15 @@
+> ## 2026-12-03 - THE OCTOBER MISSION CLOSED, AND A FLAKY TEST FOUND (0.143.0)
+>
+> - **No autonomous mission is active.** `docs/agent/CURRENT-MISSION.md` still presented the 14 October continuity repair
+>   as active, although R1 to R9 were done and its pull request (#475) merged on 16 October. Its record moved to
+>   `docs/agent/history/MISSION-P0-CONTINUITY-2026-10-14.md`; the ledger says `complete`; the page now says work is directed
+>   by the owner in conversation, and how a new mission is recorded.
+> - **A flaky test found and fixed.** `tests/agent/ledger.test.ts` "six separate processes" failed 1 run in 5: a writer
+>   looked at the lock file just after its holder released it (`ENOENT` from `stat`). `acquireLock` in
+>   `scripts/agent/lib/state.mjs` now treats a lock that has gone as free and tries again. 0 failures in 20 runs since. It
+>   is probably the unit test that failed once on 2 December at about 20:43 UTC, whose name was not captured; that is not
+>   proven.
+>
 > ## 2026-12-02 (late night) - HOUSEKEEPING (0.139.0 to 0.140.0)
 >
 > - `docs/known-problems.md` opens with a status table for every older "still open" item, each with its evidence.
