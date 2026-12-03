@@ -332,6 +332,9 @@ try {
     if (Number(said) > 0) {
       console.log(`already asked: "${turn.said.slice(0, 60)}…" (nothing sent; following it)`)
     } else {
+      // check:voice-sessions-exempt: sample showcase. The session is `showcase-<key>`, never `verify-` and never the
+      // page's shape: 0598 counts it as harness, so nothing from it reaches a real chat, and 0904 shows it as the
+      // Sample's own work. scripts/check-voice-sessions.ts says why both halves matter.
       const res = await fetch(`https://${REF}.supabase.co/functions/v1/voice/turn`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },

@@ -71,12 +71,34 @@ const RUNS_VOICE_IN_PROCESS =
   /startEdge\(\{[\s\S]{0,400}?edgeFile:\s*'supabase\/functions\/voice\/index\.ts'/
 const IS_ISOLATED = /\bisolated\(\s*[^)]*\)/
 
+/**
+ * The THIRD narrow exception: the PUBLIC Sample Office's showcase (scripts/sample/public-showcase.ts) makes the Sample's
+ * own seeded work through the real door, as the Sample's owner, and its sessions are `showcase-<key>`. It must NOT be
+ * named `verify-`: that would make the seeded work answer to `app.harness_label` as well, which check:leaks and the
+ * proposal handler read, and the Sample readers (0904, proved by sample-showcase-readers) show a sample's own work by
+ * the `showcase-` label. It is still never a person's turn: the hyphen keeps it out of the page's shape, so 0598's
+ * `app.harness_voice_session` calls it harness and nothing is delivered from it to a real chat.
+ *
+ * ALL THREE halves are required, and the controls below show each one missing still fails: the marker comment, a read
+ * of the sample office (`o.kind = 'sample'`), and EVERY session literal in the file starting `showcase-` with the hyphen.
+ */
+const SHOWCASE_MARKER = /check:voice-sessions-exempt: sample showcase/
+const READS_SAMPLE_OFFICE = /o\.kind = 'sample'/
+const SHOWCASE_SESSION = /^[`'"]showcase-/
+
 /** A script's verdict: null when it is fine, else the reason. */
 export const verdict = (src: string): string | null => {
   if (!POSTS_TO_TURN.test(src) || INTERCEPTS.test(src)) return null
   if (REFUSAL_PROBE_MARKER.test(src) && ASSERTS_403.test(src)) return null
   if (RUNS_VOICE_IN_PROCESS.test(src) && IS_ISOLATED.test(src)) return null
   const sessions = sessionsIn(src)
+  if (
+    SHOWCASE_MARKER.test(src) &&
+    READS_SAMPLE_OFFICE.test(src) &&
+    sessions.length > 0 &&
+    sessions.every((s) => SHOWCASE_SESSION.test(s.literal))
+  )
+    return null
   // Posts to the door with no session literal: the door refuses a missing
   // session (400), so a script like that is a refusal probe, not a turn.
   const bad = sessions.filter((s) => !s.ok)
@@ -106,6 +128,23 @@ const inProcess =
 passes.push(inProcess)
 control.push(inProcess.replace("const db = await isolated('post')\n", 'const db = 1\n'))
 control.push(inProcess.replace("edgeFile: 'supabase/functions/voice/index.ts'", "edgeFile: 'x.ts'"))
+// the showcase exemption needs ALL THREE halves, and a session the page could have minted is never exempt
+const showcase =
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal string, meant to contain the characters, not a template
+  "// check:voice-sessions-exempt: sample showcase\nconst o = await rows(`select office_id from public.offices o where o.kind = 'sample'`)\nawait fetch(`${b}/voice/turn`, { body: JSON.stringify({ said, session: `showcase-${k}` }) })"
+passes.push(showcase)
+control.push(showcase.replace('// check:voice-sessions-exempt: sample showcase\n', ''))
+control.push(showcase.replace("o.kind = 'sample'", "o.kind = 'person'"))
+// biome-ignore lint/suspicious/noTemplateCurlyInString: a literal string, meant to contain the characters, not a template
+control.push(showcase.replace('`showcase-${k}`', '`showcase${k}`'))
+// biome-ignore lint/suspicious/noTemplateCurlyInString: a literal string, meant to contain the characters, not a template
+control.push(showcase.replace('`showcase-${k}`', '`s${run}`'))
+// one showcase session beside one real-looking session is not exempt either
+control.push(
+  showcase +
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal string, meant to contain the characters, not a template
+    '\nawait fetch(`${b}/voice/turn`, { body: JSON.stringify({ said, session: `page${run}` }) })',
+)
 if (control.some((c) => verdict(c) === null) || passes.some((p) => verdict(p) !== null)) {
   console.error(
     'check:voice-sessions CANNOT RUN — its detector does not tell an escape from a name.',
@@ -158,5 +197,5 @@ if (problems.length > 0) {
   process.exit(1)
 }
 console.log(
-  `check:voice-sessions clean — ${String(scripts)} script(s) post to the live voice door and each names its session verify-…; ${String(pages)} page(s) mint the real shape`,
+  `check:voice-sessions clean — ${String(scripts)} script(s) post to the live voice door and each names its session verify-… or is one of the three declared exceptions; ${String(pages)} page(s) mint the real shape`,
 )

@@ -1,3 +1,18 @@
+> ## 2026-12-03 (night) - INDEXES APPLIED, WORKER FUNCTIONS CLASSIFIED, SHOWCASE EXCEPTION (0.149.0 to 0.151.0, migrations 1132, 1133)
+>
+> - **1132 applied in production:** every table that carries an office has an index led by `office_id`
+>   (`check:office-edges` green). It also restores 1060's `activity_write_failures_office_time_idx`, which production had lost
+>   outside the ledger.
+> - **`check:office-conversion`:** fifteen functions (not twelve) were unclassified. Each now has a reviewed override and a
+>   behavioural proof in `scripts/isolated/p3-cases/97-worker-internal.ts` (critical gate 75/75, p3-app-attack 1434/1434).
+>   Migration **1133** fixes two of them: it revokes PUBLIC's default grant on `app.reassign_failed_specialist` and makes
+>   `app.deliveries_to_redrive` skip an office that is not active. **1133 is committed but NOT applied:** applying it needs
+>   the owner's go-ahead. The check stays red until it is applied.
+> - **`check:voice-sessions` green:** a third narrow exception for the Sample showcase. It needs all three of: the marker,
+>   a read of the sample office, and every session `showcase-…`. Its controls show each half alone still fails. A
+>   `verify-` rename was rejected: it would also trip `harness_label`, which check:leaks and the proposal handler read.
+> - Still red: `check:standing` (owner's call, unchanged).
+>
 > ## 2026-12-03 (evening) - SECURITY ISSUES CLOSED, HYGIENE CHECKS GREEN (0.147.0 to 0.148.0, worker v1145)
 >
 > - **#400 and #401 closed, verified fixed.** voice-token refuses an unsigned caller (401, deploy probe of 2 December); every
