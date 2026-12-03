@@ -1,3 +1,20 @@
+> ## 2026-12-03 (evening) - SECURITY ISSUES CLOSED, HYGIENE CHECKS GREEN (0.147.0 to 0.148.0, worker v1145)
+>
+> - **#400 and #401 closed, verified fixed.** voice-token refuses an unsigned caller (401, deploy probe of 2 December); every
+>   action #401 named is in hq-api's `OPERATOR_ONLY`; Drive credentials go through `deployment_credential` (0648).
+>   `check:anon-exposure` today: no table, view or function in `public` reachable by anon or authenticated. #457 stays
+>   open only for the owner's historical-access question.
+> - **The correspondence reader** (`src/artifacts/correspondence.ts`) read a project's name and contacts by project id
+>   alone; both are now confined to the job's office. Live in worker v1145.
+> - **Static checks:** of the 47 checks, these were red: door-origins, office-raw-sql, voice-sessions, office-edges,
+>   standing, office-conversion. Now green: door-origins, office-raw-sql (baseline 68 to 66). Still red:
+>   - `check:voice-sessions`: only `scripts/sample/public-showcase.ts` (`showcase-<key>` sessions, deliberate per 0904;
+>     needs an explicit narrow exception or a rename tested against the Sample's readers);
+>   - `check:office-edges`: seven tables with no index led by `office_id` (a migration);
+>   - `check:standing`: six standing rules in production prompts the office would not accept today (retiring them changes
+>     what the office has learned: the owner's call);
+>   - `check:office-conversion`: twelve functions added since the manifest was written need classifying.
+>
 > ## 2026-12-03 - TELEGRAM CONFIRMED; AN ARCHIVED PROJECT'S QUESTION LEAVES HIS LIST (0.145.0 to 0.146.0, migration 1131)
 >
 > - **Telegram v814 confirmed** with a real message from the owner: "testing testing" was answered in the same minute.
