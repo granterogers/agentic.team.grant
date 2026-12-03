@@ -1,4 +1,13 @@
-> ## 2026-12-03 (late) - BROWSER PROOFS RUN AGAIN; A CHAT RETRY NO LONGER FILES TWICE (0.152.0, page NOT deployed)
+> ## 2026-12-03 (later) - 1133 APPLIED, PAGE DEPLOYED (0.153.0)
+>
+> - On the owner's instruction "apply 1133 and deploy the page", both done from 3915b16e (0.152.0), clean and pushed.
+> - **1133 applied:** anon and public can no longer run `app.reassign_failed_specialist`, and `app.deliveries_to_redrive`
+>   joins active offices only. `check:office-conversion` is green against production (#455 closed).
+> - **Page and hq-api deployed** after the critical gate passed 75/75: hq-api v1095, page build READY at
+>   https://ai-team-hq.vercel.app. The live `chat.js` carries the retry fix below (#458).
+> - Recorded in `migrations/applied.json` (881) and `docs/ops/deployment-state.json`.
+>
+> ## 2026-12-03 (late) - BROWSER PROOFS RUN AGAIN; A CHAT RETRY NO LONGER FILES TWICE (0.152.0; page deployed later, see above)
 >
 > - **Every local browser proof had stopped launching.** Eight scripts named a Chromium build (`chromium-1194`) the machine
 >   no longer has, so they crashed before their first assertion. They now share `scripts/verify/lib/chromium.ts`, which
@@ -25,8 +34,8 @@
 > - **`check:office-conversion`:** fifteen functions (not twelve) were unclassified. Each now has a reviewed override and a
 >   behavioural proof in `scripts/isolated/p3-cases/97-worker-internal.ts` (critical gate 75/75, p3-app-attack 1434/1434).
 >   Migration **1133** fixes two of them: it revokes PUBLIC's default grant on `app.reassign_failed_specialist` and makes
->   `app.deliveries_to_redrive` skip an office that is not active. **1133 is committed but NOT applied:** applying it needs
->   the owner's go-ahead. The check stays red until it is applied.
+>   `app.deliveries_to_redrive` skip an office that is not active. Applied later the same day (see the entry above), and the
+>   check is green.
 > - **`check:voice-sessions` green:** a third narrow exception for the Sample showcase. It needs all three of: the marker,
 >   a read of the sample office, and every session `showcase-…`. Its controls show each half alone still fails. A
 >   `verify-` rename was rejected: it would also trip `harness_label`, which check:leaks and the proposal handler read.
