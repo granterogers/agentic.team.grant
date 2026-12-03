@@ -377,6 +377,16 @@ export const EXTENDED: readonly Proof[] = [
       okRe: 'PASS 09-echo-concurrent',
     },
   ),
+  via(
+    'sql',
+    'ux-archived-project-question',
+    1,
+    'migration 1131: a question about an archived project is not waiting on him; unarchiving brings it back',
+    {
+      file: 'ux-be/10-archived-project-question',
+      okRe: 'PASS 10-archived-project-question',
+    },
+  ),
   via('sql', 'ux-mcp-tools', 1, 'MCP tools per office', {
     file: 'ux-be/03-mcp-tools',
     okRe: 'PASS 03',

@@ -71,10 +71,13 @@ const COMPLETION_DEADLINE_MS = 8 * 60_000
 
 const second = await secondSession()
 const grant = await grantSession()
+// The Sample Office's general chat, shown as "Conversations". Its old Personal project no longer opens as a route
+// (3 December 2026), so the proof would have looked for a composer that is never drawn.
+const SLUG = process.env.SLUG ?? 'unnamed'
 const personal = String(
   (
     await rows(
-      `select project_id::text v from public.projects where office_id = '${SECOND_OFFICE}' and slug = 'personal'`,
+      `select project_id::text v from public.projects where office_id = '${SECOND_OFFICE}' and slug = '${SLUG}'`,
     )
   )[0]?.v,
 )
@@ -189,7 +192,7 @@ check(
     .map((l) => l.split('=')[0])
     .join(','),
 )
-await page.goto(`${BASE}/p/personal/chat`, { waitUntil: 'domcontentloaded', timeout: 45000 })
+await page.goto(`${BASE}/p/${SLUG}/chat`, { waitUntil: 'domcontentloaded', timeout: 45000 })
 await page.waitForSelector('#bc-say', { timeout: 90000 })
 // a FRESH load of the Chat route must already show the persisted history (earlier answers of this person), before anything is sent
 await page
@@ -332,7 +335,7 @@ verdicts.push({
 const afterReload = await snap(page)
 const fresh = await open()
 await adopt(fresh.page)
-await fresh.page.goto(`${BASE}/p/personal/chat`, { waitUntil: 'domcontentloaded', timeout: 45000 })
+await fresh.page.goto(`${BASE}/p/${SLUG}/chat`, { waitUntil: 'domcontentloaded', timeout: 45000 })
 await fresh.page
   .waitForSelector(`.bcsaid[data-message-id=${JSON.stringify(outputId)}]`, { timeout: 60000 })
   .catch(() => null)
