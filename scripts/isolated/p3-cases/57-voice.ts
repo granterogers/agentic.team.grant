@@ -149,7 +149,7 @@ export async function cases(c: Ctx): Promise<void> {
       new Request('https://door.invalid/functions/v1/voice/turn', {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ said, session: `s-${run}`, ...extra }),
+        body: JSON.stringify({ said, session: `verify-${run}`, ...extra }),
       }),
     )
     return { status: r.status, body: (await r.json()) as Record<string, unknown> }

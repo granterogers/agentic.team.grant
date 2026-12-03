@@ -167,7 +167,7 @@ export async function loadCorrespondenceFacts(
     (
       (
         await db.execute(
-          `select name from public.projects where project_id = ${lit(project)}::uuid`,
+          `select name from public.projects where project_id = ${lit(project)}::uuid and office_id = ${lit(office)}::uuid`,
         )
       ).rows[0] as { name?: string } | undefined
     )?.name ?? 'Project',
@@ -176,6 +176,7 @@ export async function loadCorrespondenceFacts(
     await db.execute(`
       select c.name, c.org, c."where" as location, c.email, c.phone
         from public.contacts c
+        join public.projects p on p.project_id = c.project_id and p.office_id = ${lit(office)}::uuid
        where c.project_id = ${lit(project)}::uuid
          and c.archived_at is null
          and not c.is_fixture

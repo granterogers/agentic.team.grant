@@ -66,6 +66,10 @@ export const MAKES_NO_TURN: Record<string, string> = {
   'scripts/check-door-origins.ts': 'this check',
   'scripts/release/bundle-manifest.ts':
     'names the telegram-webhook and slack-events bundles to say which services differ from a commit; reads files and git, contacts nothing',
+  'scripts/release/reconcile-live.ts':
+    'names the telegram-webhook and slack-events bundles to rebuild their file paths and compare them with a commit; posts nothing to either door',
+  'scripts/p3/inventory.ts':
+    "lists the functions' source directories to see which database calls each one makes; reads files, posts nothing to a door",
 }
 
 /**

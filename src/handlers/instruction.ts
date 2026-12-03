@@ -5072,6 +5072,8 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         forwarded
           ? null
           : deferred
+      // Outside the statement: a template nested inside it splits the SQL where check:office-raw-sql reads it.
+      const askedProject = job.projectId === null ? 'null' : `${lit(job.projectId)}::uuid`
       const noted =
         forGrant === null
           ? null
@@ -5103,9 +5105,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                     record of where he asked; the in-memory copy is a convenience.
                   */
                   p_project => (select p.slug from public.jobs j
-                                  join public.projects p on p.project_id = coalesce(${
-                                    job.projectId === null ? 'null' : `${lit(job.projectId)}::uuid`
-                                  }, j.project_id) and p.office_id = j.office_id
+                                  join public.projects p on p.project_id = coalesce(${askedProject}, j.project_id) and p.office_id = j.office_id
                                  where j.job_id = ${lit(job.jobId)}::uuid
                                    and j.office_id = app.job_office(${lit(job.jobId)}::uuid)),
                   /*

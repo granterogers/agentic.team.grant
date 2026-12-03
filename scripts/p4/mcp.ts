@@ -5,6 +5,7 @@
  * name an office). The client that results must be bound to THEIR office, must not inherit either of Grant's two clients,
  * must read only their data, and must ignore an office the caller names. The client is disabled again at the end.
  */
+import { testOrigins } from '../verify/lib/test-origin.ts'
 import { check, db, REF, results, SECOND_OFFICE, secondSession } from './lib.ts'
 
 const B = `https://${REF}.supabase.co/functions/v1/mcp`
@@ -32,6 +33,9 @@ const reg = (await (
   })
 ).json()) as { client_id?: string }
 check('a client registered', typeof reg.client_id === 'string')
+// Declared before any tool is called, so the office writes this client's turns as a test conversation (#381, 0605).
+const origins = await testOrigins(db, 'p4:mcp')
+await origins.declare('mcp', String(reg.client_id))
 const verifier = b64u(crypto.getRandomValues(new Uint8Array(32)))
 const q = new URLSearchParams({
   response_type: 'code',
@@ -181,6 +185,7 @@ const live = await rows(
   `select count(*)::int n from public.mcp_clients where office_id = '${SECOND_OFFICE}' and enabled`,
 )
 check('the probe client is disabled again', Number(live[0]?.n) === 0)
+console.log(`   test origins released: ${String(await origins.release())}`)
 
 const failed = results.filter((r) => !r.ok)
 console.log(`\n${results.length - failed.length}/${results.length} ok`)

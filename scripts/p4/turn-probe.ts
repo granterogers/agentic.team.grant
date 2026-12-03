@@ -27,7 +27,7 @@ const r = await fetch(`https://${ref}.supabase.co/functions/v1/voice/turn`, {
   headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({
     said: `Turn probe ${sent.toISOString()}: reply with the single word OK.`,
-    session: 'sprobe',
+    session: 'verify-probe',
     message,
     project,
   }),

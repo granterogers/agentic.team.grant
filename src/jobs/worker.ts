@@ -1819,6 +1819,7 @@ const runJobHeld = async (
         .catch(() => undefined)
       announce = say !== false
     }
+    // raw-sql[2]: keyed by the claimed job; it sets the announce flag of the job the worker holds.
     /*
       P3: keyed by the claimed job id. Written only when the value changes: a write of the value the row already holds left
       a new copy of the row behind (about 18,000 such writes in two months, 25 October 2026), and the row ends identical either way.
