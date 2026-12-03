@@ -421,11 +421,18 @@ const quartzForeign = await doc(
 
 // teardown: this replica copy is disposable, but leave nothing behind anyway
 const MINE = [PA, PB, PO, PQ, PQO].map(lit).join(',')
-// ADR-0014's order: archive, then attachments, then the project
-await q(`update public.projects set status = 'archived' where project_id in (${MINE})`)
-await q(`delete from public.documents where project_id in (${MINE})`)
-await q(`delete from public.project_attachments where project_id in (${MINE})`)
-await q(`delete from public.projects where project_id in (${MINE})`)
+// Through the product's own purge (1111). Since 1105 a project's creation is recorded in public.events, which is
+// append-only and holds the project by a foreign key, so a plain `delete from projects` is refused; the purge is the one
+// sanctioned way to remove a project with everything that names it.
+for (const r of await q(
+  `select office_id::text o, slug, name from public.projects where project_id in (${MINE})`,
+)) {
+  const out = await q(
+    `select app.hq_project_purge(${lit(String(r.o))}::uuid, ${lit(String(r.slug))}, ${lit(String(r.name))}) r`,
+  )
+  const said = out[0]?.r as { error?: string } | undefined
+  if (said?.error !== undefined) throw new Error(`teardown purge refused: ${said.error}`)
+}
 const left = Number(
   (
     await q(

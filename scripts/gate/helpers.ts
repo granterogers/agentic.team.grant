@@ -88,6 +88,10 @@ export const HELPERS: readonly { readonly stem: string; readonly role: string }[
   },
   { stem: 'real-telegram', role: 'fixtures: a Telegram turn as the production adapter writes it' },
   {
+    stem: 'project-has-material',
+    role: 'fixtures: one document in play in a project, so a file request passes the B3-21 nothing-to-write-from guard',
+  },
+  {
     stem: 'real-model-acceptance',
     role: 'NOT a proof: the controlled real-model run (a real provider, a few cents, answers vary); it reports deterministic and model-dependent lines separately and is read by a person, so it is never a gate',
   },

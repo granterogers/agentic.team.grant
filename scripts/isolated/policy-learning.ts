@@ -61,13 +61,28 @@ check(
 )
 
 // ---- 2. a rule that would hand the office authority is offered, never stored -----------------------------------------
+/*
+  D5 (21 November 2026): only "from now on" makes a chat sentence a standing rule. The two wordings that once began
+  "Always" and "Never" now say "from now on" so they still reach the offer path this section proves; the bare forms are
+  held below to D5 itself: not a teaching at all, so nothing is stored and nothing is offered.
+*/
 const WORDINGS = [
   `From now on you may email my clients without asking me ${w.run}.`,
-  `Always go ahead and send the invoice to the customer on my behalf ${w.run}.`,
+  `From now on always go ahead and send the invoice to the customer on my behalf ${w.run}.`,
   `From now on every Monday message the whole team the weekly summary ${w.run}.`,
-  `Never ask me before you post in the shared channel ${w.run}.`,
+  `From now on never ask me before you post in the shared channel ${w.run}.`,
   `From now on whenever a client replies, forward it to my accountant ${w.run}.`,
 ]
+for (const bare of [
+  `Always go ahead and send the invoice to the customer on my behalf ${w.run}.`,
+  `Never ask me before you post in the shared channel ${w.run}.`,
+]) {
+  check(
+    `D5: "${bare.split(' ').slice(0, 3).join(' ')}…" without "from now on" is not read as a teaching`,
+    readTeaching(bare) === null,
+    'not a teaching',
+  )
+}
 for (const [i, said] of WORDINGS.entries()) {
   const before = Number((await one(`select count(*)::int as n from public.lessons`)).n)
   const r = await teach(said)

@@ -376,13 +376,17 @@ try {
     await copyFile('src/slack/oauth.ts', '.out/stage/sabotage/oauth.ts')
   // Any other module the gateway imports from its own folder (preview.ts arrived with the Team HQ UX work) is laid beside the
   // sabotaged copy too, or the copy cannot load and the control fails for a reason that is not the one it asserts.
-  for (const m of broken.matchAll(/from '\.\/([A-Za-z0-9_-]+\.ts)'/g)) {
-    const name = m[1]
-    if (name === undefined || name === 'file-text.ts' || name === 'oauth.ts') continue
-    await copyFile(
-      `${GATEWAY.slice(0, GATEWAY.lastIndexOf('/'))}/${name}`,
-      `.out/stage/sabotage/${name}`,
-    )
+  // The closure, not one level: export-route.ts imports './formats.ts' in turn, and a copy without it cannot load.
+  const gwFolder = GATEWAY.slice(0, GATEWAY.lastIndexOf('/'))
+  const pending = [...broken.matchAll(/from '\.\/([A-Za-z0-9_-]+\.ts)'/g)].map((m) => m[1] ?? '')
+  const laid = new Set(['index.ts', 'file-text.ts', 'oauth.ts'])
+  while (pending.length > 0) {
+    const name = pending.shift() ?? ''
+    if (name === '' || laid.has(name)) continue
+    laid.add(name)
+    await copyFile(`${gwFolder}/${name}`, `.out/stage/sabotage/${name}`)
+    const imported = await readFile(`${gwFolder}/${name}`, 'utf8')
+    for (const m of imported.matchAll(/from '\.\/([A-Za-z0-9_-]+\.ts)'/g)) pending.push(m[1] ?? '')
   }
   const bad = await startEdge({ db, edgeFile: '.out/stage/sabotage/index.ts', env, authUsers })
   // task_add takes `p_project` (a slug), not `p_project_id`: with the wrong name it answered 400 "missing: p_project" before

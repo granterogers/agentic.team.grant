@@ -1,3 +1,19 @@
+> ## 2026-12-03 (latest) - EXTENDED GATE 111 OF 111 (0.154.0, #506)
+>
+> - The eight extended proofs that were red on clean main are green. No product code changed; each proof had fallen
+>   behind a decision the owner had already made, or had a harness fault:
+>   - `policy-slack-channels`: **D2** (21 Nov), a channel is asked for first even for a project a person made. Restated;
+>     switching `PERSON_CREATION_IS_CONSENT` back on turns it red (7 failures, checked).
+>   - `policy-learning`: **D5** (21 Nov), only "from now on" makes a standing rule. Two wordings now say it, and the bare
+>     "Always…"/"Never…" forms are held to D5 (not a teaching at all).
+>   - `policy-retrieval`: **B1-11** (2 Dec), an empty project stays inside itself. New default check; the widened path's
+>     guarantees run with `widenWhenEmpty` on.
+>   - `duplicate-while-*`, `duplicate-after-completion`: the **B3-21** guard (nothing to write from) answered before the
+>     matcher. The project now holds one note (`scripts/isolated/project-has-material.ts`); the guard stays on.
+>   - `chunks`: teardown used a plain delete that 1105's append-only events refuse; it now uses the product's purge.
+>   - `sample-gateway`: the sabotage copy now lays down the gateway's whole import closure (`formats.ts`).
+> - Gates: extended 111/111, critical 75/75.
+>
 > ## 2026-12-03 (later) - 1133 APPLIED, PAGE DEPLOYED (0.153.0)
 >
 > - On the owner's instruction "apply 1133 and deploy the page", both done from 3915b16e (0.152.0), clean and pushed.

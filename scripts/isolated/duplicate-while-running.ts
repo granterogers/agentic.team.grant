@@ -24,6 +24,7 @@ import { instructionHandler } from '../../src/handlers/instruction.ts'
 import type { Job } from '../../src/jobs/worker.ts'
 import type { ProviderRouter } from '../../src/providers/router.ts'
 import { isolated } from './guard.ts'
+import { projectHasMaterial } from './project-has-material.ts'
 import { realParent } from './real-telegram.ts'
 
 const db = await isolated(process.argv[2] ?? 'post')
@@ -92,6 +93,8 @@ async function scenario(label: string, repeat: string, matcherSays: string): Pro
     (await one(`select project_id::text as p from public.jobs where job_id = '${statusJob}'::uuid`))
       .p,
   )
+  // The project holds something to write from, so the B3-21 guard does not answer for the matcher (see the helper).
+  await projectHasMaterial(db, project, tag)
   // The earlier turn's piece of work for the objective, still queued.
   const original = String(
     (

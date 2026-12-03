@@ -100,10 +100,25 @@ check(
   sourceRefs(named).join(' | ').slice(0, 140),
 )
 
-// ---- 3. it widens when the project has nothing at all -----------------------------------------------------------------
-const empty = await retrieveAcrossOffice(db, office, WORD, A.id)
+// ---- 3. an empty project stays inside itself unless the caller widens ------------------------------------------------
+/*
+  The owner's instruction of 2 December 2026 (QA round, B1-11): answers stay inside the current project. Widening an
+  empty project to its neighbours is OFF by default (no caller in src turns it on); a project the question NAMES is
+  still searched (section 2). The opt-in wide path keeps its own guarantees, proved below with widenWhenEmpty on, so
+  they are exercised rather than passing because nothing was searched.
+*/
+const stays = await retrieveAcrossOffice(db, office, WORD, A.id)
 check(
-  "with nothing in the asking project, the same office's other projects are searched, each hit saying which",
+  "by default an empty project borrows nothing from the office's other projects or the account (B1-11)",
+  !stays.some((h) => [docB, docC, docAcct].includes(h.documentId)) &&
+    stays.every((h) => h.scope === 'this_project'),
+  `${String(stays.length)} hit(s)`,
+)
+const wide = (q: string, p: string | null) =>
+  retrieveAcrossOffice(db, office, q, p, undefined, true)
+const empty = await wide(WORD, A.id)
+check(
+  "widened, with nothing in the asking project, the same office's other projects are searched, each hit saying which",
   empty.length >= 2 &&
     empty.every((h) => h.scope !== 'this_project' && h.fromProject !== undefined),
   `${String(empty.length)} hit(s)`,
@@ -138,7 +153,7 @@ const docF = String(
 await one(
   `update public.projects set status = 'archived' where project_id = ${lit(C.id)}::uuid returning 1 as x`,
 )
-const after = await retrieveAcrossOffice(db, office, WORD, A.id)
+const after = await wide(WORD, A.id)
 check(
   'a fixture project and an archived project are not part of the office a search may reach',
   !after.some((h) => h.documentId === docF || h.documentId === docC),
@@ -158,7 +173,7 @@ check(
 const fromFixture = await rows(
   `select slug from app.sibling_projects(${lit(office.officeId)}::uuid, ${lit(fixture)}::uuid)`,
 )
-const fixtureHits = await retrieveAcrossOffice(db, office, WORD, fixture)
+const fixtureHits = await wide(WORD, fixture)
 check(
   "a test project has no siblings: a harness turn cannot read a real project's documents",
   fromFixture.length === 0 && fixtureHits.every((h) => h.scope === 'this_project'),
@@ -197,18 +212,8 @@ const bait = await doc(
   'Bravo meeting note',
   `The weekly meeting is held in the main hall. ${WORD}z notes follow.`,
 )
-const weak = await retrieveAcrossOffice(
-  db,
-  office,
-  'what is the weather like for the meeting today',
-  null,
-)
-const weakA = await retrieveAcrossOffice(
-  db,
-  office,
-  'what is the weather like for the meeting today',
-  A.id,
-)
+const weak = await wide('what is the weather like for the meeting today', null)
+const weakA = await wide('what is the weather like for the meeting today', A.id)
 check(
   'a question sharing only the word "meeting" with a sibling project pulls nothing from it (nobody named, nothing of its own)',
   !weak.some((h) => h.scope !== 'this_project') &&

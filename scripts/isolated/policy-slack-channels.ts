@@ -110,30 +110,27 @@ check(
     row?.consumed === false,
   JSON.stringify(row),
 )
+/*
+  D2 (21 November 2026): the owner chose to be asked first. A person having made the project is recorded (the row above)
+  but is no longer a yes to its channel (channels.ts PERSON_CREATION_IS_CONSENT = false), so even this project is asked
+  about and nothing is made until he answers. Turning the shortcut back on makes the first check below go red.
+*/
 const out = await handler().handle(await sweepJob(A), db)
 check(
-  'its channel is made without a question, and the answer says why',
-  (await channelsFor(A)) === 1 &&
-    created.length === 1 &&
-    (await questionsFor(A)) === 0 &&
-    /created the project/.test(out.body),
+  'D2: even a project a person made is asked about first; no channel is made, and the answer says so',
+  (await channelsFor(A)) === 0 &&
+    created.length === 0 &&
+    (await questionsFor(A)) === 1 &&
+    /have not made one/.test(out.body),
   out.body.slice(0, 120),
 )
 check(
-  'the authority is spent',
-  (await authority(A))?.consumed === true,
+  'the creation is kept on record, unspent (turning the shortcut back on is one line)',
+  (await authority(A))?.consumed === false,
   JSON.stringify(await authority(A)),
 )
 await handler().handle(await sweepJob(A), db)
 await handler('office.rename_channels').handle(await sweepJob(A), db)
-check(
-  'a retry, a second sweep and a rename job make no second channel',
-  (await channelsFor(A)) === 1 && created.length === 1,
-  `${String(created.length)} created`,
-)
-await one(
-  `update public.slack_channel_map set active = false, archived_at = now() where project_id = ${lit(A)}::uuid returning 1 as x`,
-)
 await w.asPerson('create_project', {
   p_name: `Channel proof a ${w.run}`,
   p_connector: 'upload',
@@ -142,8 +139,8 @@ await w.asPerson('create_project', {
 })
 await handler().handle(await sweepJob(A), db)
 check(
-  'a channel that is gone is NOT remade on the strength of the old creation: it asks',
-  (await channelsFor(A)) === 0 && created.length === 1 && (await questionsFor(A)) === 1,
+  'a retry, a second sweep, a rename job and the person making it again make no channel and ask no second question',
+  (await channelsFor(A)) === 0 && created.length === 0 && (await questionsFor(A)) === 1,
   `${String(created.length)} created, ${String(await questionsFor(A))} question(s)`,
 )
 
@@ -164,7 +161,7 @@ check(
   (await channelsFor(B)) === 0 &&
     asked.length === 1 &&
     typeof asked[0]?.action_fingerprint === 'string' &&
-    created.length === 1,
+    created.length === 0,
   askedOut.body.slice(0, 100),
 )
 await handler().handle(await sweepJob(B), db)
@@ -188,11 +185,21 @@ const kid = await rows(
 await handler(String(kid[0]?.kind)).handle(await w.jobOf(String(kid[0]?.id)), db)
 check(
   'the child makes the channel, once',
-  (await channelsFor(B)) === 1 && created.length === 2,
+  (await channelsFor(B)) === 1 && created.length === 1,
   `${String(created.length)} created in all`,
 )
 await handler(String(kid[0]?.kind)).handle(await w.jobOf(String(kid[0]?.id)), db)
-check('and running it again makes no second', created.length === 2, `${String(created.length)}`)
+check('and running it again makes no second', created.length === 1, `${String(created.length)}`)
+// A channel that is gone is not remade by the sweep on the strength of the old yes.
+await one(
+  `update public.slack_channel_map set active = false, archived_at = now() where project_id = ${lit(B)}::uuid returning 1 as x`,
+)
+await handler().handle(await sweepJob(B), db)
+check(
+  'a channel that is gone is NOT remade by a sweep',
+  (await channelsFor(B)) === 0 && created.length === 1,
+  `${String(created.length)} created`,
+)
 
 // ---- 3. a No stands -------------------------------------------------------------------------------------------
 const C = await mk('c', 'sql')
