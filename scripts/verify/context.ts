@@ -25,17 +25,10 @@
  * retracted one of Grant's real standing rules.
  */
 
-import { ManagementApiExecutor, type SqlExecutor } from '../../src/db/executor.ts'
+import type { SqlExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 let pass = 0
 let fail = 0
@@ -85,7 +78,7 @@ const scenario = async (name: string, body: string): Promise<Record<string, stri
     delete from answers;
     do $outer$
     declare
-      v_p uuid; v_q uuid; v_c uuid; v_c2 uuid; v_c3 uuid; v_k uuid; v_k2 uuid; v_j2 uuid;
+      v_o uuid; v_p uuid; v_q uuid; v_c uuid; v_c2 uuid; v_c3 uuid; v_k uuid; v_k2 uuid; v_j2 uuid;
       v_ans jsonb := '{}'::jsonb; k text; v text;
     begin
       /*
@@ -103,11 +96,15 @@ const scenario = async (name: string, body: string): Promise<Record<string, stri
         the right thing. Third time today the test was wrong before the
         product was.
       */
-      select project_id into v_p from public.projects
+      /*
+        #403: both from ONE office, and every row below is written into that office (inside the rollback). The two
+        were picked from anywhere before, so a scenario could switch a conversation between two people's projects.
+      */
+      select project_id, office_id into v_p, v_o from public.projects
        where status = 'active' and not is_fixture
          and slug <> 'unnamed' order by updated_at desc limit 1;
       select project_id into v_q from public.projects
-       where status = 'active' and not is_fixture
+       where status = 'active' and not is_fixture and office_id = v_o
          and slug <> 'unnamed' and project_id <> v_p
        order by updated_at desc limit 1;
       if v_p is null or v_q is null then
@@ -133,8 +130,8 @@ const scenario = async (name: string, body: string): Promise<Record<string, stri
 /** A message, through the real door. `say` returns the job's project. */
 const SAY = (ref: string, key: string, project: 'v_p' | 'v_q' | 'none') => `
   insert into public.inbound_commands
-    (origin_channel, origin_ref, actor, subject, instruction${project === 'none' ? '' : ', project_id'}, dedupe_key)
-  values ('telegram', '${ref}', '${ref.split(':')[0]}', 'ctx-${run}',
+    (office_id, origin_channel, origin_ref, actor, subject, instruction${project === 'none' ? '' : ', project_id'}, dedupe_key)
+  values (v_o, 'telegram', '${ref}', '${ref.split(':')[0]}', 'ctx-${run}',
           'A message.'${project === 'none' ? '' : `, ${project}`}, '${key}')
   returning command_id into v_c;
   perform app.enqueue_inbound(v_c);`
@@ -242,14 +239,35 @@ console.log(`\n#308 — a conversation remembers its project  (run ${run})\n`)
     'containment',
     `${slugOf('v_p')}
      ${SAY(`8${run}6:1`, `telegram:ctx:${run}_m`, 'v_p')} ${answer('real')}
-     insert into public.project_switches (scope_kind, scope_ref, project_id, switched_by, reason)
-       select 'telegram_chat', '8${run}6', project_id, 'harness', 'a synthetic switch'
-         from public.projects where is_fixture and status = 'active' limit 1;
+     /*
+       #403: the scenario makes its own fixture project (rolled back with the rest). It borrowed any active fixture
+       before; where there was none the switch inserted no row and the check below passed for the wrong reason, and
+       it was asked of the test office, where a real conversation in another office reads as nothing whatever the
+       product does. Now the switch is asserted to exist, in the conversation's own office.
+     */
+     with f as (
+       insert into public.projects (office_id, slug, name, status)
+       values (v_o, 'fixture-ctx-${run}', 'Fixture for the containment check', 'active')
+       returning project_id
+     ), a as (
+       insert into public.project_attachments (project_id, connector, external_ref, display_name, role)
+       select project_id, 'upload', 'fixture-ctx-${run}', 'Fixture uploads', 'source' from f
+       returning project_id
+     )
+     insert into public.project_switches (office_id, scope_kind, scope_ref, project_id, switched_by, reason)
+       select v_o, 'telegram_chat', '8${run}6', project_id, 'harness', 'a synthetic switch' from a;
+     v_ans := v_ans || jsonb_build_object('synthetic_rows',
+       (select count(*) from public.project_switches where scope_ref = '8${run}6' and switched_by = 'harness'));
      v_ans := v_ans || jsonb_build_object('after_synthetic',
-       coalesce(app.current_project(app.test_office(), 'telegram_chat', '8${run}6')::text, 'NONE'));`,
+       coalesce(app.current_project(v_o, 'telegram_chat', '8${run}6')::text, 'NONE'));`,
   )
   if (r.skipped === undefined) {
     ok('a real conversation establishes its project', r.real === r.v_p)
+    ok(
+      'the synthetic switch was really written (the check below is not vacuous)',
+      r.synthetic_rows === '1',
+      r.synthetic_rows,
+    )
     /*
       And a synthetic switch on top of it reads as NO scope rather than as the
       fixture — 0164's rule, which is what stops a harness session handing a
@@ -294,8 +312,8 @@ console.log(`\n#308 — a conversation remembers its project  (run ${run})\n`)
        the same clock trap in 0361. No backticks: template literal.
      */
      insert into public.inbound_commands
-       (origin_channel, origin_ref, actor, subject, instruction, project_id, dedupe_key, received_at)
-     values ('telegram', '8${run}8:1', '8${run}8', 'ctx-${run}', 'Go and find out.', v_p, 'telegram:ctx:${run}_c1',
+       (office_id, origin_channel, origin_ref, actor, subject, instruction, project_id, dedupe_key, received_at)
+     values (v_o, 'telegram', '8${run}8:1', '8${run}8', 'ctx-${run}', 'Go and find out.', v_p, 'telegram:ctx:${run}_c1',
              app.now_utc() - interval '2 minutes')
      returning command_id into v_c;
      perform app.enqueue_inbound(v_c);
@@ -306,7 +324,7 @@ console.log(`\n#308 — a conversation remembers its project  (run ${run})\n`)
      select j.job_id, 'I have handed this on.', 'medium'::public.confidence_level, 'inferred'::public.evidence_type, true
        from public.jobs j where j.idempotency_key = format('inbound-%s', v_c);
 
-     insert into public.jobs (correlation_id, project_id, idempotency_key, kind,
+     insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind,
                               requested_by, priority, parent_job_id, state, finished_at)
      /*
        jobs_finished_iff_terminal requires finished_at on a terminal state,
@@ -314,29 +332,29 @@ console.log(`\n#308 — a conversation remembers its project  (run ${run})\n`)
        refused the first version of this fixture, rather than guessed at.
        No backticks in this comment: it lives inside a template literal.
      */
-     select gen_random_uuid(), j.project_id, format('kid-a-%s', v_c), 'office.pursue',
+     select j.office_id, gen_random_uuid(), j.project_id, format('kid-a-%s', v_c), 'office.pursue',
             j.requested_by, 10, j.job_id, 'complete', app.now_utc()
        from public.jobs j where j.idempotency_key = format('inbound-%s', v_c)
      returning job_id into v_k;
      insert into public.outputs (job_id, body, confidence, evidence, deterministic)
      values (v_k, 'The venue quoted four hundred pounds for the day.', 'medium'::public.confidence_level, 'inferred'::public.evidence_type, true);
 
-     insert into public.jobs (correlation_id, project_id, idempotency_key, kind,
+     insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind,
                               requested_by, priority, parent_job_id, state)
-     select gen_random_uuid(), j.project_id, format('kid-b-%s', v_c), 'office.pursue',
+     select j.office_id, gen_random_uuid(), j.project_id, format('kid-b-%s', v_c), 'office.pursue',
             j.requested_by, 10, j.job_id, 'paused'
        from public.jobs j where j.idempotency_key = format('inbound-%s', v_c)
      returning job_id into v_k2;
-     insert into public.blockers (job_id, requested_action, why_needed,
+     insert into public.blockers (office_id, job_id, requested_action, why_needed,
                                   consequences_of_delay, approval_options,
                                   originating_agent, work_can_continue, state)
-     values (v_k2, 'Book it', 'It needs your go-ahead', 'The rest waits',
+     values (app.job_office(v_k2), v_k2, 'Book it', 'It needs your go-ahead', 'The rest waits',
              array['Yes, do it', 'No, leave it'], 'chief-of-staff', false, 'open');
 
      -- And the NEXT turn, which is the one that must see all of that.
      insert into public.inbound_commands
-       (origin_channel, origin_ref, actor, subject, instruction, dedupe_key)
-     values ('telegram', '8${run}8:2', '8${run}8', 'ctx-${run}', 'What is happening?', 'telegram:ctx:${run}_c2')
+       (office_id, origin_channel, origin_ref, actor, subject, instruction, dedupe_key)
+     values (v_o, 'telegram', '8${run}8:2', '8${run}8', 'ctx-${run}', 'What is happening?', 'telegram:ctx:${run}_c2')
      returning command_id into v_c2;
 
      v_ans := v_ans || jsonb_build_object(
@@ -373,39 +391,40 @@ console.log(`\n#308 — a conversation remembers its project  (run ${run})\n`)
   const r = await scenario(
     'referent',
     `insert into public.inbound_commands
-       (origin_channel, origin_ref, actor, subject, instruction, dedupe_key, received_at)
-     values ('teamhq', 'ref${run}:1', 'grant', 'ctx-${run}', 'Add a task',
+       (office_id, origin_channel, origin_ref, actor, subject, instruction, dedupe_key, received_at)
+     values (v_o, 'teamhq', 'ref${run}:1', 'grant', 'ctx-${run}', 'Add a task',
              'teamhq:ref:${run}_one', app.now_utc() - interval '1 minute')
      returning command_id into v_c;
-     insert into public.jobs (correlation_id, project_id, idempotency_key, kind,
+     insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind,
                               requested_by, priority)
-     values (gen_random_uuid(), v_p, 'ref-${run}-job', 'office.instruction', 'teamhq:grant', 10)
+     values (v_o, gen_random_uuid(), v_p, 'ref-${run}-job', 'office.instruction', 'teamhq:grant', 10)
      returning job_id into v_k;
      update public.inbound_commands set job_id = v_k where command_id = v_c;
 
      insert into public.inbound_commands
-       (origin_channel, origin_ref, actor, subject, instruction, dedupe_key)
-     values ('teamhq', 'ref${run}:2', 'grant', 'ctx-${run}', 'Call it something else',
+       (office_id, origin_channel, origin_ref, actor, subject, instruction, dedupe_key)
+     values (v_o, 'teamhq', 'ref${run}:2', 'grant', 'ctx-${run}', 'Call it something else',
              'teamhq:ref:${run}_two')
      returning command_id into v_c2;
 
      v_ans := v_ans || jsonb_build_object('none',
        coalesce(app.my_task_referent((select office.office_id from public.inbound_commands office where office.command_id = v_c2), v_c2)::text, 'NULL'));
 
-     insert into public.tasks (title, added_by, assigned_to_human, job_id)
-     values ('The one this conversation made', 'the office', true, v_k);
+     insert into public.tasks (office_id, title, added_by, assigned_to_human, job_id)
+     values (v_o, 'The one this conversation made', 'the office', true, v_k);
      v_ans := v_ans || jsonb_build_object('one',
        coalesce(app.my_task_referent((select office.office_id from public.inbound_commands office where office.command_id = v_c2), v_c2) ->> 'title', 'NULL'));
 
-     insert into public.tasks (title, added_by, assigned_to_human, job_id)
-     values ('A second from the same conversation', 'the office', true, v_k);
+     insert into public.tasks (office_id, title, added_by, assigned_to_human, job_id)
+     values (v_o, 'A second from the same conversation', 'the office', true, v_k);
      v_ans := v_ans || jsonb_build_object('several',
        coalesce((app.my_task_referent((select office.office_id from public.inbound_commands office where office.command_id = v_c2), v_c2) ->> 'ambiguous'), 'NULL'));
 
-     -- A DIFFERENT conversation, with those two tasks sitting there, minutes old.
+     -- A DIFFERENT conversation, with those two tasks sitting there, minutes old. Its own words: the same words from
+     -- the same person moments apart are one command (ADR-0080's echo rule), and would never reach the reader.
      insert into public.inbound_commands
-       (origin_channel, origin_ref, actor, subject, instruction, dedupe_key)
-     values ('teamhq', 'other${run}:1', 'grant', 'ctx-${run}', 'Call it something else',
+       (office_id, origin_channel, origin_ref, actor, subject, instruction, dedupe_key)
+     values (v_o, 'teamhq', 'other${run}:1', 'grant', 'ctx-${run}', 'Rename it to something shorter',
              'teamhq:ref:${run}_three')
      returning command_id into v_c2;
      v_ans := v_ans || jsonb_build_object('elsewhere',
@@ -419,18 +438,18 @@ console.log(`\n#308 — a conversation remembers its project  (run ${run})\n`)
        nothing.
      */
      delete from public.tasks where job_id = v_k;
-     insert into public.tasks (title, added_by, assigned_to_human, created_at)
-     values ('Typed before this chat', 'grant', true, app.now_utc() - interval '20 minutes');
+     insert into public.tasks (office_id, title, added_by, assigned_to_human, created_at)
+     values (v_o, 'Typed before this chat', 'grant', true, app.now_utc() - interval '20 minutes');
      insert into public.inbound_commands
-       (origin_channel, origin_ref, actor, subject, instruction, dedupe_key, received_at)
-     values ('telegram', 'fresh${run}:1', 'grant', 'ctx-${run}', 'Call it something else',
+       (office_id, origin_channel, origin_ref, actor, subject, instruction, dedupe_key, received_at)
+     values (v_o, 'telegram', 'fresh${run}:1', 'grant', 'ctx-${run}', 'Give that a better name',
              'telegram:ref:${run}_four', app.now_utc() - interval '2 minutes')
      returning command_id into v_c2;
      v_ans := v_ans || jsonb_build_object('older',
        coalesce(app.my_task_referent((select office.office_id from public.inbound_commands office where office.command_id = v_c2), v_c2)::text, 'NULL'));
 
-     insert into public.tasks (title, added_by, assigned_to_human, created_at)
-     values ('Typed during this chat', 'grant', true, app.now_utc() - interval '1 minute');
+     insert into public.tasks (office_id, title, added_by, assigned_to_human, created_at)
+     values (v_o, 'Typed during this chat', 'grant', true, app.now_utc() - interval '1 minute');
      v_ans := v_ans || jsonb_build_object('during',
        coalesce(app.my_task_referent((select office.office_id from public.inbound_commands office where office.command_id = v_c2), v_c2) ->> 'title', 'NULL'));`,
   )
@@ -472,34 +491,34 @@ console.log(`\n#308 — a conversation remembers its project  (run ${run})\n`)
   const r = await scenario(
     'calloff',
     `insert into public.inbound_commands
-       (origin_channel, origin_ref, actor, subject, instruction, dedupe_key)
-     values ('teamhq', 'off${run}:1', 'grant', 'ctx-${run}', 'have someone look into it',
+       (office_id, origin_channel, origin_ref, actor, subject, instruction, dedupe_key)
+     values (v_o, 'teamhq', 'off${run}:1', 'grant', 'ctx-${run}', 'have someone look into it',
              'teamhq:off:${run}_one')
      returning command_id into v_c;
-     insert into public.jobs (correlation_id, project_id, idempotency_key, kind,
+     insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind,
                               requested_by, priority, state)
-     values (gen_random_uuid(), v_p, 'off-${run}-parent', 'office.instruction',
+     values (v_o, gen_random_uuid(), v_p, 'off-${run}-parent', 'office.instruction',
              'teamhq:grant', 10, 'queued')
      returning job_id into v_k;
      update public.inbound_commands set job_id = v_k where command_id = v_c;
 
      -- a child PAUSED, which is the state the live reproduction left behind
-     insert into public.jobs (correlation_id, project_id, idempotency_key, kind,
+     insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind,
                               requested_by, priority, state, parent_job_id)
-     values (gen_random_uuid(), v_p, 'off-${run}-kid', 'office.pursue',
+     values (v_o, gen_random_uuid(), v_p, 'off-${run}-kid', 'office.pursue',
              'teamhq:grant', 10, 'queued', v_k)
      returning job_id into v_c2;
      update public.jobs set state = 'paused' where job_id = v_c2;
 
      -- and a DIFFERENT chat with live work of its own, which must survive
      insert into public.inbound_commands
-       (origin_channel, origin_ref, actor, subject, instruction, dedupe_key)
-     values ('telegram', 'far${run}:1', 'grant', 'ctx-${run}', 'something else',
+       (office_id, origin_channel, origin_ref, actor, subject, instruction, dedupe_key)
+     values (v_o, 'telegram', 'far${run}:1', 'grant', 'ctx-${run}', 'something else',
              'telegram:off:${run}_two')
      returning command_id into v_c3;
-     insert into public.jobs (correlation_id, project_id, idempotency_key, kind,
+     insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind,
                               requested_by, priority, state)
-     values (gen_random_uuid(), v_p, 'off-${run}-far', 'office.instruction',
+     values (v_o, gen_random_uuid(), v_p, 'off-${run}-far', 'office.instruction',
              'teamhq:grant', 10, 'queued')
      returning job_id into v_j2;
      update public.inbound_commands set job_id = v_j2 where command_id = v_c3;
@@ -536,12 +555,12 @@ console.log(`\n#308 — a conversation remembers its project  (run ${run})\n`)
 {
   const r = await scenario(
     'paused',
-    `insert into public.projects (slug, name, purpose, status)
-     values ('verify-ctx-paused-${run}', 'Context paused ${run}', 'Thrown away', 'paused')
+    `insert into public.projects (office_id, slug, name, purpose, status)
+     values (v_o, 'verify-ctx-paused-${run}', 'Context paused ${run}', 'Thrown away', 'paused')
      returning project_id into v_q;
      insert into public.inbound_commands
-       (origin_channel, origin_ref, actor, subject, instruction, project_id, dedupe_key)
-     values ('telegram', '8${run}7:1', '8${run}7', 'ctx-${run}', 'A message.', v_q, 'telegram:ctx:${run}_p')
+       (office_id, origin_channel, origin_ref, actor, subject, instruction, project_id, dedupe_key)
+     values (v_o, 'telegram', '8${run}7:1', '8${run}7', 'ctx-${run}', 'A message.', v_q, 'telegram:ctx:${run}_p')
      returning command_id into v_c;
      perform app.enqueue_inbound(v_c); ${answer('paused')}`,
   )
@@ -566,13 +585,13 @@ console.log(`\n#308 — a conversation remembers its project  (run ${run})\n`)
     'channels',
     `${slugOf('v_p')}
      insert into public.inbound_commands
-       (origin_channel, origin_ref, actor, subject, instruction, project_id, dedupe_key)
-     values ('voice', 'call${run}:1', 'grant', 'ctx-${run}', 'A call.', v_p, 'voice:ctx:${run}_v1')
+       (office_id, origin_channel, origin_ref, actor, subject, instruction, project_id, dedupe_key)
+     values (v_o, 'voice', 'call${run}:1', 'grant', 'ctx-${run}', 'A call.', v_p, 'voice:ctx:${run}_v1')
      returning command_id into v_c;
      perform app.enqueue_inbound(v_c); ${answer('voice_first')}
      insert into public.inbound_commands
-       (origin_channel, origin_ref, actor, subject, instruction, dedupe_key)
-     values ('voice', 'call${run}:2', 'grant', 'ctx-${run}', 'More of the call.', 'voice:ctx:${run}_v2')
+       (office_id, origin_channel, origin_ref, actor, subject, instruction, dedupe_key)
+     values (v_o, 'voice', 'call${run}:2', 'grant', 'ctx-${run}', 'More of the call.', 'voice:ctx:${run}_v2')
      returning command_id into v_c;
      perform app.enqueue_inbound(v_c); ${answer('voice_second')}`,
   )

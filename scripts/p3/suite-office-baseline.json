@@ -116,14 +116,6 @@
     "scripts/verify/collaborates.ts": { "projects": 1, "inbound_commands": 1 },
     "scripts/verify/composes.ts": { "projects": 1, "documents": 1, "inbound_commands": 3 },
     "scripts/verify/connections.ts": { "connection_health": 1 },
-    "scripts/verify/context.ts": {
-      "inbound_commands": 12,
-      "project_switches": 1,
-      "jobs": 6,
-      "blockers": 1,
-      "tasks": 4,
-      "projects": 1
-    },
     "scripts/verify/conversation.ts": { "inbound_commands": 1 },
     "scripts/verify/corpus.ts": { "projects": 1, "documents": 2 },
     "scripts/verify/cross-interface.ts": { "inbound_commands": 2 },
