@@ -968,11 +968,18 @@ const VERB_PARTICLE = new Set([
 /** An indirect object, which is closed class. */
 const INDIRECT = new Set(['me', 'us', 'him', 'her', 'them', 'myself', 'ourselves'])
 
-export const requestBody = (clause: string): string => {
+export const requestBody = (clause: string): string => requestParts(clause).body
+
+/**
+ * `requestBody`, with the verb it took off (#321): the words removed by position ("chase", "line up", "remind me"), or
+ * '' when none were (a label, or a sentence that does not open with a verb). A caller that needs to know WHICH verb made
+ * the request — a task title keeps "chase" but drops "add" — reads it here rather than guessing back from the body.
+ */
+export const requestParts = (clause: string): { body: string; verb: string } => {
   let text = clause.trim().replace(/[.!?]+$/, '')
 
   const labelled = LABEL_OPEN.exec(text)
-  if (labelled !== null) return text.slice(labelled[0].length).trim()
+  if (labelled !== null) return { body: text.slice(labelled[0].length).trim(), verb: '' }
 
   text = text.replace(/^\s*(?:please|ok|okay|right|fine|alright|now|then|so|and)\b[\s,]*/i, '')
   const polite = POLITENESS.exec(text)
@@ -989,14 +996,14 @@ export const requestBody = (clause: string): string => {
     and neither needs the verb to be recognised.
   */
   const tokens = text.split(/\s+/).filter((t) => t !== '')
-  if (tokens.length === 0) return ''
+  if (tokens.length === 0) return { body: '', verb: '' }
   const head = (tokens[0] ?? '').toLowerCase().replace(/[^a-z'-]/g, '')
-  if (head === '' || NOT_IMPERATIVE_OPENERS.has(head)) return text.trim()
+  if (head === '' || NOT_IMPERATIVE_OPENERS.has(head)) return { body: text.trim(), verb: '' }
   let cut = 1
   const next = (tokens[cut] ?? '').toLowerCase()
   if (VERB_PARTICLE.has(next)) cut += 1
   if (INDIRECT.has((tokens[cut] ?? '').toLowerCase())) cut += 1
-  return tokens.slice(cut).join(' ').trim()
+  return { body: tokens.slice(cut).join(' ').trim(), verb: tokens.slice(0, cut).join(' ') }
 }
 
 /** Does any clause ask the office to act? */

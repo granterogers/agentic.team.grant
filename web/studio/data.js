@@ -754,8 +754,14 @@ async function hydrateOnce(endpoint, token) {
     let studioLanded = false
     const freshProjects = () =>
       fetch(`${endpoint}?section=projects`, { headers: { authorization: `Bearer ${token}` }, signal: stop })
+    /*
+      An early answer is kept when it is good, or when it is a 403 (#422): takeEarly hands one over only for the token held
+      here, and a 403 on that token (no office yet) is the same answer a second time, so asking again only doubled the
+      refused reads of a person still setting up. A 401 or a 5xx is still asked afresh, so a stale token signs nobody out.
+    */
+    const keep = (q) => q.ok || q.status === 403
     const earlyProjects = takeEarly(token, 'projects')
-    const projectsAsk = earlyProjects === null ? freshProjects() : earlyProjects.then((q) => (q.ok ? q : freshProjects()), freshProjects)
+    const projectsAsk = earlyProjects === null ? freshProjects() : earlyProjects.then((q) => (keep(q) ? q : freshProjects()), freshProjects)
     projectsAsk
       .then((q) => (q.ok ? q.json() : null))
       .then((q) => {
@@ -779,7 +785,7 @@ async function hydrateOnce(endpoint, token) {
       const pre = earlyStudio
       earlyStudio = null
       if (pre === null) return freshStudio()
-      return pre.then((s) => (s.ok ? s : freshStudio()), freshStudio)
+      return pre.then((s) => (keep(s) ? s : freshStudio()), freshStudio)
     }
     let r = await studioOnce()
     for (let attempt = 1; attempt <= 2 && [502, 503, 504].includes(r.status); attempt += 1) {

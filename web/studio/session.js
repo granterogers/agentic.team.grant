@@ -300,9 +300,25 @@ export async function startSample() {
 
 /** Whether this deployment offers a password. Any failure reads as "no", so the link path is never hidden by an outage. */
 /** Whether the office offers sign-in by the PIN the person chose (the name predates the change to PINs). */
+/*
+  One `methods` answer per page load (#422): the PIN and Google questions both read it, and each used to post it, so the
+  sign-in screen asked the same thing twice. A failure is not kept, so the next ask tries again.
+*/
+let methodsAsk = null
+const methods = () => {
+  methodsAsk ??= post({ action: 'methods' }).then(
+    ({ body }) => body,
+    (error) => {
+      methodsAsk = null
+      throw error
+    },
+  )
+  return methodsAsk
+}
+
 export async function passwordOffered() {
   try {
-    const { body } = await post({ action: 'methods' })
+    const body = await methods()
     return body.pin === true
   } catch {
     return false
@@ -390,7 +406,7 @@ export async function askForLink(email) {
  */
 export async function googleOffered() {
   try {
-    const { body } = await post({ action: 'methods' })
+    const body = await methods()
     return body.google === true
   } catch {
     return false
@@ -421,11 +437,28 @@ export async function googleStart() {
 }
 
 /** Who the office thinks this is, for a page that wants to say so. */
+/*
+  One question in flight per token (#422): the header, the set-up screen and Settings each ask on their own draw, and two of
+  them landing together posted whoami twice. They now share the one answer for that token; a new token asks afresh.
+*/
+let whoAsk = null
 export async function whoami() {
+  const token = await presentable().catch(() => '')
+  if (token === '') return ''
+  if (whoAsk === null || whoAsk.token !== token) {
+    const asked = { token, answer: whoamiOnce(token) }
+    whoAsk = asked
+    // No name is not remembered: a failed or empty answer lets the next draw ask again.
+    void asked.answer.then((email) => {
+      if (email === '' && whoAsk === asked) whoAsk = null
+    })
+  }
+  return whoAsk.answer
+}
+
+async function whoamiOnce(token) {
   // A page that wants to say who is signed in can do without it: no answer is no name, never an unhandled rejection.
   try {
-    const token = await presentable()
-    if (token === '') return ''
     const { body } = await post({ action: 'whoami' }, token)
     const email = body.ok === true ? String(body.email ?? '') : ''
     if (email !== '') {

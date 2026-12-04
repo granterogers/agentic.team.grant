@@ -559,25 +559,15 @@ export const workTools = (p, onBoard = true) =>
 /* ======================================================================== *
  * §14 — adding, removing and reordering the tools on the home
  *
- * WHERE THIS IS KEPT, AND WHY IT IS NOT THE OFFICE YET.
+ * WHERE THIS IS KEPT.
  *
  * Grant was explicit about arrangements, and 0250 quotes him: *"Layout is per
  * person, per dashboard project, and persists. Not `localStorage`: he uses
  * more than one device and the whole point of arranging it is that it stays
- * arranged."* He is right, and this does not yet obey him.
- *
- * `public.dashboard_layouts` is keyed `(owner, project_id)` - ONE arrangement
- * per project - and `web/studio/panels.js` already owns that row for the
- * default Team HQ's board. The two vocabularies only partly overlap and the
- * stored array IS the whole arrangement, so writing this one there would
- * silently remove panels from his real dashboard. `hq_dashboard_layout_set`
- * takes no owner, so there is no namespace to escape into either.
- *
- * So it is kept on this device, and the panel SAYS it is kept on this device,
- * with the reason. A limitation stated on screen is a different thing from a
- * limitation discovered on the second laptop. Issue #299 carries the one
- * change that fixes it, and when it lands `save` gains a call and this comment
- * loses four paragraphs.
+ * arranged."* It now obeys him: #299 gave the home its own surface, and
+ * `layout.js` stores the arrangement in the office through
+ * `dashboard_layout_set(surface 'basecamp')`, with the browser as the
+ * synchronous cache in front of it (its "Persistence" note says how, #341).
  *
  * REMOVING A TOOL CANNOT REMOVE ANYTHING ELSE. The whole mechanism is a list
  * of module ids. There is no delete path here to reach, by construction rather

@@ -676,6 +676,11 @@ try {
     update public.jobs set state = 'cancelled', finished_at = app.now_utc()
     where project_id = ${lit(projectId)}::uuid and state not in ('complete', 'cancelled', 'failed')
   `)
+  // #343: the project-scoped setting this run wrote. Its foreign key is NO ACTION, so a left row blocks the project's
+  // delete and one accumulated per run. Only this run's own fixture project; the global row is never touched.
+  await db.execute(
+    `delete from public.autonomy_settings where project_id = ${lit(projectId)}::uuid and set_by = 'verify:autonomy'`,
+  )
   await db.execute(`
     update public.projects set status = 'archived' where project_id = ${lit(projectId)}::uuid
   `)

@@ -30,6 +30,7 @@ import * as session from '../session.js'
 import { signOut } from '../signout.js'
 import { button, esc } from './parts.js'
 import * as bcDrive from './drive.js'
+import { source } from '../data.js'
 import { driveFolder, loadDriveFolder } from './drivefolder.js'
 import { canPickFolder, compareFiles, exactFolders, folderAddress, localSummary, pickLocalFolder } from './drivepick.js'
 import { connectorFor } from '../source-kind.js'
@@ -1788,7 +1789,10 @@ const wireSources = (root) => {
       ctx.openSource?.(b.dataset.bcSource)
     })
   }
-  loadDriveFolder(read)
+  // Only once an office has answered (#422): a person still setting up got a refused google_connection read on every load,
+  // because the first draw happens before the studio answer says there is no office. The read waits for the first draw
+  // after the office has answered (`live`, or `stale` once it has); loadDriveFolder asks once.
+  if (source.live === true || source.state === 'live' || source.state === 'stale') loadDriveFolder(read)
   for (const b of root.querySelectorAll('[data-bc-source-add]')) {
     b.addEventListener('click', () => {
       ctx.openSourceAdd?.()

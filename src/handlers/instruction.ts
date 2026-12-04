@@ -5822,7 +5822,22 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                 const got = (typeof out === 'string' ? JSON.parse(out) : out) as {
                   ok?: boolean
                   error?: string
+                  already?: boolean
+                  resolution?: string | null
                 } | null
+                /*
+                  #375 item 3: a spoken answer that races a press on the page finds the question already answered.
+                  The answer stands, so "I could not record that answer" was untrue: say what it was answered with.
+                */
+                if (got?.ok !== true && got?.already === true)
+                  return {
+                    did: false,
+                    text: `"${q.what}" was already answered${
+                      typeof got.resolution === 'string' && got.resolution.trim() !== ''
+                        ? ` ("${got.resolution.trim()}")`
+                        : ''
+                    }, so nothing more was needed.`,
+                  }
                 return got?.ok === true
                   ? {
                       did: true,

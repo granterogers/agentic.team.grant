@@ -1,4 +1,26 @@
-> ## 2026-12-03 (latest) - EXTENDED GATE 111 OF 111 (0.154.0, #506)
+> ## 2026-12-04 (latest) - FIRST-LOAD FAN-OUT, TASK TITLES, TRIAGE (0.155.0)
+>
+> - **#422 first load (page):** the early projects/studio reads are reused unless they failed for a reason other than
+>   403, `methods` and `whoami` are single-flight, and Drive is read only once the source is live. New
+>   `npm run verify:startup` (real Chromium, mock office) holds the budget: 12 requests with an office, none duplicated;
+>   4 with no office (was 9).
+> - **#321/#307 task titles (worker):** a bare imperative keeps its verb ("chase the caterers", not "the caterers");
+>   "put a to-do on to check the numbers" gives "check the numbers". Found structurally (`requestParts` in `request.ts`),
+>   no verb list (#254 still holds).
+> - **#375 item 3 (worker):** an already-answered blocker says so instead of "could not answer".
+> - **#284:** the Settings cost row says "OpenRouter", not "OpenRouter free tier".
+> - **#343:** `verify:autonomy` deletes the project setting it wrote. The `project_delete` half is still open.
+> - **#341:** compose.js comment brought up to date (layout is stored in the office through surface 'basecamp').
+> - **#457 closed** after the production log read. **40 stale issues closed** in triage.
+> - **#452 measured:** R16 30 of 30 grounded, contract in the prompt every time. Pooled 2 of 85, 0 of the last 72.
+>   **#444:** R18 C1/C2/C3/C5 13 of 13 with the primary failing. Real-model spend US$0.025.
+> - Worker fixes (#321, #375) are on main and NOT deployed; the worker deploy is waiting for the owner.
+> - Gates: critical 75/75, extended 111/111 (`series-ui-browser` crashed once before any assertion, passed on rerun),
+>   unit 7970.
+> - Old local scripts `verify:chat-dock` and `verify:load-reliability` fail on clean main (no `[data-bc-board]`); they are
+>   in no gate.
+>
+> ## 2026-12-03 - EXTENDED GATE 111 OF 111 (0.154.0, #506)
 >
 > - The eight extended proofs that were red on clean main are green. No product code changed; each proof had fallen
 >   behind a decision the owner had already made, or had a harness fault:

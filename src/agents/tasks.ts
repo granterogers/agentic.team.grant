@@ -46,7 +46,7 @@ import { readFollowUp } from './clarify.ts'
 import { clauses } from './clauses.ts'
 import { type Classification, withoutOpeningAffirmation } from './intent.ts'
 import { mentionsWithoutAsking } from './not-a-request.ts'
-import { PROJECT_ADJUNCT, readRequest, requestBody } from './request.ts'
+import { PROJECT_ADJUNCT, readRequest, requestParts } from './request.ts'
 import { readRetraction } from './retraction.ts'
 
 /** The classes that may write. Everything cheaper discusses. */
@@ -233,7 +233,22 @@ const TOPIC_FIRST =
  * for the same reason), so leaving it in front makes the title open with a
  * word that is not about the work.
  */
-const STRANDED_PARTICLE = /^\s*(?:down|up|out|in|off|aside|together)\s+(?=(?:for|to|about)\b)/i
+// "on" too (#307): "put a to-do ON to check the numbers" left "on to check the numbers".
+const STRANDED_PARTICLE = /^\s*(?:down|up|out|in|on|off|aside|together)\s+(?=(?:for|to|about)\b)/i
+
+/**
+ * Whether what follows the opening verb shows that the verb only asked for a record (#321), found by structure, never
+ * by naming verbs (#254).
+ *
+ * `requestBody` takes the opening verb by position, which is right for "ADD a task to chase the roofer" and wrong for a
+ * bare imperative: "chase the caterers" became the to-do "the caterers", "review the onboarding copy" became "the
+ * onboarding copy". The verb asked for a record when the rest names the capability anywhere ("…a task…", "…one to…"),
+ * holds a placeholder ("something"), or opens with a link word once an indirect object is gone ("remind me TO call…").
+ * Otherwise the verb is the work, and it stays.
+ */
+const NAMES_THE_RECORD = /\b(?:tasks?|to-?dos?|todos?|reminders?|items?|one)\b/i
+const LINK_AFTER_RECIPIENT =
+  /^\s*(?:(?:me|us|him|her|them)\s+)?(?:to|for|about|that|down|up|on|in|aside)\b/i
 
 /**
  * The reason for the reminder, which is not the reminder.
@@ -267,7 +282,17 @@ export const taskTitle = (clause: string): string | null => {
   const kept = readRetraction(clause)?.kept?.replace(/^\s*(?:and|then|so|but)\s+/i, '')
   const said = kept !== undefined && kept.trim() !== '' ? kept : clause
   const withoutTopic = TOPIC_FIRST.test(said) ? said.replace(TOPIC_FIRST, '') : said
-  const framed = requestBody(withoutTopic)
+  const parts = requestParts(withoutTopic)
+  /*
+    A bare imperative keeps its verb (#321): the verb taken off is the work itself unless it only asked for a record
+    ("add", "put", "jot down") or a task frame follows it. "Chase the caterers" is the to-do; "the caterers" is not.
+  */
+  const framesARecord =
+    said !== clause ||
+    NAMES_THE_RECORD.test(parts.body) ||
+    PLACEHOLDER_OBJECT.test(parts.body) ||
+    LINK_AFTER_RECIPIENT.test(parts.body)
+  const framed = parts.verb === '' || framesARecord ? parts.body : `${parts.verb} ${parts.body}`
   /*
     AND THE SURVIVOR OF A RETRACTION IS CONTENT, NOT A REQUEST.
 

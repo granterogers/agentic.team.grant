@@ -282,7 +282,7 @@ const FALLBACK_SPEND = {
   target: 'about £0 / month',
   month: '£0.00',
   rows: [
-    { name: 'Inference — OpenRouter free tier', cost: '£0.00', note: '1,284 calls this month' },
+    { name: 'Inference — OpenRouter', cost: '£0.00', note: '1,284 calls this month' },
     { name: 'Supabase', cost: '£0.00', note: '31 MB of 500 MB database · 41 MB of 1 GB storage' },
     { name: 'Vercel', cost: '£0.00', note: 'Hobby' },
     { name: 'Speech', cost: '£0.00', note: '38 minutes · free allowance' },
@@ -645,7 +645,8 @@ export function applySpend(usage, headroom) {
   const rows = []
   if (u.inference) {
     rows.push({
-      name: 'Inference — OpenRouter free tier',
+      // Not "free tier" (#284): the office runs paid models since ADR-0029, and the cost beside it is the month's real one.
+      name: 'Inference — OpenRouter',
       cost: `£${Number(u.inference.cost_gbp ?? 0).toFixed(2)}`,
       note: `${readable(u.inference.calls)} calls · ${readable(u.inference.tokens)} tokens this month`,
     })
