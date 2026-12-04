@@ -2091,7 +2091,11 @@ function paintDock() {
       */
       p === null
         ? `<div class="dockblank dockpick">
-             <p class="t-meta">The team works inside a project. Open one to talk to the team about it.</p>
+             <p class="t-meta">${
+               PROJECTS.length === 0 && source.fetching
+                 ? 'The team works inside a project. Your projects appear here the moment the office answers.'
+                 : 'The team works inside a project. Open one to talk to the team about it.'
+             }</p>
              <div class="dockpicks">${PROJECTS.filter((x) => x.slug !== 'unnamed')
                .map(
                  (x) =>

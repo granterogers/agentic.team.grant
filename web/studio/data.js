@@ -747,6 +747,13 @@ async function hydrateOnce(endpoint, token) {
     const stop = AbortSignal.timeout(25_000)
     const began = sessionEpoch.epoch()
     /*
+      A signed-in person who has never had an answer sees none of the prototype's invented projects WHILE waiting either
+      (4 December 2026), the same rule #426 applies once the read fails: the team panel listed "Legacy Coaching Course" to
+      the Sample Office for the seconds before its own list arrived. Once the office has answered, a refresh keeps the last
+      real answer on screen.
+    */
+    if (source.at === null) PROJECTS.length = 0
+    /*
       The list before the studio answer (22 October 2026). The studio payload took 8 to 15 seconds, and the home page drew grey
       placeholders for all of it, so a click had nothing to land on. The projects section answers in about two seconds with what the
       list needs. It fills the list only while the studio answer is still pending; the full payload replaces it when it lands.

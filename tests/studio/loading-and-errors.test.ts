@@ -218,4 +218,53 @@ describe('hydrate tells the page when it is asking (item 25)', () => {
       globalThis.fetch = realFetch
     }
   })
+
+  /*
+    4 December 2026: the team panel listed the prototype's invented projects to a signed-in person for the seconds before
+    their own list arrived. #426 had cleared them only once the read failed.
+  */
+  const pendingFetch = () => {
+    let release = (): void => undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const fetchStub = (() =>
+      gate.then(() => new Response('{}', { status: 500 }))) as unknown as typeof fetch
+    return { fetchStub, release }
+  }
+
+  it('shows none of the invented projects while a signed-in first read is still pending', async () => {
+    const realFetch = globalThis.fetch
+    const { fetchStub, release } = pendingFetch()
+    globalThis.fetch = fetchStub
+    data.source.at = null
+    data.PROJECTS.splice(0, data.PROJECTS.length, { slug: 'invented', name: 'An invented project' })
+    try {
+      const asking = data.hydrate('https://example.invalid/api', 'token')
+      for (let i = 0; i < 50 && data.PROJECTS.length > 0; i++)
+        await new Promise((r) => setTimeout(r, 10))
+      expect(data.PROJECTS).toEqual([])
+      release()
+      await asking
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
+
+  it('keeps the last real answer on screen while a later refresh is pending', async () => {
+    const realFetch = globalThis.fetch
+    const { fetchStub, release } = pendingFetch()
+    globalThis.fetch = fetchStub
+    data.source.at = '2026-12-04T00:00:00Z'
+    data.PROJECTS.splice(0, data.PROJECTS.length, { slug: 'real', name: 'A real project' })
+    try {
+      const asking = data.hydrate('https://example.invalid/api', 'token')
+      await new Promise((r) => setTimeout(r, 50))
+      expect(data.PROJECTS.map((p: { slug: string }) => p.slug)).toEqual(['real'])
+      release()
+      await asking
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
 })

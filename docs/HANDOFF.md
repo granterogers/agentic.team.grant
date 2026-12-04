@@ -1,4 +1,18 @@
-> ## 2026-12-04 (latest, late night) - SUITES RUN ON A SEEDED REPLICA (0.161.0, #403); A STANDING YES ASKS WHOSE OFFICE (1137, #390)
+> ## 2026-12-04 (latest) - THE FRONT PAGE (0.162.0) AND NO INVENTED PROJECTS WHILE LOADING (0.163.0)
+>
+> - **README** rewritten with a captured walkthrough, stills, hero, phone row and social preview, all from the Sample
+>   Office (fictional data, read only). Retake: `ALLOW_PRODUCTION_CHECKS=1 npx tsx scripts/sample/readme-shots.ts`
+>   (`--stills`, `--only=<labels>`, `--tour`), then `scripts/sample/readme-tour-gif.sh <seconds of first load>` and
+>   `npx tsx scripts/readme/render-hero.ts`. Repository description, topics and the social preview image are set in
+>   GitHub's settings by hand: this environment's proxy refuses repository-settings writes.
+> - **Bug found by the walkthrough:** a signed-in person's team panel listed the prototype's invented projects ("Legacy
+>   Coaching Course", ...) until their first read answered. `hydrateOnce` now empties them when a first read begins, as
+>   #426 did on failure, and the panel says the projects are on their way. Unit tests in
+>   `tests/studio/loading-and-errors.test.ts` (red without the fix); a browser check holding the answer back saw the
+>   invented names before and none after. **Page deploy pending.**
+> - The first studio load for the Sample Office took about 38 s on 4 December (the 22 October measurement was 8-15 s).
+>
+> ## 2026-12-04 (late night) - SUITES RUN ON A SEEDED REPLICA (0.161.0, #403); A STANDING YES ASKS WHOSE OFFICE (1137, #390)
 >
 > - **#403:** a verification suite runs on a marked local replica with `SUITE_REPLICA=<db>`
 >   (`scripts/verify/suite-db.ts`), after `scripts/isolated/suite-clone.sh <db>` makes a seeded clone. The replica answers

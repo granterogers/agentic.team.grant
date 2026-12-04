@@ -4,6 +4,7 @@
  *
  *   ALLOW_PRODUCTION_CHECKS=1 npx tsx scripts/sample/readme-shots.ts            # stills and the walkthrough
  *   ALLOW_PRODUCTION_CHECKS=1 npx tsx scripts/sample/readme-shots.ts --stills   # stills only
+ *   ALLOW_PRODUCTION_CHECKS=1 npx tsx scripts/sample/readme-shots.ts --tour     # the walkthrough only
  *
  * Stills go to docs/readme/shots/*.png at device scale 2, the way a person sees them. The walkthrough is recorded as
  * video to .out/readme-tour/ and turned into docs/readme/tour.gif with ffmpeg (scripts/sample/readme-tour-gif.sh).
@@ -21,6 +22,8 @@ const s = await session()
 const onlyArg = process.argv.find((a) => a.startsWith('--only='))
 const only = onlyArg === undefined ? null : onlyArg.slice('--only='.length).split(',')
 const stillsOnly = process.argv.includes('--stills') || only !== null
+/** `--tour` records only the walkthrough. */
+const tourOnly = process.argv.includes('--tour')
 
 const open = async (opts: {
   width: number
@@ -76,7 +79,7 @@ const shot = async (
     prepare?: (page: Page) => Promise<void>
   },
 ) => {
-  if (only !== null && !only.includes(label)) return
+  if (tourOnly || (only !== null && !only.includes(label))) return
   const { page, close, errors } = await open(opts)
   await go(page, opts.path, opts.scheme)
   if (opts.prepare !== undefined) await opts.prepare(page)
@@ -143,20 +146,32 @@ if (!stillsOnly) {
   mkdirSync(dir, { recursive: true })
   for (const f of readdirSync(dir)) renameSync(`${dir}/${f}`, `${dir}/old-${Date.now()}-${f}`)
   const { page, close } = await open({ width: 1280, height: 800, video: dir })
+  /*
+    The page is loaded once and then moved within, the way a person moves through it: Back and Forward's own route
+    (one history entry and the popstate the page listens for). Loading every step afresh put the loading skeleton in a
+    third of the frames. readme-tour-gif.sh trims the first load off the front, and prints where it ends.
+  */
+  const within = async (path: string, wait: number) => {
+    await page.evaluate((p) => {
+      history.pushState({ path: p }, '', p)
+      window.dispatchEvent(new PopStateEvent('popstate', { state: { path: p } }))
+    }, path)
+    await page.waitForTimeout(wait)
+  }
+  const t0 = Date.now()
   await go(page, '/', 'dark')
+  console.log(`first load settled at ${((Date.now() - t0) / 1000).toFixed(1)} s into the recording`)
   await page.waitForTimeout(2200)
-  await page.mouse.move(640, 400, { steps: 20 })
-  await go(page, PROJECT, 'dark')
-  await page.waitForTimeout(2600)
+  await within(PROJECT, 3200)
+  await page.mouse.move(640, 400)
   await page.mouse.wheel(0, 300)
   await page.waitForTimeout(1200)
   await page.mouse.wheel(0, -300)
+  await page.waitForTimeout(600)
   await openChat(page)
-  await page.waitForTimeout(2600)
-  await go(page, '/tasks', 'dark')
-  await page.waitForTimeout(2400)
-  await go(page, '/activity', 'dark')
-  await page.waitForTimeout(2400)
+  await page.waitForTimeout(3200)
+  await within('/tasks', 2800)
+  await within('/activity', 2800)
   await close()
   console.log('tour recorded in', dir)
 }

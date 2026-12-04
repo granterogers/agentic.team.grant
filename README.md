@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <img alt="version 0.162.0" src="https://img.shields.io/badge/version-0.162.0-1F5F4B?style=for-the-badge&labelColor=191813">
-  <img alt="8,074 unit tests passing" src="https://img.shields.io/badge/unit_tests-8%2C074_passing-5FBF96?style=for-the-badge&labelColor=191813">
+  <img alt="version 0.163.0" src="https://img.shields.io/badge/version-0.163.0-1F5F4B?style=for-the-badge&labelColor=191813">
+  <img alt="8,076 unit tests passing" src="https://img.shields.io/badge/unit_tests-8%2C076_passing-5FBF96?style=for-the-badge&labelColor=191813">
   <img alt="885 migrations, every one in the ledger" src="https://img.shields.io/badge/migrations-885_in_the_ledger-5FBF96?style=for-the-badge&labelColor=191813">
   <br>
   <img alt="90 decision records" src="https://img.shields.io/badge/decision_records-90-A5A091?style=flat-square&labelColor=191813">
@@ -31,7 +31,7 @@ It is not a chatbot bolted onto a task list. The database is the system: every r
 ## See it in 30 seconds
 
 <p align="center">
-  <img src="docs/readme/tour.gif" alt="A walkthrough: choosing a project, the project board with to-dos, the Card Table, contacts, documents and the schedule, opening Chat with Team beside it, then My Tasks" width="100%">
+  <img src="docs/readme/tour.gif" alt="A walkthrough: choosing a project, the project board with to-dos, the Card Table, contacts, documents and the schedule, opening Chat with Team beside it, then My Tasks and the activity feed" width="100%">
 </p>
 <p align="center"><sub>Recorded from the <b>Sample Office</b>, which holds fictional test data. Nothing in any image here is a real person's or a real company's.</sub></p>
 
@@ -262,14 +262,14 @@ The parts of an AI team that matter most are the ones you cannot see. This repos
 
 ## Measured, not claimed
 
-Counted from the repository at version 0.162.0, 4 December 2026.
+Counted from the repository at version 0.163.0, 4 December 2026.
 
 | What | Count |
 |---|---:|
 | TypeScript source files in `src/` | **328** (about 100,800 lines) |
 | Browser modules in `web/studio/`, no build step | **78** (about 51,700 lines) |
 | Database migrations, every one recorded in the ledger | **885** |
-| Unit and regression tests passing | **8,074** in 549 files |
+| Unit and regression tests passing | **8,076** in 549 files |
 | Isolated database proofs (`scripts/isolated/`) | **183** |
 | End-to-end verification suites (`scripts/verify/`) | **343** |
 | Edge functions (gateway, worker, voice, Slack, Telegram, MCP, sign-in) | **10** |
@@ -349,7 +349,7 @@ Deploys and production checks are behind explicit flags, so no command can touch
 <summary><b>How the images on this page are made</b></summary>
 <br>
 
-They are captured, not drawn. `scripts/sample/readme-shots.ts` signs in to the Sample Office (fictional data), read only, and photographs each surface at twice the screen's pixel density. It also records the walkthrough. `scripts/readme/render-hero.ts` composes the header, the phone row and the social preview from `docs/readme/src/` in the product's own fonts and colours. Run both again after a visual change and this page is current.
+They are captured, not drawn. `scripts/sample/readme-shots.ts` signs in to the Sample Office (fictional data), read only, and photographs each surface at twice the screen's pixel density. It also records the walkthrough (`--tour`), which `scripts/sample/readme-tour-gif.sh` turns into the GIF. `scripts/readme/render-hero.ts` composes the header, the phone row and the social preview from `docs/readme/src/` in the product's own fonts and colours. Run both again after a visual change and this page is current.
 </details>
 
 <br>
