@@ -288,7 +288,12 @@ export async function startEdge(o: EdgeOptions): Promise<Edge> {
     must not follow it.
   */
   const name = o.edgeFile.split('/').slice(-2, -1)[0] ?? 'edge'
-  const dir = new URL(`../../.out/edge-${name}/`, import.meta.url)
+  /*
+    One folder per process. The gate runs four proofs at a time, and several of them boot hq-api: in a shared
+    `.out/edge-hq-api/` one proof's copyFile truncated index.ts while another was importing it, which loaded half a
+    module that never reached Deno.serve (series-ui-browser crashed that way, 4 December, with 0 assertions run).
+  */
+  const dir = new URL(`../../.out/edge-${name}-${String(process.pid)}/`, import.meta.url)
   /*
     A function that imports shared code by its repository path (`../../../src/...`, as voice, voice-token and
     anything bundled the way the worker is) must run WHERE it lives, or the import points outside the checkout.
