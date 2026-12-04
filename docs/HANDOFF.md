@@ -1,4 +1,12 @@
-> ## 2026-12-04 (latest) - THE FRONT PAGE (0.162.0) AND NO INVENTED PROJECTS WHILE LOADING (0.163.0)
+> ## 2026-12-04 (latest) - THE OLD POLICY ASKS THE OFFICE IT CAN PROVE (1138, 0.164.0, #507)
+>
+> - `app.may_act` and `app.autonomy_for` (no product caller; about a dozen suites and four proofs still use them) read
+>   every office's dial and standing yeses. Migration 1138 makes them wrappers over `app.may_act_in` and
+>   `app.autonomy_for_in`, in the project's office, else the job's, else the operator's. Proof:
+>   `scripts/isolated/old-policy-office-507.ts` (extended gate). It was red without 1138, is green with it, and has its
+>   own sabotage. The gate sabotage `may-act-ignores-origin` now edits `may_act_in` and is still caught. ADR-0082 addendum.
+>
+> ## 2026-12-04 - THE FRONT PAGE (0.162.0) AND NO INVENTED PROJECTS WHILE LOADING (0.163.0)
 >
 > - **README** rewritten with a captured walkthrough, stills, hero, phone row and social preview, all from the Sample
 >   Office (fictional data, read only). Retake: `ALLOW_PRODUCTION_CHECKS=1 npx tsx scripts/sample/readme-shots.ts`
@@ -12,7 +20,9 @@
 >   invented names before and none after. **Deployed** (page `dpl_2qdRKQuqNQKhvqbodjoCc9M3HgT8`) and checked live.
 > - **Migration 1137 applied to production** (885 in the ledger) and checked live: the three doors ask
 >   `office_authority_refusal`. Both recorded in `docs/ops/deployment-state.json`.
-> - The first studio load for the Sample Office took about 38 s on 4 December (the 22 October measurement was 8-15 s).
+> - One walkthrough recording waited about 38 s for its first load. Not reproduced: measured straight after, the Sample
+>   Office's skeleton was gone in 0.89 s on the live page and 0.72 s locally (projects 0.4 s, studio 0.9 s; the gateway
+>   alone 1.4 s and 2.2 s cold, under 1 s warm). Treat it as a one-off cold start, not a regression.
 >
 > ## 2026-12-04 (late night) - SUITES RUN ON A SEEDED REPLICA (0.161.0, #403); A STANDING YES ASKS WHOSE OFFICE (1137, #390)
 >

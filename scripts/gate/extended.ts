@@ -216,6 +216,11 @@ export const EXTENDED: readonly Proof[] = [
     "every door that decides (tool reach, autonomy, saying, outputs, proposals, suggestions, lessons, undo, credentials, disconnects, project staff and briefs, automations, browser sessions) is told who decided and refuses no one, a stranger, another office's person and a test principal on real data; no principal has a default; a check with the office test removed is shown accepting another office's person (sabotage control) (#390)",
   ),
   p(
+    'old-policy-office-507',
+    14,
+    "the old policy (app.may_act, app.autonomy_for) answers in the office the call can prove: another office's dial and standing yes are never read, and it answers exactly what app.may_act_in does; the old any-office dial is shown leaking (sabotage control) (#507)",
+  ),
+  p(
     'mixed-turns',
     14,
     'a message carrying several intents is each handled, and the rule inside it is stored whole',

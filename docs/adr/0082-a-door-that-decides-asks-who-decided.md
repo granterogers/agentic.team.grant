@@ -59,3 +59,17 @@ question, in the operator's office. The gateway names the office from the sessio
 it. Migration 1137 makes all three ask `app.office_authority_refusal`, like every other deciding door.
 `scripts/isolated/authority-setters-390.ts` covers each of them (182 checks). It went red without 1137 (177/182) and has
 its own sabotage control.
+
+## Addendum: 1138 (4 December 2026, #507)
+
+The policy from before offices still answered from every office. `app.autonomy_for` read the newest global dial
+row of any office, and `app.may_act` read that dial and spent any office's standing yes. Nothing in the product calls
+either one; about a dozen suites and four isolated proofs do. Migration 1138 keeps both signatures and makes each a
+wrapper over its office-aware twin (`app.autonomy_for_in`, `app.may_act_in`, the one `app.authorize_effect` uses).
+Each asks the office the call can prove: the project's office, else the job's office, else the operator office, which
+is what "global" meant with one office. There is now one copy of the policy, not two.
+`scripts/isolated/old-policy-office-507.ts` went red without 1138 (9/14: another office's `act` dial waved a request
+through) and is green with it (14/14). It has its own sabotage control. The gate's `may-act-ignores-origin` sabotage now
+edits `app.may_act_in`, and is still caught.
+
+**Do not** give either old function its own policy logic again. A change to the policy belongs in the `_in` functions.

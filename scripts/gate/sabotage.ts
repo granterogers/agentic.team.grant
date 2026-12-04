@@ -214,10 +214,11 @@ const SABOTAGES: readonly Sabotage[] = [
   {
     id: 'may-act-ignores-origin',
     title:
-      'app.may_act treats every job as asked-for by a person: an office-made root acts unasked',
+      'app.may_act_in treats every job as asked-for by a person: an office-made root acts unasked',
     expect: ['audit-closure', 'authority', 'e2e-boundary'],
     apply: (db) =>
-      edit(db, 'app.may_act(uuid,text,uuid)', [
+      // app.may_act_in since 1138: app.may_act and app.authorize_effect both answer through it (#507).
+      edit(db, 'app.may_act_in(uuid,uuid,text,uuid)', [
         ["and app.job_origin(p_job) in ('trusted', 'harness');", 'and true;'],
       ]),
   },
