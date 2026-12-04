@@ -1,4 +1,14 @@
-> ## 2026-12-04 (latest) - THE OLD POLICY ASKS THE OFFICE IT CAN PROVE (1138, 0.164.0, #507)
+> ## 2026-12-04 (latest) - A CATALOGUE SCAN THROUGH A JOIN IS REFUSED (0.165.0, #369); STALE SAMPLE STEP (#437)
+>
+> - `check:migrations` has a new rule, `catalogue/proc-scan-through-join`. It refuses a pending migration that scans
+>   `pg_proc` and calls `pg_get_functiondef` while its schema filter sits only across a join to `pg_namespace` (the
+>   plan may call it on an aggregate: 42809). A filter on the scan itself passes: `pronamespace`, `proname` or `oid`
+>   narrowed to a value, or `prokind`. An applied file is reported as a note; only 0573 is one. Tests are in
+>   `tests/migrations/check.test.ts`.
+> - `scripts/sample/public-ui.ts` now finds the leave control by its accessible name ("Leave the Sample Office"). Not run:
+>   the guard classes the suite as a production write, which the standing permission does not cover.
+>
+> ## 2026-12-04 - THE OLD POLICY ASKS THE OFFICE IT CAN PROVE (1138, 0.164.0, #507)
 >
 > - `app.may_act` and `app.autonomy_for` (no product caller; about a dozen suites and four proofs still use them) read
 >   every office's dial and standing yeses. Migration 1138 makes them wrappers over `app.may_act_in` and

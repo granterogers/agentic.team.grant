@@ -420,7 +420,8 @@ for (const name of chosen) {
   await page.locator('[data-bc-sample-start]').click()
   await page.waitForSelector('.bcsamplebar', { timeout: 60000 })
   check(`${tag}: after leaving, Explore works again`, (await sampleFlag(page)) === true, '')
-  await page.getByText('Leave sample').first().click()
+  // By its accessible name: on a desktop the control is icon-only and its words (`.bcsotext`) are hidden by design (#437).
+  await page.getByRole('button', { name: 'Leave the Sample Office' }).first().click()
   // A hosted page shows the entry to anybody signed out. A local, non-hosted server only draws it with ?welcome=1
   // (the prototype is what it shows otherwise), so on a local run ask for it; the deployed run is the real proof.
   await page

@@ -88,6 +88,37 @@ const FORBIDDEN: ReadonlyArray<{
   },
 ]
 
+/**
+ * A `pg_proc` scan that calls `pg_get_functiondef` while its only schema filter sits across a join (#369).
+ *
+ * `n.nspname = 'app'` on a joined `pg_namespace` is a qual on the OTHER side of the join, so whether
+ * `pg_get_functiondef` runs on every catalogue row is the plan's choice. On a fresh database the planner drove from
+ * `pg_proc`, called it on an aggregate and raised 42809 ("array_agg is an aggregate function"): 0573 did exactly this.
+ * A scan-level filter on `pg_proc` itself (`pronamespace`, `prokind`, `proname` or an `oid`) is safe by construction.
+ *
+ * Asked of each query inside a statement (a DO block holds several), so one query's filter does not excuse another's.
+ */
+export const procScanThroughJoin = (statement: string): boolean =>
+  statement.split(';').some((q) => {
+    const scan = /\bfrom\s+pg_(?:catalog\.)?proc\s+(?:as\s+)?(\w+)/i.exec(q)
+    if (scan === null || !/\bpg_get_functiondef\s*\(/i.test(q)) return false
+    if (!/\bjoin\s+pg_(?:catalog\.)?namespace\b/i.test(q)) return false
+    const p = scan[1] as string
+    /*
+      What counts as a filter on the scan: pronamespace, proname or the alias's own oid NARROWED to a value (=, in, ~,
+      like against a literal, a list, a subquery or a parameter), or prokind kept away from aggregates (= or <> or in).
+      Two things excuse nothing, and 0573 wrote both: the join condition (`n.oid = p.pronamespace`, two columns), and
+      `p.proname <> 'undo_offer'`, which removes one row and leaves every aggregate in.
+    */
+    const value = String.raw`\s*(?:=|in\b|~|like\b)\s*(?:'|\(|\$|p_|array\b)`
+    const kind = String.raw`\s*(?:=|<>|in\b)\s*(?:'|\()`
+    const onScan = new RegExp(
+      String.raw`\b(?:${p}\.)?(?:pronamespace|proname)${value}|\b${p}\.oid${value}|\b(?:${p}\.)?prokind${kind}`,
+      'i',
+    )
+    return !onScan.test(q)
+  })
+
 /** `0001_snake_case_name.sql` — four digits, underscore, lower snake case. */
 const NAME_PATTERN = /^(\d{4})_([a-z0-9]+(?:_[a-z0-9]+)*)\.sql$/
 
@@ -241,6 +272,26 @@ export function checkMigrations(
           err(file.name, rule, why)
         }
       }
+    }
+  }
+
+  // --- a pg_proc scan whose schema filter is across a join (#369) -----------
+  for (const file of sorted) {
+    if (!splitStatements(file.sql).some(procScanThroughJoin)) continue
+    const why =
+      'scans pg_proc and calls pg_get_functiondef with the schema filtered only through a join to pg_namespace, so the ' +
+      'plan may call it on an aggregate and fail (42809). Filter on the scan: p.pronamespace = ' +
+      "'app'::regnamespace (#369)."
+    // Applied files are history and immutable (0573 is the known one); a pending one can still be written safely.
+    if (recorded[file.name] !== undefined) {
+      findings.push({
+        severity: 'note',
+        file: file.name,
+        rule: 'catalogue/proc-scan-through-join',
+        message: `${file.name} is applied, so recorded rather than failed: ${why}`,
+      })
+    } else {
+      err(file.name, 'catalogue/proc-scan-through-join', why)
     }
   }
 

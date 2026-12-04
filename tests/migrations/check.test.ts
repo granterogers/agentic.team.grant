@@ -315,3 +315,57 @@ describe('an empty migrations directory', () => {
     expect(checkMigrations([], {}, hash)).toEqual([])
   })
 })
+
+describe('a pg_proc scan whose schema filter is across a join (#369)', () => {
+  // 0573's query, the one that raised 42809 on a fresh database.
+  const through = (extra = "and p.proname <> 'undo_offer'") => `do $x$ declare r record; begin
+    for r in select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'app' and pg_get_functiondef(p.oid) ~ 'undo_offer' ${extra}
+    loop null; end loop; end $x$;`
+  const RULE = 'catalogue/proc-scan-through-join'
+
+  it("fails a pending migration that filters the schema only through the join (proname <> 'x' excuses nothing)", () => {
+    expect(rules([file('0001_x.sql', through())])).toContain(RULE)
+    expect(rules([file('0001_x.sql', through(''))])).toContain(RULE)
+  })
+
+  it('records an applied one as a note, not a failure: applied files are immutable', () => {
+    const f = file('0001_x.sql', through())
+    const found = checkMigrations([f], { [f.name]: hash(f.sql) }, hash).filter(
+      (x) => x.rule === RULE,
+    )
+    expect(found.map((x) => x.severity)).toEqual(['note'])
+    expect(found[0]?.message).toContain('0001_x.sql')
+  })
+
+  it('passes a scan filtered on pg_proc itself', () => {
+    for (const safe of [
+      "and p.pronamespace = 'app'::regnamespace",
+      "and p.prokind <> 'a'",
+      "and p.prokind = 'f'",
+      "and p.proname = 'hq_undo'",
+      "and p.proname in ('a', 'b')",
+      'and p.oid = $1',
+    ]) {
+      expect(rules([file('0001_x.sql', through(safe))]), safe).not.toContain(RULE)
+    }
+  })
+
+  it('passes a pg_proc scan with no join at all, and one that never calls pg_get_functiondef', () => {
+    const noJoin =
+      "select pg_get_functiondef(p.oid) from pg_proc p where p.pronamespace = 'app'::regnamespace;"
+    const noDef =
+      "select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'app';"
+    expect(rules([file('0001_x.sql', noJoin)])).not.toContain(RULE)
+    expect(rules([file('0001_x.sql', noDef)])).not.toContain(RULE)
+  })
+
+  it("judges each query of a DO block alone: one query's filter does not excuse another's", () => {
+    const sql = `do $x$ begin
+      perform 1 from pg_proc q where q.prokind = 'f';
+      perform 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'app' and pg_get_functiondef(p.oid) ~ 'x';
+    end $x$;`
+    expect(rules([file('0001_x.sql', sql)])).toContain(RULE)
+  })
+})
