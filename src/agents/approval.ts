@@ -159,6 +159,16 @@ export const mayAct = async (
      * seen, so forgetting to say where fails closed.
      */
     readonly scope?: string | null | undefined
+    /**
+     * An effect that always waits for his yes to exactly this action, whatever the dial, a standing yes or "you asked
+     * for this" would otherwise allow (#386: a notebook generation, 0083). The sentence is what he is told when it waits.
+     *
+     * It can only NARROW the policy's answer: a `proceed` that is not his yes to this `fingerprint` on `job` becomes
+     * `ask`, and `ask` and `refuse` are untouched. The yes is read with the same `app.action_answer` the policy reads,
+     * so an answer already given is honoured at every dial and is never asked for twice. Without a `job` and a
+     * `fingerprint` there is nothing a yes could be about, so it always asks.
+     */
+    readonly alwaysAsk?: string | undefined
   },
 ): Promise<Decision> => {
   /*
@@ -239,13 +249,11 @@ export const mayAct = async (
     fingerprint, at 14:45:34. "Yes, do it" looked like a button that did nothing. The answer is read here, for the running
     job and this fingerprint only (the same `app.action_answer` the policy reads), and only when the downgrade applied.
   */
-  let answeredYes = false
-  if (
-    degraded.degraded &&
-    where.job !== undefined &&
-    where.job !== null &&
-    typeof where.fingerprint === 'string'
-  ) {
+  /** His answer to exactly this action on the running job, read the way the policy reads it. Unreadable is no answer. */
+  const answerIsYes = async (): Promise<boolean> => {
+    if (where.job === undefined || where.job === null || typeof where.fingerprint !== 'string') {
+      return false
+    }
     const { rows: answered } = await db
       .execute(
         `select app.action_answer(${lit(where.job)}::uuid, ${lit(where.fingerprint)}, ${
@@ -253,30 +261,51 @@ export const mayAct = async (
         }) as a`,
       )
       .catch(() => ({ rows: [] as Record<string, unknown>[] }))
-    answeredYes = answered[0]?.a === 'yes'
+    return answered[0]?.a === 'yes'
+  }
+
+  let answeredYes = false
+  if (degraded.degraded) {
+    answeredYes = await answerIsYes()
     if (answeredYes) degraded = { verdict, degraded: false }
+  }
+
+  /*
+    AN EFFECT THAT ALWAYS WAITS FOR HIS YES (#386). Applied after the policy and the backup-model rule, and only ever from
+    `proceed` to `ask`: a proceed the policy gave for any reason other than his yes to exactly this action - the dial, a
+    standing row, "you asked for this" - is not enough for an effect the caller says always waits. His yes to this
+    fingerprint, read with `app.action_answer` like the policy reads it, is.
+  */
+  let waitsForYes = false
+  if (where.alwaysAsk !== undefined && degraded.verdict === 'proceed' && parsed.approved !== true) {
+    if (!answeredYes) answeredYes = await answerIsYes()
+    waitsForYes = !answeredYes
   }
 
   const s = parsed.standing
   return {
-    verdict: degraded.verdict,
+    verdict: waitsForYes ? 'ask' : degraded.verdict,
     tool: typeof parsed.tool === 'string' ? parsed.tool : where.tool,
-    because: degraded.degraded
-      ? FALLBACK_BECAUSE
-      : typeof parsed.because === 'string' && parsed.because.trim() !== ''
-        ? parsed.because
-        : 'The policy did not say why, so it asks.',
+    because: waitsForYes
+      ? (where.alwaysAsk as string)
+      : degraded.degraded
+        ? FALLBACK_BECAUSE
+        : typeof parsed.because === 'string' && parsed.because.trim() !== ''
+          ? parsed.because
+          : 'The policy did not say why, so it asks.',
     actionLevel: typeof parsed.action_level === 'number' ? parsed.action_level : null,
     autonomy: typeof parsed.autonomy === 'string' ? parsed.autonomy : null,
     askedFor: parsed.asked_for === true,
     approved: parsed.approved === true || answeredYes,
     declined: parsed.declined === true,
     remembered: parsed.remembered === true,
-    reason: degraded.degraded
-      ? 'fallback_model'
-      : typeof parsed.reason === 'string'
-        ? parsed.reason
-        : null,
+    reason: waitsForYes
+      ? 'always_asks'
+      : degraded.degraded
+        ? 'fallback_model'
+        : typeof parsed.reason === 'string'
+          ? parsed.reason
+          : null,
     standing:
       s === null || s === undefined || typeof s.id !== 'string'
         ? null

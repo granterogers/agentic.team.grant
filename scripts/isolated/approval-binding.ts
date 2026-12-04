@@ -471,11 +471,14 @@ const verdict = async (job: string) =>
   )
   const b2 = did('add_url')
   const dutyOut = await addSource.handle(duty, db)
+  // #386: it waits by ASKING him (a question naming the link), not by refusing with nothing waiting.
+  const dutyAsked = await blockerOf(duty.jobId)
   check(
     'the same write from a duty nobody asked for waits for him instead of writing outside',
     did('add_url') === b2 &&
-      /I did not add/.test(dutyOut.body) &&
-      /waits for you/.test(dutyOut.body),
+      /I have not added/.test(dutyOut.body) &&
+      /asked you first/.test(dutyOut.body) &&
+      dutyAsked?.s === 'open',
     dutyOut.body.slice(0, 120),
   )
   const p3 = await projectWithNotebook('observe2')

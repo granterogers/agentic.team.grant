@@ -108,6 +108,16 @@ export const EXTENDED: readonly Proof[] = [
     4,
     'an approval is answered once: a repeated or conflicting press does not change the answer, and an option never offered is refused and leaves the question open',
   ),
+  p(
+    'r386-generate-boundary',
+    10,
+    'a notebook generation is decided by app.authorize_effect (#386): always asked about exactly this, a No remembered for a turn that is not his, one yes one generation, observe refuses',
+  ),
+  p(
+    'r386-notebook-writes',
+    8,
+    'adding a link or pushing a document into the notebook goes through governEffect (#386): his own request writes once, a turn that is not his asks and writes nothing, his yes writes once, his No is remembered',
+  ),
   // ---- the unified activity ledger -------------------------------------------------------------------------------------
   p(
     'activity-worker',

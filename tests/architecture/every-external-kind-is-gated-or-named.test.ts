@@ -38,7 +38,7 @@ const UNGATED: Record<string, string> = {
   branches on it: `const start = await mayStart(...)` ... `if (!start.ok)`.
 */
 const CALL =
-  /\bconst\s+(\w+)\s*=\s*await\s+(?:mayWrite|mayStart|governOutward|governEffect|authorizeEffect|mayAct)\s*\(/g
+  /\bconst\s+(\w+)\s*=\s*await\s+(?:mayWrite|mayStart|mayGenerate|governOutward|governEffect|authorizeEffect|mayAct)\s*\(/g
 const isGated = (text: string): boolean =>
   [...text.matchAll(CALL)].some((m) =>
     new RegExp(`if\\s*\\(\\s*!?\\s*${m[1]}\\.(?:ok|go|verdict)\\b`).test(text),

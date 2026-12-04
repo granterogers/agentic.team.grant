@@ -123,40 +123,12 @@ export const refusedApproval = async (
   }
 }
 
-/**
- * The boundary for a write that needs no question of its own: somebody asked for it, and the office
- * must still honour the dial, a switched-off tool, and a No that stands (#386).
- *
- * `material` is what identifies THIS write (the link and the notebook, the document), so a No given to
- * one is not a No to the next. It reads the job as the one that ASKED for the tool, which is what it is
- * for a link he pasted or a document he pushed; a write nobody asked for (a job whose requester is a
- * duty or unknown) reads as unprompted, and unprompted external writes ask first. This helper does not
- * raise that question: it refuses and says why, so nothing outside the office changes on a maybe.
- */
-export const mayWrite = async (
-  db: SqlExecutor,
-  job: Job,
-  tool: string,
-  material: unknown,
-): Promise<Start> => {
-  const fp = await fingerprint({ tool, project: job.projectId, material })
-  const decision = await mayAct(db, {
-    projectId: job.projectId,
-    tool,
-    jobAskedFor: job.jobId,
-    job: job.jobId,
-    audience: 'office',
-    fingerprint: fp,
-  })
-  if (decision.verdict === 'proceed') return { ok: true }
-  return {
-    ok: false,
-    why:
-      decision.verdict === 'ask'
-        ? `${decision.because} Nobody has asked for this yet, so it waits for you.`
-        : decision.because,
-  }
-}
+/*
+  `mayWrite` lived here: the boundary for a notebook write that refused, rather than asked, when nobody had asked for it
+  on this turn. #386 moved its two callers (`notebook.add_source`, `notebook.push_document`) to `governEffect` below,
+  with the same fingerprint {tool, project, material}, so a No given before is still the same No and a turn that is not
+  his now asks, naming the link or the document, instead of refusing with nothing waiting.
+*/
 
 /**
  * One effect, asked about once and exactly (final policy closure).

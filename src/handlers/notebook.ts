@@ -51,7 +51,19 @@ import {
   officeKind,
 } from '../notebook/actions.ts'
 import { nothingToDo, type Plan } from '../tools/plan.ts'
-import { checkApproval, mayStart, mayWrite, refusedApproval } from './approval-gate.ts'
+import {
+  checkApproval,
+  type EffectDecision,
+  governEffect,
+  mayStart,
+  refusedApproval,
+} from './approval-gate.ts'
+import {
+  answeredQuestion,
+  generationFingerprint,
+  generationWhat,
+  mayGenerate,
+} from './generate-gate.ts'
 import { allowance, deferUntil, describe, officeOfJob, record, refused } from './meter.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
@@ -327,6 +339,104 @@ export function notebookHandlers(db: SqlExecutor): readonly Handler[] {
     return { actions, notebook }
   }
 
+  /**
+   * Ask him about exactly this generation (0083, #386). The question names the kind, the notebook and his instructions,
+   * and carries the fingerprint `mayGenerate` looks for, so his yes starts this request and nothing else.
+   */
+  const askToGenerate = async (
+    job: Job,
+    notebook: { id: string; name: string },
+    kind: string,
+    instructions: string | undefined,
+  ): Promise<HandlerOutput> => {
+    const forecast = await allowance(db, officeOfJob(job.jobId), kind)
+    // The notebook the generation would land in is part of what he is approving: recorded on the
+    // request before the question, so it is in the fingerprint and a later change is a mismatch.
+    // raw-sql[2]: keyed by the claimed job; it sets one column of the job the worker holds.
+    await db.execute(`
+      update public.jobs
+         set pinned_config = coalesce(pinned_config, '{}'::jsonb)
+               || jsonb_build_object('notebook', ${lit(notebook.id)}::text)
+       where job_id = ${lit(job.jobId)}::uuid
+    `)
+    const { rows: asked } = await db.execute(`
+      select app.request_generation_approval(
+        app.job_office(${lit(job.jobId)}::uuid),
+        ${lit(job.jobId)}::uuid, ${lit(kind)},
+        ${lit(generationWhat(LABEL[kind] ?? kind, notebook.name, instructions))},
+        ${lit(`It costs about ${String(forecast.operationCost ?? 5)} of the notebook's allowance. ${describe(forecast)}`)}
+      ) as id
+    `)
+    const asking = String((asked[0] as { id: string }).id)
+
+    // Forced, whatever the enqueuer wanted. The office silences the
+    // generation job because its own reply already acknowledged the
+    // request (`announce = false`), and that was right until this gate
+    // existed — after which it produced the worst possible outcome:
+    // nothing generated, and nobody told why. A gate whose request can be
+    // muted by a caller is not a gate.
+    // raw-sql[2]: keyed by the claimed job; it sets one column of the job the worker holds.
+    await db.execute(
+      `update public.jobs set announce = true where job_id = ${lit(job.jobId)}::uuid`,
+    )
+
+    return {
+      body:
+        // Carries the acknowledgement too, now that the office's own is
+        // suppressed: this is the first thing Grant sees after asking,
+        // so it has to show that the ask was understood as well as ask
+        // for permission.
+        `You asked for ${LABEL[kind] ?? kind}. Shall I make it in "${notebook.name}"?` +
+        (instructions === undefined ? '' : `\n\n${instructions}`) +
+        `\n\n${describe(forecast)}` +
+        '\n\nNothing happens until you say go ahead.',
+      confidence: 'high',
+      evidence: 'verified',
+      // The request itself, so the trail from "she asked" to "he said
+      // yes" is one join. §10's gate wants something checkable and a
+      // blocker row is exactly that.
+      sources: [`approval:${asking}`],
+      contradictions: null,
+      path: 'deterministic_retrieval',
+      model: null,
+    } satisfies HandlerOutput
+  }
+
+  /**
+   * What he is told when a write into the notebook did not happen because the boundary held it (#386).
+   *
+   * A question raised now is announced, so the reply says it waits for him; one already open, or a No he already gave, is
+   * kept on the record and not announced again (`quiet`), so a duty that keeps finding the same thing does not nag. Any
+   * other refusal - the dial, a switched-off tool - is spoken plainly and noted (`refusedApproval`).
+   */
+  const heldWrite = async (
+    job: Job,
+    notebook: { id: string; name: string },
+    didNot: string,
+    notYet: string,
+    d: Extract<EffectDecision, { ok: false }>,
+  ): Promise<HandlerOutput> => {
+    if (d.blocker !== null) {
+      if (!d.quiet) {
+        // raw-sql[2]: keyed by the claimed job; it sets one column of the job the worker holds.
+        await db.execute(
+          `update public.jobs set announce = true where job_id = ${lit(job.jobId)}::uuid`,
+        )
+      }
+      return deterministic(
+        d.quiet
+          ? `I have not ${notYet} yet: I have already asked you about it.`
+          : `I have not ${notYet} yet: nobody asked for it on this turn, so I have asked you first. ` +
+              'Nothing changes in the notebook until you answer.',
+        notebook,
+      )
+    }
+    if (d.quiet) {
+      return deterministic(`I did not ${didNot}, and nothing was started. ${d.said}`, notebook)
+    }
+    return await refusedApproval(db, job, didNot, d.said)
+  }
+
   return [
     {
       kind: 'notebook.generate',
@@ -351,64 +461,13 @@ export function notebookHandlers(db: SqlExecutor): readonly Handler[] {
         // gate on the one door he watches is no gate at all on the two he does
         // not. The only thing that writes an approval is a button press.
         //
-        // 0616: not the PRESENCE of `approved_by` - anything that writes a job's config can write
-        // that - but the question it names: real, answered yes by a person, on the job that asked,
-        // not taken back, and still about exactly this request.
+        // 0616: a claim of approval the job CARRIES is a claim, checked against the question it names:
+        // a claim no answered question backs, or a request changed after the yes, is refused here. This
+        // witness only refuses; it is not what says yes.
         const approval = await checkApproval(db, job.jobId)
-        if (approval.state === 'none') {
-          const forecast = await allowance(db, officeOfJob(job.jobId), kind)
-          // The notebook the generation would land in is part of what he is approving: recorded on the
-          // request before the question, so it is in the fingerprint and a later change is a mismatch.
-          // raw-sql[2]: keyed by the claimed job; it sets one column of the job the worker holds.
-          await db.execute(`
-            update public.jobs
-               set pinned_config = coalesce(pinned_config, '{}'::jsonb)
-                     || jsonb_build_object('notebook', ${lit(notebook.id)}::text)
-             where job_id = ${lit(job.jobId)}::uuid
-          `)
-          const { rows: asked } = await db.execute(`
-            select app.request_generation_approval(
-              app.job_office(${lit(job.jobId)}::uuid),
-              ${lit(job.jobId)}::uuid, ${lit(kind)},
-              ${lit(`${LABEL[kind] ?? kind} for “${notebook.name}”`)},
-              ${lit(`It costs about ${String(forecast.operationCost ?? 5)} of the notebook's allowance. ${describe(forecast)}`)}
-            ) as id
-          `)
-          const asking = String((asked[0] as { id: string }).id)
-
-          // Forced, whatever the enqueuer wanted. The office silences the
-          // generation job because its own reply already acknowledged the
-          // request (`announce = false`), and that was right until this gate
-          // existed — after which it produced the worst possible outcome:
-          // nothing generated, and nobody told why. A gate whose request can be
-          // muted by a caller is not a gate.
-          // raw-sql[2]: keyed by the claimed job; it sets one column of the job the worker holds.
-          await db.execute(
-            `update public.jobs set announce = true where job_id = ${lit(job.jobId)}::uuid`,
-          )
-
-          return {
-            body:
-              // Carries the acknowledgement too, now that the office's own is
-              // suppressed: this is the first thing Grant sees after asking,
-              // so it has to show that the ask was understood as well as ask
-              // for permission.
-              `You asked for ${LABEL[kind] ?? kind}. Shall I make it in "${notebook.name}"?` +
-              (instructions === undefined ? '' : `\n\n${instructions}`) +
-              `\n\n${describe(forecast)}` +
-              '\n\nNothing happens until you say go ahead.',
-            confidence: 'high',
-            evidence: 'verified',
-            // The request itself, so the trail from "she asked" to "he said
-            // yes" is one join. §10's gate wants something checkable and a
-            // blocker row is exactly that.
-            sources: [`approval:${asking}`],
-            contradictions: null,
-            path: 'deterministic_retrieval',
-            model: null,
-          } satisfies HandlerOutput
+        if (approval.state === 'forged' || approval.state === 'mismatch') {
+          return await refusedApproval(db, job, `make the ${LABEL[kind] ?? kind}`, approval.why)
         }
-
         if (approval.state === 'approved' && String(payload.notebook ?? '') !== notebook.id) {
           return await refusedApproval(
             db,
@@ -417,9 +476,38 @@ export function notebookHandlers(db: SqlExecutor): readonly Handler[] {
             `It was approved for a different notebook than the one this project has now (“${notebook.name}”).`,
           )
         }
-        const start = await mayStart(db, job, approval, 'notebook.write')
-        if (!start.ok) {
-          return await refusedApproval(db, job, `make the ${LABEL[kind] ?? kind}`, start.why)
+
+        // #386: what says yes is the boundary (`app.authorize_effect`), asked about exactly this
+        // generation - the project, the notebook, the kind and the instructions - and it always waits
+        // for his yes to exactly that (0083). A question raised before approvals carried a fingerprint
+        // has none to match, and is accepted as it was for work in flight (`mayStart`, one release).
+        let askingJob: string
+        let question: string | null
+        if (approval.state === 'approved_legacy') {
+          const start = await mayStart(db, job, approval, 'notebook.write')
+          if (!start.ok) {
+            return await refusedApproval(db, job, `make the ${LABEL[kind] ?? kind}`, start.why)
+          }
+          askingJob = approval.askingJob ?? job.jobId
+          question = approval.blocker
+        } else {
+          const fp = await generationFingerprint(db, job, notebook.id)
+          const gate = await mayGenerate(db, job, fp)
+          if (!gate.go && (!gate.ask || approval.state === 'approved')) {
+            // A job that already carries an approval never raises a second question of its own:
+            // answering it could start nothing (`hq_answer_blocker` reads `approval_next` only on a
+            // job that carries no approval), so it is refused in words instead.
+            return await refusedApproval(db, job, `make the ${LABEL[kind] ?? kind}`, gate.because)
+          }
+          if (gate.go) {
+            askingJob = gate.askingJob
+            question =
+              approval.state === 'approved' && approval.askingJob === gate.askingJob
+                ? approval.blocker
+                : await answeredQuestion(db, gate.askingJob, fp)
+          } else {
+            return await askToGenerate(job, notebook, kind, instructions)
+          }
         }
 
         // The meter, before spending anything (0078). Google's allowance is
@@ -474,9 +562,9 @@ export function notebookHandlers(db: SqlExecutor): readonly Handler[] {
         } = await claimExternal(
           db,
           job.jobId,
-          `generate:${approval.blocker ?? 'unasked'}`,
+          `generate:${question ?? 'unasked'}`,
           'notebook.generate@1',
-          approval.askingJob ?? job.jobId,
+          askingJob,
           job,
         )
         if (claim.kind === 'skip') {
@@ -643,15 +731,32 @@ export function notebookHandlers(db: SqlExecutor): readonly Handler[] {
         const url = String(payload.url ?? '')
         if (!/^https?:\/\//.test(url)) throw new Error(`${url} is not a link I can add`)
 
-        // The boundary (0616): the dial, a switched-off tool and a No that stands all apply to a link
-        // he pasted as they do to everything else the office writes outside itself.
-        const mayAdd = await mayWrite(db, job, 'notebook.write', {
-          what: 'add_source',
-          notebook: notebook.id,
-          url,
+        // The boundary (0616, #386): the dial, a switched-off tool and a No that stands all apply to a
+        // link he pasted as they do to everything else the office writes outside itself. His own turn
+        // proceeds; a turn that is not his (a forwarded message, a duty) asks, naming the link and the
+        // notebook, and his yes starts a child of this job that adds exactly that link, once.
+        const mayAdd = await governEffect(db, job, {
+          tool: 'notebook.write',
+          material: { what: 'add_source', notebook: notebook.id, url },
+          summary: `Add ${url} to the notebook “${notebook.name}”?`,
+          detail:
+            'Adding a source writes into your NotebookLM notebook and spends a little of its allowance, and nobody ' +
+            'asked for it on this turn, so I asked first. Nothing is added until you answer.',
+          agent: 'chief-of-staff',
+          onYes: {
+            yes: 'Yes, add it',
+            no: 'No, leave it',
+            payload: { url, ...(payload.kind === undefined ? {} : { kind: payload.kind }) },
+          },
         })
         if (!mayAdd.ok) {
-          return await refusedApproval(db, job, `add ${url} to the notebook`, mayAdd.why)
+          return await heldWrite(
+            job,
+            notebook,
+            `add ${url} to the notebook`,
+            `added ${url} to “${notebook.name}”`,
+            mayAdd,
+          )
         }
 
         const meter = await allowance(db, officeOfJob(job.jobId), 'add_url')
@@ -785,15 +890,31 @@ export function notebookHandlers(db: SqlExecutor): readonly Handler[] {
           // project must not be pushable into another's notebook.
           throw new Error(`no document ${documentId} in this project`)
         }
-        // The boundary and the claim (0616), as for a link: a client pushing a document is asking
-        // for it, and the dial, a switched-off tool and a No that stands still apply.
-        const mayPush = await mayWrite(db, job, 'notebook.write', {
-          what: 'push_document',
-          notebook: notebook.id,
-          document: documentId,
+        // The boundary and the claim (0616, #386), as for a link: a client pushing a document is asking
+        // for it, and the dial, a switched-off tool and a No that stands still apply. A push nobody
+        // asked for on this turn asks, naming the document and the notebook.
+        const mayPush = await governEffect(db, job, {
+          tool: 'notebook.write',
+          material: { what: 'push_document', notebook: notebook.id, document: documentId },
+          summary: `Push the document “${String(doc.title ?? documentId)}” into the notebook “${notebook.name}”?`,
+          detail:
+            'Pushing it copies the whole document into your NotebookLM notebook, and nobody asked for it on this ' +
+            'turn, so I asked first. Nothing is copied until you answer.',
+          agent: 'chief-of-staff',
+          onYes: {
+            yes: 'Yes, push it',
+            no: 'No, leave it',
+            payload: { document_id: documentId },
+          },
         })
         if (!mayPush.ok) {
-          return await refusedApproval(db, job, 'push that document into the notebook', mayPush.why)
+          return await heldWrite(
+            job,
+            notebook,
+            'push that document into the notebook',
+            `pushed “${String(doc.title ?? documentId)}” into “${notebook.name}”`,
+            mayPush,
+          )
         }
         const {
           name: pushName,
