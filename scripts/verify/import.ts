@@ -261,7 +261,7 @@ try {
 
   const dropped = (
     await one(
-      `select public.decide_output(app.test_office(), ${lit(outputId)}::uuid, 'rejected', 'not what I meant') as r`,
+      `select public.decide_output(app.test_office(), ${lit(outputId)}::uuid, 'rejected', 'not what I meant', app.office_actor(app.test_office())) as r`,
     )
   ).r as { ok?: boolean; was?: string; now?: string }
   const stillThere = Number(
@@ -278,7 +278,7 @@ try {
   )
   const undone = (
     await one(
-      `select public.decide_output(app.test_office(), ${lit(outputId)}::uuid, 'pending') as r`,
+      `select public.decide_output(app.test_office(), ${lit(outputId)}::uuid, 'pending', null, app.office_actor(app.test_office())) as r`,
     )
   ).r as { ok?: boolean; now?: string }
   check('and it can be undone', JSON.stringify(undone), undone.now === 'pending')
@@ -290,7 +290,7 @@ try {
   */
   const sneaky = (
     await one(
-      `select public.decide_output(app.test_office(), ${lit(outputId)}::uuid, 'approved') as r`,
+      `select public.decide_output(app.test_office(), ${lit(outputId)}::uuid, 'approved', null, app.office_actor(app.test_office())) as r`,
     )
   ).r as { ok?: boolean; error?: string }
   check(

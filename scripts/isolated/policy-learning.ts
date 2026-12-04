@@ -136,10 +136,16 @@ const byTest = await w.asTest('suggestion_decide', {
   p_suggestion_id: (await offers('weekly summary'))[0]?.id,
   p_accept: true,
 })
+// #390: suggestion_decide carries `by`, so a test member reaches the function, which answers in the test member's own
+// office: there Grant's suggestion is one that does not exist (and a real one would be refused to a test principal).
+// Either way nothing is stored.
+const testRefusal = String((byTest.body as { result?: { error?: unknown } }).result?.error ?? '')
 check(
   'nor can a test member',
-  byTest.status === 403 && (await lessons('weekly summary')) === 0,
-  `http ${String(byTest.status)}`,
+  (byTest.status === 403 ||
+    /test principal cannot decide something real|there is no such suggestion/i.test(testRefusal)) &&
+    (await lessons('weekly summary')) === 0,
+  `http ${String(byTest.status)} ${testRefusal.slice(0, 80)}`,
 )
 
 // ---- 4. a procedure is a standing way of acting: offered, kept on a press ---------------------------------------------

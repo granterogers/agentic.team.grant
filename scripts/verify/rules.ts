@@ -369,7 +369,7 @@ if (apiToken === '') {
   const absent = String(
     (
       await one(
-        `select public.decide_suggestion(coalesce((select zz_o.office_id from public.suggestions zz_o where zz_o.suggestion_id = '00000000-0000-0000-0000-000000000000'::uuid), app.test_office()), '00000000-0000-0000-0000-000000000000'::uuid, true)::text as v`,
+        `select public.decide_suggestion(coalesce((select zz_o.office_id from public.suggestions zz_o where zz_o.suggestion_id = '00000000-0000-0000-0000-000000000000'::uuid), app.test_office()), '00000000-0000-0000-0000-000000000000'::uuid, true, app.office_actor(app.test_office()))::text as v`,
       )
     ).v,
   )

@@ -395,7 +395,8 @@ console.log('\nasking two people, which is the middle of the specification')
         (select project_id from public.projects where status = 'active' order by created_at limit 1),
         ${lit(`verify:addressing ${run} — who should look at this?`)},
         null,
-        array['finance-director', 'communications-director', 'nobody-at-all']
+        array['finance-director', 'communications-director', 'nobody-at-all'],
+        app.office_actor(app.test_office())
       ) as r;
     select (r->>'addressed_to') as answers,
            (r->'addressed_also')::text as also,

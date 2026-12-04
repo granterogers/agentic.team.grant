@@ -77,7 +77,7 @@ check(
 
 // The suite's own turn is harness and hidden; the real-shaped one is shown.
 await db.execute(
-  `select app.say_in_project(app.test_office(), ${lit(good)}::uuid, ${lit(`Said from the studio ${run}`)}, 'research-director')`,
+  `select app.say_in_project(app.test_office(), ${lit(good)}::uuid, ${lit(`Said from the studio ${run}`)}, 'research-director', p_by => app.office_actor(app.test_office()))`,
 )
 const own = ((
   await one(`select app.conversation_history(app.test_office(), ${lit(good)}::uuid, 100) as v`)
@@ -88,8 +88,8 @@ check(
   `${String(own.length)} shown`,
 )
 const studio = await inRollback(`
-  v := app.say_in_project(app.operator_office(), pr, ${lit(`Said for real from the studio ${run}`)}, 'research-director');
-  e := app.say_in_project(app.operator_office(), pr, ${lit(`Addressed for real to nobody ${run}`)}, 'nobody-at-all');
+  v := app.say_in_project(app.operator_office(), pr, ${lit(`Said for real from the studio ${run}`)}, 'research-director', p_by => app.office_actor(app.operator_office()));
+  e := app.say_in_project(app.operator_office(), pr, ${lit(`Addressed for real to nobody ${run}`)}, 'nobody-at-all', p_by => app.office_actor(app.operator_office()));
   r := jsonb_build_object('origin', app.job_origin((v ->> 'job')::uuid), 'nobody_ok', e ->> 'ok',
                           'history', app.conversation_history(app.operator_office(), pr, 100));`)
 const h = (studio.history ?? []) as Msg[]

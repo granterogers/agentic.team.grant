@@ -31,7 +31,7 @@ begin
   -- a sync, system actor
   perform app.append_event(a, gen_random_uuid(), 'system', 'office', 'duty', 'google.mail_read', false, pa);
   -- a person acting in Team HQ: a real inbound turn creates a job with origin_channel teamhq
-  cmd := app.say_in_project(a, pa, 'proof question about the plan');
+  cmd := app.say_in_project(a, pa, 'proof question about the plan', p_by => app.office_actor(a));
   ja := (cmd ->> 'job')::uuid;
   if app.job_via(ja) is distinct from 'teamhq' then raise exception 'job_via teamhq got %', app.job_via(ja); end if;
   perform app.append_event(a, gen_random_uuid(), 'agent', 'office', 'office.instruction', 'office.learned', false, pa,
@@ -44,7 +44,7 @@ begin
                            null, null, 'asked', '[]', null, null, null, jm);
   -- a HARNESS job's event must never show
   set local application_name = 'psql harness';
-  cmd := app.say_in_project(a, pa, 'harness question');
+  cmd := app.say_in_project(a, pa, 'harness question', p_by => app.office_actor(a));
   set local application_name = 'PostgREST proof';
   jh := (cmd ->> 'job')::uuid;
   if not app.harness_job(jh) then raise exception 'control: the harness job should read as harness'; end if;

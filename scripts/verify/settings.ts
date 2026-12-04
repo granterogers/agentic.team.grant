@@ -72,6 +72,8 @@ const run = Math.random().toString(36).slice(2, 10)
 */
 const NAME = `Fixture settings ${run}`
 const SLUG = `fixture-settings-${run}`
+/** #390: a settings door is told who decided. The test office's own (test) person, which may act in a fixture project. */
+const BY = 'p_by => app.office_actor(app.test_office())'
 
 console.log(`\nverify:settings — ${run}\n`)
 
@@ -179,7 +181,7 @@ try {
 
   const off = (
     await one(
-      `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'finance-director', false) as r`,
+      `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'finance-director', false, ${BY}) as r`,
     )
   ).r as { ok?: boolean; on?: boolean }
   check('a specialist can be taken off this project', JSON.stringify(off), off.ok === true)
@@ -213,7 +215,7 @@ try {
 
   const back = (
     await one(
-      `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'finance-director', true) as r`,
+      `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'finance-director', true, ${BY}) as r`,
     )
   ).r as { ok?: boolean }
   const restored = ((
@@ -232,7 +234,7 @@ try {
   */
   const refused = (
     await one(
-      `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'chief-of-staff', false) as r`,
+      `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'chief-of-staff', false, ${BY}) as r`,
     )
   ).r as { ok?: boolean; refused?: boolean; error?: string }
   check(
@@ -249,7 +251,7 @@ try {
   const brief = (
     await one(`
       select public.set_project_instruction(app.test_office(), ${lit(SLUG)}, 'research-director',
-        'Prefer the interview transcripts over the summaries on this one.') as r
+        'Prefer the interview transcripts over the summaries on this one.', ${BY}) as r
     `)
   ).r as { ok?: boolean }
   const emmaSays = String(
@@ -283,7 +285,7 @@ try {
   )
   const tooShort = (
     await one(
-      `select public.set_project_instruction(app.test_office(), ${lit(SLUG)}, 'strategy-director', 'be nice') as r`,
+      `select public.set_project_instruction(app.test_office(), ${lit(SLUG)}, 'strategy-director', 'be nice', ${BY}) as r`,
     )
   ).r as { ok?: boolean; error?: string }
   check(
@@ -299,7 +301,7 @@ try {
     await one(`
       select public.create_automation(app.test_office(), ${lit(SLUG)},
         'Summarise anything new in the interview transcripts and say what changed.',
-        1440, '08:00', 'research-director') as r
+        1440, '08:00', 'research-director', ${BY}) as r
     `)
   ).r as { ok?: boolean; automation?: string; when?: string; error?: string }
   if (typeof auto.automation === 'string') madeAutomations.push(auto.automation)
@@ -343,7 +345,7 @@ try {
 
   const offAuto = (
     await one(
-      `select public.set_automation(app.test_office(), ${lit(String(auto.automation))}, false) as r`,
+      `select public.set_automation(app.test_office(), ${lit(String(auto.automation))}, false, ${BY}) as r`,
     )
   ).r as { ok?: boolean }
   const quiet = (await automations()).find((a) => a.slug === auto.automation)
@@ -356,19 +358,19 @@ try {
   // Refusals, each of which is a sentence a form can show.
   const short = (
     await one(
-      `select public.create_automation(app.test_office(), ${lit(SLUG)}, 'do the thing') as r`,
+      `select public.create_automation(app.test_office(), ${lit(SLUG)}, 'do the thing', ${BY}) as r`,
     )
   ).r as { ok?: boolean; error?: string }
   const fast = (
     await one(`
       select public.create_automation(app.test_office(), ${lit(SLUG)},
-        'Check the transcripts folder and report anything new that arrived.', 2) as r
+        'Check the transcripts folder and report anything new that arrived.', 2, ${BY}) as r
     `)
   ).r as { ok?: boolean; error?: string }
   const clash = (
     await one(`
       select public.create_automation(app.test_office(), ${lit(SLUG)},
-        'Check the transcripts folder and report anything new that arrived.', 60, '09:00') as r
+        'Check the transcripts folder and report anything new that arrived.', 60, '09:00', ${BY}) as r
     `)
   ).r as { ok?: boolean; error?: string }
   check(
@@ -383,13 +385,13 @@ try {
     where the decision is made.
   */
   await db.execute(
-    `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'growth-director', false)`,
+    `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'growth-director', false, ${BY})`,
   )
   const absent = (
     await one(`
       select public.create_automation(app.test_office(), ${lit(SLUG)},
         'Draft a weekly note about how the launch is landing with the audience.',
-        10080, null, 'growth-director') as r
+        10080, null, 'growth-director', ${BY}) as r
     `)
   ).r as { ok?: boolean; error?: string }
   check(
@@ -398,7 +400,7 @@ try {
     absent.ok === false && String(absent.error ?? '').includes('Team'),
   )
   await db.execute(
-    `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'growth-director', true)`,
+    `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'growth-director', true, ${BY})`,
   )
 
   /*
@@ -407,7 +409,7 @@ try {
     say what to do instead; the page does not draw it either.
   */
   const officeDuty = (
-    await one(`select public.remove_automation(app.test_office(), 'nightly-backup') as r`)
+    await one(`select public.remove_automation(app.test_office(), 'nightly-backup', ${BY}) as r`)
   ).r as {
     ok?: boolean
     refused?: boolean
@@ -502,7 +504,7 @@ try {
   const live = (
     await one(`
       select public.create_automation(app.test_office(), ${lit(SLUG)},
-        'Check the transcripts folder each week and report anything new.', 10080) as r
+        'Check the transcripts folder each week and report anything new.', 10080, ${BY}) as r
     `)
   ).r as { ok?: boolean; automation?: string }
   if (typeof live.automation === 'string') madeAutomations.push(live.automation)
@@ -632,7 +634,7 @@ try {
       wrote === 403,
     )
     await db.execute(
-      `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'quality-director', false)`,
+      `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'quality-director', false, ${BY})`,
     )
     const nowOff = ((
       await one(`select public.staff_on_project(app.test_office(), ${lit(projectId)}::uuid) as s`)
@@ -643,7 +645,7 @@ try {
       !nowOff.includes('quality-director'),
     )
     await db.execute(
-      `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'quality-director', true)`,
+      `select public.set_project_staff(app.test_office(), ${lit(SLUG)}, 'quality-director', true, ${BY})`,
     )
 
     /*
@@ -669,10 +671,10 @@ try {
         !clearedBody.includes('missing'),
     )
     await db.execute(
-      `select public.set_project_instruction(app.test_office(), ${lit(SLUG)}, 'research-director', 'Prefer the interview transcripts over the summaries on this one.')`,
+      `select public.set_project_instruction(app.test_office(), ${lit(SLUG)}, 'research-director', 'Prefer the interview transcripts over the summaries on this one.', ${BY})`,
     )
     await db.execute(
-      `select public.set_project_instruction(app.test_office(), ${lit(SLUG)}, 'research-director', '')`,
+      `select public.set_project_instruction(app.test_office(), ${lit(SLUG)}, 'research-director', '', ${BY})`,
     )
     const emmaNow = String(
       (

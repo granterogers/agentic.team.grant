@@ -33,9 +33,9 @@ begin
     values (a, pa, null, 'Dated note today', 'note', 'a note', repeat('4',64), 6, now(), 'you');
   insert into public.documents (office_id, project_id, connector, title, doc_type, content, content_fingerprint, content_chars, fetched_at, added_by, created_at)
     values (a, pa, null, 'Dated note last week', 'note', 'an older note', repeat('5',64), 13, now(), 'you', now() - interval '7 days');
-  perform app.say_in_project(a, pa, 'a real message today');
+  perform app.say_in_project(a, pa, 'a real message today', p_by => app.office_actor(a));
   set local application_name = 'psql harness';
-  perform app.say_in_project(a, pa, 'a harness message today');
+  perform app.say_in_project(a, pa, 'a harness message today', p_by => app.office_actor(a));
   set local application_name = 'PostgREST proof';
   insert into public.project_events (office_id, project_id, title, starts_at, ends_at, origin_channel, created_by)
     values (a, pa, 'Dated kickoff', now(), now() + interval '1 hour', 'teamhq', 'proof');
@@ -66,7 +66,7 @@ begin
   -- a project of another office is one that does not exist
   if (select count(*) from app.project_search(a, q, pb, 50)) <> 0 then raise exception 'scoped to a foreign project'; end if;
   -- a busy day (1129): twenty-five messages do not push the project created that day off a list of twenty
-  perform app.say_in_project(a, pa, 'busy message ' || g) from generate_series(1, 25) g;
+  perform app.say_in_project(a, pa, 'busy message ' || g, p_by => app.office_actor(a)) from generate_series(1, 25) g;
   if (select count(*) from app.project_search(a, q, pa, 20) where kind = 'message') < 15 then raise exception 'control: the busy day has its messages'; end if;
   if (select kind from app.project_search(a, q, pa, 20) limit 1) <> 'project' then raise exception 'the project created that day is not first on a busy day'; end if;
   raise notice 'PASS 08-search-by-date';

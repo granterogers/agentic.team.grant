@@ -238,12 +238,11 @@ check(
 // itself enforces (every action that carries the answering person) and what a machine may.
 {
   // Actions that carry no `by`: the database never asks who is deciding, so a test member must not reach them.
+  // #390 (1136) moved twelve actions OUT of this list: credentials, disconnect, forget_google, project_instruction,
+  // project_staff, automation_create/set/remove, undo, suggestion_decide, proposal_decide and lesson_retract now carry
+  // `by`, and their functions ask (a test principal is refused on real data: scripts/isolated/authority-setters-390.ts).
+  // The five that change something shared by the deployment are still refused at the door, below.
   const NO_BY: [string, Record<string, unknown>][] = [
-    ['set_google_secret', { p_secret: 'x' }],
-    ['set_google_credentials', { p_client_id: 'x', p_client_secret: 'y' }],
-    ['set_slack_credentials', { p_bot_token: 'x' }],
-    ['disconnect', { p_service: 'notion' }],
-    ['forget_google', {}],
     ['register_connector', { p_name: 'x', p_endpoint: 'https://example.com' }],
     ['revoke_connector', { p_provider: 'x' }],
     ['offer_connector_tool', { p_provider: 'x', p_tool: 'y' }],
@@ -255,13 +254,6 @@ check(
     ['staff_update', { p_slug: 'chief-of-staff' }],
     ['staff_retire', { p_slug: 'nobody' }],
     ['bot_assign', { p_username: 'x' }],
-    ['project_instruction', { p_slug: 'x', p_staff_slug: 'y' }],
-    ['project_staff', { p_slug: 'x' }],
-    ['automation_create', { p_project: realProject }],
-    ['undo', { p_action_id: ZERO }],
-    ['suggestion_decide', { p_suggestion: ZERO, p_decision: 'accept' }],
-    ['proposal_decide', { p_proposal: ZERO, p_decision: 'approve' }],
-    ['lesson_retract', { p_lesson: ZERO }],
     ['routing_set', { p_phrase: 'x' }],
     // 'attach' carries the answering person since 0641 (a Notion connection is his act); policy-notion.ts drives it.
   ]
@@ -275,6 +267,25 @@ check(
     'a TEST member cannot reach any action whose function never asks who is deciding',
     refused === NO_BY.length,
     `${String(refused)} of ${String(NO_BY.length)} refused`,
+  )
+  // #390: the deployment's own settings now carry `by`, and a test member is still turned away at the door.
+  const SHARED: [string, Record<string, unknown>][] = [
+    ['set_google_secret', { p_secret: 'x' }],
+    ['set_google_credentials', { p_client_id: 'x', p_secret: 'y' }],
+    ['set_slack_credentials', { p_bot_token: 'x', p_signing_secret: 'y' }],
+    ['disconnect', { p_service: 'notion' }],
+    ['forget_google', {}],
+  ]
+  let turnedAway = 0
+  for (const [action, args] of SHARED) {
+    const r = await act(S_HARNESS, action, args)
+    if (r.status === 403) turnedAway += 1
+    else console.log(`  ${action}: http ${String(r.status)} ${JSON.stringify(r.body).slice(0, 80)}`)
+  }
+  check(
+    'a TEST member is turned away at the door from every setting the whole deployment shares (#390)',
+    turnedAway === SHARED.length,
+    `${String(turnedAway)} of ${String(SHARED.length)} refused`,
   )
   // A test member MAY drop a file into a TEST project (Run 4, Phase 0: the upload suite has no other writer), and may
   // not into a real one: refused by the fixture rule, in its own words - not by the person gate.

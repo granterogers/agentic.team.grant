@@ -61,7 +61,9 @@ try {
   const harness = String((await one(`select app.office_actor(${lit(T)}::uuid) as a`)).a)
   const otherKey = `person-b-390-${run}`
   const otherEmail = `person.b.${run}@example.invalid`
-  await db.execute(`insert into auth.users (id, email) values (gen_random_uuid(), ${lit(otherEmail)})`)
+  await db.execute(
+    `insert into auth.users (id, email) values (gen_random_uuid(), ${lit(otherEmail)})`,
+  )
   const B = String(
     asJson(
       (
@@ -98,7 +100,9 @@ try {
         ).v,
       ).project_id,
     )
-    const slug = String((await one(`select slug from public.projects where project_id = ${lit(id)}::uuid`)).slug)
+    const slug = String(
+      (await one(`select slug from public.projects where project_id = ${lit(id)}::uuid`)).slug,
+    )
     return { id, slug }
   }
   const P = await project(G, `Authority 390 real ${run}`)
@@ -107,7 +111,11 @@ try {
     `select (select is_fixture from public.projects where project_id = ${lit(P.id)}::uuid) as p,
             (select is_fixture from public.projects where project_id = ${lit(F.id)}::uuid) as f`,
   )
-  check('the real project is real and the fixture is a fixture', fx.p === false && fx.f === true, JSON.stringify(fx))
+  check(
+    'the real project is real and the fixture is a fixture',
+    fx.p === false && fx.f === true,
+    JSON.stringify(fx),
+  )
 
   const ins = async (sql: string) => String((await one(sql)).v)
   const job = await ins(
@@ -170,12 +178,14 @@ try {
     },
     {
       name: 'app.decline_tool',
-      sql: (w) => `app.decline_tool(${lit(G)}::uuid, ${lit(reqDecline)}::uuid, ${by(w)}, 'not one we need just now')`,
+      sql: (w) =>
+        `app.decline_tool(${lit(G)}::uuid, ${lit(reqDecline)}::uuid, ${by(w)}, 'not one we need just now')`,
       state: `select state from public.tool_requests where request_id = ${lit(reqDecline)}::uuid`,
     },
     {
       name: 'app.hq_staff_tool_set',
-      sql: (w) => `app.hq_staff_tool_set(${lit(G)}::uuid, 'finance-director', 'web.search', true, ${by(w)})`,
+      sql: (w) =>
+        `app.hq_staff_tool_set(${lit(G)}::uuid, 'finance-director', 'web.search', true, ${by(w)})`,
       state: `select count(*) from public.staff_tools where office_id = ${lit(G)}::uuid and staff_slug = 'finance-director' and tool = 'web.search'`,
     },
     {
@@ -185,17 +195,20 @@ try {
     },
     {
       name: 'app.hq_autonomy_set',
-      sql: (w) => `app.hq_autonomy_set(${lit(G)}::uuid, 'suggest', ${lit(P.id)}::uuid, ${by(w)}, 'proof')`,
+      sql: (w) =>
+        `app.hq_autonomy_set(${lit(G)}::uuid, 'suggest', ${lit(P.id)}::uuid, ${by(w)}, 'proof')`,
       state: `select count(*) from public.autonomy_settings where office_id = ${lit(G)}::uuid`,
     },
     {
       name: 'app.say_in_project',
-      sql: (w) => `app.say_in_project(${lit(G)}::uuid, ${lit(P.id)}::uuid, 'hello from the proof', p_by => ${by(w)})`,
+      sql: (w) =>
+        `app.say_in_project(${lit(G)}::uuid, ${lit(P.id)}::uuid, 'hello from the proof', p_by => ${by(w)})`,
       state: `select count(*) from public.inbound_commands where office_id = ${lit(G)}::uuid`,
     },
     {
       name: 'app.send_to_agent',
-      sql: (w) => `app.send_to_agent(${lit(G)}::uuid, 'document', ${lit(doc)}::uuid, 'summarise', p_by => ${by(w)})`,
+      sql: (w) =>
+        `app.send_to_agent(${lit(G)}::uuid, 'document', ${lit(doc)}::uuid, 'summarise', p_by => ${by(w)})`,
       state: `select count(*) from public.inbound_commands where office_id = ${lit(G)}::uuid`,
     },
     {
@@ -212,22 +225,26 @@ try {
     },
     {
       name: 'app.decide_output',
-      sql: (w) => `app.decide_output(${lit(G)}::uuid, ${lit(output)}::uuid, 'rejected', 'not this one', ${by(w)})`,
+      sql: (w) =>
+        `app.decide_output(${lit(G)}::uuid, ${lit(output)}::uuid, 'rejected', 'not this one', ${by(w)})`,
       state: `select reviewer_status::text from public.outputs where output_id = ${lit(output)}::uuid`,
     },
     {
       name: 'app.decide_proposal',
-      sql: (w) => `app.decide_proposal(${lit(G)}::uuid, ${lit(proposal)}::uuid, 'declined', 'not now', ${by(w)})`,
+      sql: (w) =>
+        `app.decide_proposal(${lit(G)}::uuid, ${lit(proposal)}::uuid, 'declined', 'not now', ${by(w)})`,
       state: `select state from public.proposals where proposal_id = ${lit(proposal)}::uuid`,
     },
     {
       name: 'app.decide_suggestion',
-      sql: (w) => `app.decide_suggestion(${lit(G)}::uuid, ${lit(suggestion)}::uuid, false, ${by(w)})`,
+      sql: (w) =>
+        `app.decide_suggestion(${lit(G)}::uuid, ${lit(suggestion)}::uuid, false, ${by(w)})`,
       state: `select state from public.suggestions where suggestion_id = ${lit(suggestion)}::uuid`,
     },
     {
       name: 'app.retract_lesson',
-      sql: (w) => `app.retract_lesson(${lit(G)}::uuid, ${lit(lesson)}::uuid, 'no longer true', ${by(w)})`,
+      sql: (w) =>
+        `app.retract_lesson(${lit(G)}::uuid, ${lit(lesson)}::uuid, 'no longer true', ${by(w)})`,
       state: `select count(*) from public.lessons where supersedes = ${lit(lesson)}::uuid`,
     },
     {
@@ -243,13 +260,15 @@ try {
     },
     {
       name: 'app.hq_set_google_credentials',
-      sql: (w) => `app.hq_set_google_credentials('390.apps.googleusercontent.com', 'GOCSPX-proof390b', ${by(w)})`,
+      sql: (w) =>
+        `app.hq_set_google_credentials('390.apps.googleusercontent.com', 'GOCSPX-proof390b', ${by(w)})`,
       state: `select value::text from public.system_config where key = 'google.client_id'`,
       deployment: true,
     },
     {
       name: 'app.hq_set_slack_credentials',
-      sql: (w) => `app.hq_set_slack_credentials(${lit(G)}::uuid, 'xoxb-1-2-3', repeat('a', 32), ${by(w)})`,
+      sql: (w) =>
+        `app.hq_set_slack_credentials(${lit(G)}::uuid, 'xoxb-1-2-3', repeat('a', 32), ${by(w)})`,
     },
     {
       name: 'app.hq_forget_google',
@@ -262,7 +281,8 @@ try {
     },
     {
       name: 'app.set_project_staff',
-      sql: (w) => `app.set_project_staff(${lit(G)}::uuid, ${lit(P.slug)}, 'finance-director', true, ${by(w)})`,
+      sql: (w) =>
+        `app.set_project_staff(${lit(G)}::uuid, ${lit(P.slug)}, 'finance-director', true, ${by(w)})`,
       state: `select count(*) from public.project_staff where project_id = ${lit(P.id)}::uuid`,
     },
     {
@@ -279,7 +299,8 @@ try {
     },
   ]
 
-  const before = async (d: Door) => (d.state === undefined ? null : JSON.stringify(await rows(d.state)))
+  const before = async (d: Door) =>
+    d.state === undefined ? null : JSON.stringify(await rows(d.state))
   const strangers: { label: string; who: string | null; deploymentOnly?: true }[] = [
     { label: 'nobody (null)', who: null },
     { label: 'nobody (blank)', who: '  ' },
@@ -293,7 +314,11 @@ try {
       const was = await before(d)
       const r = await call(`select ${d.sql(s.who)}`)
       const now = await before(d)
-      check(`${d.name}: ${s.label} is refused and nothing changes`, refused(r) && was === now, show(r))
+      check(
+        `${d.name}: ${s.label} is refused and nothing changes`,
+        refused(r) && was === now,
+        show(r),
+      )
     }
     const r = await call(`select ${d.sql(own)}`)
     check(
@@ -326,25 +351,41 @@ try {
     for (const s of strangers) {
       const was = JSON.stringify(await rows(state))
       const r = await call(`select ${sql(s.who)}`)
-      check(`${name}: ${s.label} is refused and nothing changes`, refused(r) && was === JSON.stringify(await rows(state)), show(r))
+      check(
+        `${name}: ${s.label} is refused and nothing changes`,
+        refused(r) && was === JSON.stringify(await rows(state)),
+        show(r),
+      )
     }
     const r = await call(`select ${sql(own)}`)
     check(`${name}: control - the office's own person is not refused`, r.ok === true, show(r))
   }
 
   // ---- the gateway's doors: a public wrapper called with no principal is refused, with one the person is not ----------
-  const pub = await call(`select public.decide_proposal(${lit(G)}::uuid, ${lit(proposal)}::uuid, 'open')`)
-  check('public.decide_proposal with no p_by (an old gateway) is refused by name', refused(pub), show(pub))
+  const pub = await call(
+    `select public.decide_proposal(${lit(G)}::uuid, ${lit(proposal)}::uuid, 'open')`,
+  )
+  check(
+    'public.decide_proposal with no p_by (an old gateway) is refused by name',
+    refused(pub),
+    show(pub),
+  )
   const pubUndo = await call(`select public.hq_undo(${lit(G)}::uuid, ${lit(undo)})`)
   check('public.hq_undo with no p_by is refused by name', refused(pubUndo), show(pubUndo))
-  const pubOk = await call(`select public.decide_proposal(${lit(G)}::uuid, ${lit(proposal)}::uuid, 'open', null, ${lit(own)})`)
-  check('control: public.decide_proposal with the person passes through', pubOk.ok === true, show(pubOk))
+  const pubOk = await call(
+    `select public.decide_proposal(${lit(G)}::uuid, ${lit(proposal)}::uuid, 'open', null, ${lit(own)})`,
+  )
+  check(
+    'control: public.decide_proposal with the person passes through',
+    pubOk.ok === true,
+    show(pubOk),
+  )
 
   // ---- a test principal keeps exactly the reach it had: test traffic -------------------------------------------------
   const tStaff = await call(
     `select app.set_project_staff(${lit(T)}::uuid, ${lit(F.slug)}, 'finance-director', true, ${lit(harness)})`,
   )
-  check('the test principal may change a FIXTURE project\'s team', tStaff.ok === true, show(tStaff))
+  check("the test principal may change a FIXTURE project's team", tStaff.ok === true, show(tStaff))
   const tSay = await call(
     `select app.say_in_project(${lit(T)}::uuid, ${lit(F.id)}::uuid, 'a test question', p_by => ${lit(harness)})`,
   )
@@ -369,7 +410,11 @@ try {
   const tReal = await call(
     `select app.set_project_staff(${lit(T)}::uuid, ${lit(F.slug)}, 'finance-director', true, ${lit(otherKey)})`,
   )
-  check('a person of another office cannot change the test office either', refused(tReal), show(tReal))
+  check(
+    'a person of another office cannot change the test office either',
+    refused(tReal),
+    show(tReal),
+  )
 
   // ---- pg_proc: nothing fills a principal in, the old signatures are gone, the grants are as they were ----------------
   const defaulted = await rows(`
@@ -378,7 +423,7 @@ try {
      where n.nspname in ('app', 'public') and p.prokind in ('f', 'p')
        and pg_get_function_arguments(p.oid) ~ '\\mp_(by|who|actor|answered_by|decided_by|requested_by)\\M[^,]*DEFAULT '''`)
   check(
-    'no principal argument of any app or public function has a default value (none is \'grant\')',
+    "no principal argument of any app or public function has a default value (none is 'grant')",
     defaulted.length === 0,
     defaulted.map((r) => r.f).join(', ') || 'none',
   )
@@ -389,7 +434,9 @@ try {
        and pg_get_function_arguments(p.oid) ~ 'DEFAULT ''grant'''`)
   check(
     "the only argument anywhere still defaulting to 'grant' is add_project_alias's source label (not a principal)",
-    grantDefault.every((r) => r.f === 'app.add_project_alias' && /p_source text DEFAULT 'grant'/.test(r.a)),
+    grantDefault.every(
+      (r) => r.f === 'app.add_project_alias' && /p_source text DEFAULT 'grant'/.test(r.a),
+    ),
     grantDefault.map((r) => r.f).join(', ') || 'none',
   )
   const converted = doors.map((d) => d.name).concat(['app.set_automation', 'app.remove_automation'])
@@ -431,16 +478,29 @@ try {
   const pubNoService = acl.filter((r) => String(r.f).startsWith('public.') && !r.service)
   check(
     `the grants: no browser role reaches any of the ${String(acl.length)} functions, the app ones are the owner's, the public ones the gateway's`,
-    acl.length >= 40 && browser.length === 0 && appService.length === 0 && pubNoService.length === 0,
-    JSON.stringify({ browser: browser.map((r) => r.f), appService: appService.map((r) => r.f), pubNoService: pubNoService.map((r) => r.f) }),
+    acl.length >= 40 &&
+      browser.length === 0 &&
+      appService.length === 0 &&
+      pubNoService.length === 0,
+    JSON.stringify({
+      browser: browser.map((r) => r.f),
+      appService: appService.map((r) => r.f),
+      pubNoService: pubNoService.map((r) => r.f),
+    }),
   )
 
   // ---- sabotage: the proof can fail. The office check is taken out of one function, then put back --------------------
   await db.execute('savepoint sabotage')
   const def = String(
-    (await one(`select pg_get_functiondef('app.set_project_instruction(uuid,text,text,text,text)'::regprocedure) as d`)).d,
+    (
+      await one(
+        `select pg_get_functiondef('app.set_project_instruction(uuid,text,text,text,text)'::regprocedure) as d`,
+      )
+    ).d,
   )
-  const block = def.match(/ {2}-- 1136 \(#390\): judged by the project[^\n]*\n {2}if app\.office_authority_refusal[\s\S]*?end if;\n/)
+  const block = def.match(
+    / {2}-- 1136 \(#390\): judged by the project[^\n]*\n {2}if app\.office_authority_refusal[\s\S]*?end if;\n/,
+  )
   check('sabotage: the office check is found in app.set_project_instruction', block !== null)
   if (block !== null) {
     await db.execute(def.replace(block[0], ''))
@@ -448,7 +508,7 @@ try {
       `select app.set_project_instruction(${lit(G)}::uuid, ${lit(P.slug)}, 'strategy-director', 'Written by a stranger to this office.', ${lit(otherKey)})`,
     )
     check(
-      'sabotage: with the check removed the other office\'s person is ACCEPTED, so the check above would go red',
+      "sabotage: with the check removed the other office's person is ACCEPTED, so the check above would go red",
       !refused(sab) && sab.ok === true,
       show(sab),
     )
@@ -456,7 +516,11 @@ try {
     const back = await call(
       `select app.set_project_instruction(${lit(G)}::uuid, ${lit(P.slug)}, 'strategy-director', 'Written by a stranger to this office.', ${lit(otherKey)})`,
     )
-    check('sabotage: restored, the other office\'s person is refused again', refused(back), show(back))
+    check(
+      "sabotage: restored, the other office's person is refused again",
+      refused(back),
+      show(back),
+    )
   }
 } finally {
   await db.execute('rollback')

@@ -211,6 +211,11 @@ export const EXTENDED: readonly Proof[] = [
   p('channel-options', 3, 'the channel question offers only channels that exist'),
   p('authority-characterization', 14, 'the authority matrix as it stands today (characterisation)'),
   p(
+    'authority-setters-390',
+    130,
+    "every door that decides (tool reach, autonomy, saying, outputs, proposals, suggestions, lessons, undo, credentials, disconnects, project staff and briefs, automations, browser sessions) is told who decided and refuses no one, a stranger, another office's person and a test principal on real data; no principal has a default; a check with the office test removed is shown accepting another office's person (sabotage control) (#390)",
+  ),
+  p(
     'mixed-turns',
     14,
     'a message carrying several intents is each handled, and the rule inside it is stored whole',

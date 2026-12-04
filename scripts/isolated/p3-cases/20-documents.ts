@@ -21,6 +21,9 @@ export async function cases(c: Ctx): Promise<void> {
   const { A, B, canary } = c
   const S = 'service_role'
   const q = (v: string) => lit(v)
+  // #390: a door that decides is told the person who decided, as the gateway tells it
+  const pA = lit(c.person.A)
+  const pB = lit(c.person.B)
   const nobody = c.nobody()
   const uid = () => crypto.randomUUID()
 
@@ -318,7 +321,8 @@ export async function cases(c: Ctx): Promise<void> {
   await same('hq_output', (id) => `select public.hq_output(${q(A)}, '${id}')`, b.output)
   await same(
     'decide_output',
-    (id) => `select public.decide_output(${q(A)}, '${id}', 'rejected', 'a good enough reason')`,
+    (id) =>
+      `select public.decide_output(${q(A)}, '${id}', 'rejected', 'a good enough reason', ${pA})`,
     b.output,
   )
   await same('import_output', (id) => `select public.import_output(${q(A)}, '${id}')`, b.output)
@@ -331,12 +335,12 @@ export async function cases(c: Ctx): Promise<void> {
   await same(
     'send_to_agent',
     (id) =>
-      `select public.send_to_agent(${q(A)}, 'document', '${id}', 'summarise', null, null, null, 'grant')`,
+      `select public.send_to_agent(${q(A)}, 'document', '${id}', 'summarise', null, null, null, ${pA})`,
   )
   await same(
     'send_to_agent (a second thing)',
     (id) =>
-      `select public.send_to_agent(${q(A)}, 'document', '${a.doc1}', 'summarise', null, '${id}', null, 'grant')`,
+      `select public.send_to_agent(${q(A)}, 'document', '${a.doc1}', 'summarise', null, '${id}', null, ${pA})`,
   )
   const bShelf = await one(
     `select collection_id from public.collections where project_id = '${b.project}' limit 1`,
@@ -344,7 +348,7 @@ export async function cases(c: Ctx): Promise<void> {
   await same(
     'send_to_agent (a collection)',
     (id) =>
-      `select public.send_to_agent(${q(A)}, 'collection', '${id}', 'summarise', null, null, null, 'grant')`,
+      `select public.send_to_agent(${q(A)}, 'collection', '${id}', 'summarise', null, null, null, ${pA})`,
     bShelf,
   )
   const bRef = uid()
@@ -469,13 +473,15 @@ export async function cases(c: Ctx): Promise<void> {
     "A renames A's document and is offered an undo",
     c.json(renamed).slice(0, 80),
   )
-  const crossUndo = c.json(await svc(`select public.hq_undo(${q(B)}, '${renamed.undo ?? ''}')`))
+  const crossUndo = c.json(
+    await svc(`select public.hq_undo(${q(B)}, '${renamed.undo ?? ''}', ${pB})`),
+  )
   c.check(
-    crossUndo === c.json(await svc(`select public.hq_undo(${q(B)}, '${nobody}')`)),
+    crossUndo === c.json(await svc(`select public.hq_undo(${q(B)}, '${nobody}', ${pB})`)),
     "B cannot undo A's rename and cannot tell it exists",
     crossUndo.slice(0, 80),
   )
-  const undone = (await svc(`select public.hq_undo(${q(A)}, '${renamed.undo ?? ''}')`)) as {
+  const undone = (await svc(`select public.hq_undo(${q(A)}, '${renamed.undo ?? ''}', ${pA})`)) as {
     ok?: boolean
   }
   const nameNow = await one(`select title from public.documents where document_id = '${a.doc2}'`)
@@ -496,7 +502,7 @@ export async function cases(c: Ctx): Promise<void> {
     "A moves A's document to A's other project",
     c.json(moved).slice(0, 80),
   )
-  const movedBack = (await svc(`select public.hq_undo(${q(A)}, '${moved.undo ?? ''}')`)) as {
+  const movedBack = (await svc(`select public.hq_undo(${q(A)}, '${moved.undo ?? ''}', ${pA})`)) as {
     ok?: boolean
   }
   c.check(
@@ -513,7 +519,7 @@ export async function cases(c: Ctx): Promise<void> {
   const sup = (await svc(
     `select public.hq_document_supersede(${q(A)}, '${a.doc2}', '${a.doc1}')`,
   )) as { superseded?: boolean; undo?: string }
-  const supBack = (await svc(`select public.hq_undo(${q(A)}, '${sup.undo ?? ''}')`)) as {
+  const supBack = (await svc(`select public.hq_undo(${q(A)}, '${sup.undo ?? ''}', ${pA})`)) as {
     ok?: boolean
   }
   c.check(
@@ -611,7 +617,7 @@ export async function cases(c: Ctx): Promise<void> {
     c.json(imp).slice(0, 80),
   )
   const dec = (await svc(
-    `select public.decide_output(${q(A)}, '${a.output}', 'pending', null)`,
+    `select public.decide_output(${q(A)}, '${a.output}', 'pending', null, ${pA})`,
   )) as { ok?: boolean }
   c.check(dec.ok === true, 'decide_output works for the owner', c.json(dec))
   const linked = (await svc(
@@ -659,7 +665,7 @@ export async function cases(c: Ctx): Promise<void> {
     c.json(rec).slice(0, 80),
   )
   const sent = (await svc(
-    `select public.send_to_agent(${q(A)}, 'document', '${a.doc1}', 'summarise', null, null, null, 'grant')`,
+    `select public.send_to_agent(${q(A)}, 'document', '${a.doc1}', 'summarise', null, null, null, ${pA})`,
   )) as { ok?: boolean; job?: string }
   const cmdOffice =
     sent.ok === true
@@ -690,7 +696,10 @@ export async function cases(c: Ctx): Promise<void> {
       (o) => `select public.approve_document(${o}, '${a.doc1}', null, null, null, null, 'grant')`,
     ],
     ['awaiting_review', (o) => `select * from public.awaiting_review(${o}, '${a.project}')`],
-    ['decide_output', (o) => `select public.decide_output(${o}, '${a.output}', 'pending')`],
+    [
+      'decide_output',
+      (o) => `select public.decide_output(${o}, '${a.output}', 'pending', null, ${pA})`,
+    ],
     ['discard_document', (o) => `select public.discard_document(${o}, '${a.doc1}', null, 'grant')`],
     ['hq_artifacts', (o) => `select public.hq_artifacts(${o})`],
     [
@@ -731,7 +740,8 @@ export async function cases(c: Ctx): Promise<void> {
     ['rename_document', (o) => `select public.rename_document(${o}, '${a.doc1}', 'x')`],
     [
       'send_to_agent',
-      (o) => `select public.send_to_agent(${o}, 'document', '${a.doc1}', 'summarise')`,
+      (o) =>
+        `select public.send_to_agent(${o}, 'document', '${a.doc1}', 'summarise', null, null, null, ${pA})`,
     ],
     ['studio_document', (o) => `select public.studio_document(${o}, '${a.doc1}')`],
     ['studio_search', (o) => `select * from public.studio_search(${o}, 'zebra')`],

@@ -1,0 +1,46 @@
+# ADR-0082: a door that decides asks who decided, and no function fills a principal in
+
+- Status: accepted, 4 December 2026 (issue #390)
+- Migrations: `1135_a_door_that_decides_accepts_the_person_who_decided.sql` (step 1),
+  `1136_a_door_that_decides_asks_who_decided.sql` (step 2)
+- Proof: `scripts/isolated/authority-setters-390.ts` (extended tier), plus the isolated and p3 suites updated to name
+  who is acting
+
+## Context
+
+Run 3 (#385) put the database's own principal check on the functions through which a person answers a question,
+grants reach or speaks. Sixteen other doors that decide something were still guarded only by the gateway: the
+gateway required a signed-in person, but the function never asked who. Fourteen functions also filled in a missing
+principal themselves with `coalesce(p_by, app.office_actor(p_office))`. That is a default principal under another
+name, the anti-pattern 0608 removed for `'grant'`.
+
+## Decision
+
+1. **Every deciding door takes `p_by` and asks.** These are: decide output, proposal or suggestion; retract a lesson;
+   undo; tool approve, decline and revoke; staff tools; autonomy; say in project; send to agent; browser session;
+   Google, Slack and disconnect credentials; project staff and instruction; automations. Each refuses a missing or
+   unknown principal, a sample visitor, a test principal outside test traffic, and anyone who is not the office's own
+   person, through `app.office_authority_refusal` (1135). Each asks with the job or project it can prove. The two
+   deployment-wide Google credential setters ask `app.deployment_authority_refusal`, which means the deployment's
+   operator.
+2. **No function fills a principal in.** A caller names who is acting or is refused.
+3. **The gateway supplies the principal.** `hq-api` has `by: 'p_by'` on the sixteen actions, so it sends the verified
+   principal and throws away anything a page sent under that name.
+4. **Order of release: 1135, deploy hq-api, 1136.** 1135 makes the functions *accept* `p_by`, and the old gateway keeps
+   working. The deploy sends it. 1136 makes the functions *require* it and drops the old overloads. No point in
+   between is less safe than before. Applying 1136 before the deploy would refuse the sixteen actions by name, but
+   it would not open anything.
+5. **A test principal keeps exactly its old reach: test traffic only.** Two narrow cases keep 0614's reading:
+   - a tool grant or revoke for a staff member whose slug is a harness label;
+   - retracting a lesson the database marks `is_fixture`.
+
+## Consequences
+
+- The worker's `app.retract_lesson` call passes the principal of the job's requester (`requested_by`'s subject).
+  Measured on production over the 14 days before release, every channel a person sends from (teamhq, voice,
+  telegram) resolved to a known principal. Duty jobs do not resolve, and they do not teach.
+- Still open under #390:
+  - the scope-5 functions;
+  - the `'grant'` fallbacks in `app.ci_reserve` and `project_restore`;
+  - the `'grant'` fallback for `learnedBy` in `src/handlers/instruction.ts` (a job with no requester recorded). On
+    any office but the operator's, that fallback is now refused rather than written under the wrong name.

@@ -5,7 +5,7 @@
  */
 import { readdirSync } from 'node:fs'
 import { isolated } from './guard.ts'
-import { context } from './p3-app-lib.ts'
+import { context, forgetPeople } from './p3-app-lib.ts'
 
 const target = process.argv[2] ?? 'p3_attack'
 if (!/^p3_attack/.test(target)) {
@@ -27,6 +27,7 @@ for (const f of readdirSync(dir)
     ctx.check(false, `${f}: the cases ran to the end`, String((e as Error).message).slice(0, 300))
   }
 }
+await forgetPeople(db)
 await db.end()
 let failed = 0
 for (const r of results) {

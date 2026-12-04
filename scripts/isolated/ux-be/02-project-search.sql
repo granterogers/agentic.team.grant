@@ -22,9 +22,9 @@ begin
            (a, pa, null, 'My note', 'note', 'my zyxqdoc note', repeat('2',64), 15, now(), 'you'),
            (b, pb, null, 'Foreign doc', 'note', 'foreign zyxqdoc', repeat('3',64), 15, now(), 'you');
   -- chat: a real turn, and a harness turn
-  cmd := app.say_in_project(a, pa, 'please look at zyxqchat for me');
+  cmd := app.say_in_project(a, pa, 'please look at zyxqchat for me', p_by => app.office_actor(a));
   set local application_name = 'psql harness';
-  perform app.say_in_project(a, pa, 'harness zyxqchat');
+  perform app.say_in_project(a, pa, 'harness zyxqchat', p_by => app.office_actor(a));
   set local application_name = 'PostgREST proof';
   -- research answer
   insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority)

@@ -10,6 +10,9 @@ export async function cases(c: Ctx): Promise<void> {
   const { A, B, canary } = c
   const S = 'service_role'
   const q = (office: string) => lit(office)
+  // #390: an undo is decided by a person, named as the gateway names them
+  const pA = lit(c.person.A)
+  const pB = lit(c.person.B)
   const SHARED_EMAIL = `shared-${canary.A.slice(-6)}@example.test`
   const TAG = canary.A.slice(-8).toLowerCase()
   const SLUG = `ctc-shared-${TAG}`
@@ -336,7 +339,11 @@ export async function cases(c: Ctx): Promise<void> {
       `select public.hq_contact_labels_set(${q(A)}, '${addA.id}', jsonb_build_array('${id}'::text))`,
     labB.label,
   )
-  await same('hq_undo of an action id', (id) => `select public.hq_undo(${q(A)}, '${id}')`, nobody)
+  await same(
+    'hq_undo of an action id',
+    (id) => `select public.hq_undo(${q(A)}, '${id}', ${pA})`,
+    nobody,
+  )
   c.check(
     bBefore === (await contactState(B)),
     "nothing of B's (contacts, labels, links) moved while A attacked",
@@ -411,13 +418,18 @@ export async function cases(c: Ctx): Promise<void> {
     "A can change A's contact and is offered an undo",
     c.json(upd).slice(0, 80),
   )
-  const crossUndo = c.json(await c.exec(S, `select public.hq_undo(${q(B)}, '${upd.undo ?? ''}')`))
+  const crossUndo = c.json(
+    await c.exec(S, `select public.hq_undo(${q(B)}, '${upd.undo ?? ''}', ${pB})`),
+  )
   c.check(
-    crossUndo === c.json(await c.exec(S, `select public.hq_undo(${q(B)}, '${c.nobody()}')`)),
+    crossUndo === c.json(await c.exec(S, `select public.hq_undo(${q(B)}, '${c.nobody()}', ${pB})`)),
     "B cannot undo A's contact change, and cannot tell it exists",
     crossUndo.slice(0, 80),
   )
-  const undoUpd = (await c.exec(S, `select public.hq_undo(${q(A)}, '${upd.undo ?? ''}')`)) as {
+  const undoUpd = (await c.exec(
+    S,
+    `select public.hq_undo(${q(A)}, '${upd.undo ?? ''}', ${pA})`,
+  )) as {
     ok?: boolean
   }
   const restored = (
@@ -435,7 +447,10 @@ export async function cases(c: Ctx): Promise<void> {
   )) as {
     undo?: string
   }
-  const undoArch = (await c.exec(S, `select public.hq_undo(${q(A)}, '${arch.undo ?? ''}')`)) as {
+  const undoArch = (await c.exec(
+    S,
+    `select public.hq_undo(${q(A)}, '${arch.undo ?? ''}', ${pA})`,
+  )) as {
     ok?: boolean
   }
   const archived = (
@@ -456,7 +471,10 @@ export async function cases(c: Ctx): Promise<void> {
     undo?: string
     ok?: boolean
   }
-  const undoRen = (await c.exec(S, `select public.hq_undo(${q(A)}, '${ren.undo ?? ''}')`)) as {
+  const undoRen = (await c.exec(
+    S,
+    `select public.hq_undo(${q(A)}, '${ren.undo ?? ''}', ${pA})`,
+  )) as {
     ok?: boolean
   }
   const labName = (
@@ -474,7 +492,10 @@ export async function cases(c: Ctx): Promise<void> {
   )) as {
     undo?: string
   }
-  const undoLset = (await c.exec(S, `select public.hq_undo(${q(A)}, '${lset.undo ?? ''}')`)) as {
+  const undoLset = (await c.exec(
+    S,
+    `select public.hq_undo(${q(A)}, '${lset.undo ?? ''}', ${pA})`,
+  )) as {
     ok?: boolean
   }
   const linksNow = (
@@ -494,7 +515,10 @@ export async function cases(c: Ctx): Promise<void> {
   )) as {
     undo?: string
   }
-  const undoFset = (await c.exec(S, `select public.hq_undo(${q(A)}, '${fset.undo ?? ''}')`)) as {
+  const undoFset = (await c.exec(
+    S,
+    `select public.hq_undo(${q(A)}, '${fset.undo ?? ''}', ${pA})`,
+  )) as {
     ok?: boolean
   }
   const fieldsNow = (
@@ -510,7 +534,10 @@ export async function cases(c: Ctx): Promise<void> {
     S,
     `select public.hq_contact_photo_set(${q(A)}, '${addA.id}', '${aProject}/contacts/${addA.id}.webp')`,
   )) as { undo?: string }
-  const undoPset = (await c.exec(S, `select public.hq_undo(${q(A)}, '${pset.undo ?? ''}')`)) as {
+  const undoPset = (await c.exec(
+    S,
+    `select public.hq_undo(${q(A)}, '${pset.undo ?? ''}', ${pA})`,
+  )) as {
     ok?: boolean
   }
   c.check(

@@ -371,7 +371,9 @@ check(
   typeof badState.error === 'string',
   JSON.stringify(badState),
 )
-const undone = json((await one(`select app.hq_undo(${O}, ${lit(String(dn.undo))}) as v`)).v)
+const undone = json(
+  (await one(`select app.hq_undo(${O}, ${lit(String(dn.undo))}, app.office_actor(${O})) as v`)).v,
+)
 observed('hq_undo of the done press', JSON.stringify(undone).slice(0, 200))
 
 const rep = await mine(

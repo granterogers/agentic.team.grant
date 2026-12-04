@@ -49,7 +49,7 @@ export async function cases(c: Ctx): Promise<void> {
   ] as const) {
     est[who] = (await c.exec(
       S,
-      `select public.browser_session_establish(${q(office)}, '${proj[who]}', ${lit(SITE)}, ${lit(`${c.canary[who]} read the trade prices`)}, ${lit(jar(who))})`,
+      `select public.browser_session_establish(${q(office)}, '${proj[who]}', ${lit(SITE)}, ${lit(`${c.canary[who]} read the trade prices`)}, ${lit(jar(who))}, ${lit(c.person[who])})`,
     )) as { ok?: boolean; session_id?: string; error?: string }
   }
   c.check(
@@ -185,13 +185,13 @@ export async function cases(c: Ctx): Promise<void> {
   const foreignEst = c.json(
     await c.exec(
       S,
-      `select public.browser_session_establish(${q(A)}, '${proj.B}', ${lit(SITE)}, ${lit('attacker wants to replace it')}, ${lit(jar('A'))})`,
+      `select public.browser_session_establish(${q(A)}, '${proj.B}', ${lit(SITE)}, ${lit('attacker wants to replace it')}, ${lit(jar('A'))}, ${lit(c.person.A)})`,
     ),
   )
   const missingEst = c.json(
     await c.exec(
       S,
-      `select public.browser_session_establish(${q(A)}, '${c.nobody()}', ${lit(SITE)}, ${lit('attacker wants to replace it')}, ${lit(jar('A'))})`,
+      `select public.browser_session_establish(${q(A)}, '${c.nobody()}', ${lit(SITE)}, ${lit('attacker wants to replace it')}, ${lit(jar('A'))}, ${lit(c.person.A)})`,
     ),
   )
   same('browser_session_establish', foreignEst, missingEst)
@@ -554,7 +554,7 @@ export async function cases(c: Ctx): Promise<void> {
     ['browser_sessions_for', `(%O, '${proj.A}')`],
     [
       'browser_session_establish',
-      `(%O, '${proj.A}', ${lit(SITE)}, 'a purpose that is long enough', '[1,2]')`,
+      `(%O, '${proj.A}', ${lit(SITE)}, 'a purpose that is long enough', '[1,2]', ${lit(c.person.A)})`,
     ],
     ['browser_session_forget', `(%O, '${c.nobody()}')`],
     ['hq_mcp', `(%O)`],

@@ -688,14 +688,17 @@ export async function cases(c: Ctx): Promise<void> {
   )
   const OP = 'only its operator'
   for (const [what, sql] of [
-    ['hq_disconnect', `select public.hq_disconnect(${q(A)}, 'slack')`],
-    ['hq_forget_google', `select public.hq_forget_google(${q(A)})`],
+    ['hq_disconnect', `select public.hq_disconnect(${q(A)}, 'slack', 'person-a')`],
+    ['hq_forget_google', `select public.hq_forget_google(${q(A)}, 'person-a')`],
     ['hq_forget_vikunja', `select public.hq_forget_vikunja(${q(A)})`],
     [
       'hq_set_vikunja',
       `select public.hq_set_vikunja(${q(A)}, 'https://tasks.example.com', 1, 'tk_abcdefabcdef', 'person-a')`,
     ],
-    ['hq_set_slack_credentials', `select public.hq_set_slack_credentials(${q(A)}, 'xoxb-1', 'a')`],
+    [
+      'hq_set_slack_credentials',
+      `select public.hq_set_slack_credentials(${q(A)}, 'xoxb-1', 'a', 'person-a')`,
+    ],
     ['hq_routing_set', `select public.hq_routing_set(${q(A)}, 'only_chief_speaks', 'true')`],
   ] as const) {
     const r = c.json(await c.exec(S, sql))
@@ -720,7 +723,13 @@ export async function cases(c: Ctx): Promise<void> {
     'nor any deployment setting',
     '',
   )
-  const opOk = c.json(await c.exec(S, `select public.hq_disconnect(${q(G)}, 'openrouter')`))
+  // #390: the operator is named as the person who decided (the office's own person, as the gateway names him)
+  const opKey = String(
+    ((await exec(`select app.office_actor(${q(G)}::uuid) as a`)).rows[0] as { a: string }).a,
+  )
+  const opOk = c.json(
+    await c.exec(S, `select public.hq_disconnect(${q(G)}, 'openrouter', ${q(opKey)})`),
+  )
   c.check(
     opOk.includes('OpenRouter is how the team thinks'),
     'the operator reaches the disconnect function (and it refuses openrouter on its own terms)',
@@ -729,7 +738,7 @@ export async function cases(c: Ctx): Promise<void> {
   const opSlack = c.json(
     await c.exec(
       S,
-      `select public.hq_set_slack_credentials(${q(G)}, 'not-a-token', 'not-a-secret')`,
+      `select public.hq_set_slack_credentials(${q(G)}, 'not-a-token', 'not-a-secret', ${q(opKey)})`,
     ),
   )
   c.check(

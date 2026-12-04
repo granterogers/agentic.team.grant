@@ -496,7 +496,7 @@ try {
   */
   const kept = await one(`
     select app.say_in_project(app.test_office(), app.unnamed_project(app.test_office()),
-      ${lit(`transport proof ${run}`)}, 'nobody-by-that-name') as v`)
+      ${lit(`transport proof ${run}`)}, 'nobody-by-that-name', p_by => app.office_actor(app.test_office())) as v`)
   /*
     `addressee_dropped` is the SLUG that was dropped, not a boolean. The first
     draft asserted `=== true` and reported "THE MESSAGE MAY HAVE BEEN LOST"

@@ -74,7 +74,7 @@ const send = async (
 ): Promise<Sent> => {
   const r = (
     await one(
-      `select public.send_to_agent(app.test_office(), ${lit(kind)}, ${lit(id)}::uuid, ${lit(action)}, ${extra}) as r`,
+      `select public.send_to_agent(app.test_office(), ${lit(kind)}, ${lit(id)}::uuid, ${lit(action)}, ${extra}, app.office_actor(app.test_office())) as r`,
     )
   ).r as Sent
   if (typeof r.job === 'string') jobs.push(r.job)

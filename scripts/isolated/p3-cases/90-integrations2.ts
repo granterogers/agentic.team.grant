@@ -504,7 +504,7 @@ export async function cases(c: Ctx): Promise<void> {
   ] as const) {
     const e = (await c.exec(
       S,
-      `select public.browser_session_establish(${q(office)}, '${proj[who]}', 'itg2.example.com', ${q(`${c.canary[who]} read the prices`)}, ${q(jar(who))})`,
+      `select public.browser_session_establish(${q(office)}, '${proj[who]}', 'itg2.example.com', ${q(`${c.canary[who]} read the prices`)}, ${q(jar(who))}, ${q(c.person[who])})`,
     )) as { session_id?: string }
     sess[who] = String(e.session_id)
   }

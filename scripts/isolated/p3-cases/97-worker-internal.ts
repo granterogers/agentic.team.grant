@@ -497,14 +497,27 @@ export async function cases(c: Ctx): Promise<void> {
     "none of those decisions changed B's requests or B's ledger",
     '',
   )
+  // #390: a label nobody admitted is refused as unknown, and a real person of ANOTHER office is refused as not this
+  // office's person; each is told the same thing about any request.
   const wrongActor = await outcome(
     `select app.approve_tool('${A}', '${reqA}', 'someone-else', null)`,
   )
+  const otherPerson = await outcome(
+    `select app.approve_tool('${A}', '${reqA}', ${lit(c.person.B)}, null)`,
+  )
   c.check(
-    wrongActor.includes('only the person this office belongs to') &&
-      (await alike((id) => `select app.approve_tool('${A}', '${id}', 'someone-else', null)`, reqB)),
+    wrongActor.includes('somebody the office does not know') &&
+      otherPerson.includes('not the person this office belongs to') &&
+      (await alike(
+        (id) => `select app.approve_tool('${A}', '${id}', 'someone-else', null)`,
+        reqB,
+      )) &&
+      (await alike(
+        (id) => `select app.approve_tool('${A}', '${id}', ${lit(c.person.B)}, null)`,
+        reqB,
+      )),
     "approve_tool: only the office's own person decides, and a stranger is told the same thing about any request",
-    wrongActor,
+    `${wrongActor} | ${otherPerson}`,
   )
   const approved = (await wq(
     `select app.approve_tool('${A}', '${reqA}', ${lit(actorA)}, null)`,

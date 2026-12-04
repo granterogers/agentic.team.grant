@@ -224,7 +224,7 @@ const reaches = async (what: string, job: string | null) => {
   const said = jsonOf(
     (
       await one(
-        `${DOOR} select app.say_in_project(app.operator_office(), ${lit(project)}::uuid, ${lit(`Legit chat ${run}`)}) as v`,
+        `${DOOR} select app.say_in_project(app.operator_office(), ${lit(project)}::uuid, ${lit(`Legit chat ${run}`)}, p_by => app.office_actor(app.operator_office())) as v`,
       )
     ).v,
   )
@@ -253,7 +253,7 @@ const reaches = async (what: string, job: string | null) => {
   const sent = jsonOf(
     (
       await one(
-        `${DOOR} select app.send_to_agent(app.operator_office(), 'document', ${lit(String(doc.id))}::uuid, 'review') as v`,
+        `${DOOR} select app.send_to_agent(app.operator_office(), 'document', ${lit(String(doc.id))}::uuid, 'review', p_by => app.office_actor(app.operator_office())) as v`,
       )
     ).v,
   )

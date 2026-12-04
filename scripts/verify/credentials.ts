@@ -151,7 +151,7 @@ console.log('the Google form, both boxes through one door (0377)')
   // the check above and be worse than a refusal.
   const r = await one(`
     begin;
-    select app.hq_set_google_credentials(${lit(GOOGLE_SECRET)}, ${lit(GOOGLE_ID)});
+    select app.hq_set_google_credentials(${lit(GOOGLE_SECRET)}, ${lit(GOOGLE_ID)}, app.office_actor(app.operator_office()));
     select (select value #>> '{}' from public.system_config where key = 'google.client_id') as id,
            (select count(*)::int from vault.secrets where name = 'google.client_secret') as sec;
     rollback;
@@ -203,7 +203,7 @@ console.log('the Google form, both boxes through one door (0377)')
   */
   const r = await one(`
     begin;
-    select app.hq_set_google_credentials(${lit(GOOGLE_SECRET)}, '');
+    select app.hq_set_google_credentials(${lit(GOOGLE_SECRET)}, '', app.office_actor(app.operator_office()));
     select coalesce((select value #>> '{}' from public.system_config
                       where key = 'google.client_id'), '') as id;
     rollback;

@@ -403,7 +403,13 @@ const s1 = { jobs: [] as string[], title: '', id: '' }
   const act = await one(
     `select action_id::text as id from public.undoable_actions where office_id = ${O} and kind = 'task.state' and description like ${lit(`${s1.title.slice(0, 40)}%`)} order by performed_at desc limit 1`,
   )
-  const undone = json((await one(`select app.hq_undo(${O}, ${lit(String(act?.id ?? ''))}) as v`)).v)
+  const undone = json(
+    (
+      await one(
+        `select app.hq_undo(${O}, ${lit(String(act?.id ?? ''))}, app.office_actor(${O})) as v`,
+      )
+    ).v,
+  )
   const back = await get(s1.id)
   check(
     'undoing the stop puts the series back whole: open, repeating, the same next time, one row',

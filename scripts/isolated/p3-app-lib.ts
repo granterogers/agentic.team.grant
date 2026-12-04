@@ -25,6 +25,8 @@ export type Ctx = {
   G: string
   T: string
   SYS: string
+  /** The person each of A and B speaks under (admitted for the whole run). */
+  person: { A: string; B: string }
   /** A canary for each office: text that must never reach the other. */
   canary: { A: string; B: string }
   /** Record a result. */
@@ -61,8 +63,27 @@ const stable = (v: unknown): string =>
 
 export const lit = (s: string): string => `'${s.replaceAll("'", "''")}'`
 
+/** The two people, by the key their office speaks under (#390: a door that decides is told who decided). */
+export const PERSON = { A: 'person-a', B: 'person-b' } as const
+const PERSON_EMAILS = `'person.a@example.invalid', 'person.b@example.invalid'`
+
+/** Admit the two people for the whole run, so every case file can name who decides; `forgetPeople` removes them. */
+const admitPeople = async (db: Db): Promise<void> => {
+  await db.execute(
+    `insert into public.office_members (email, owner_key, kind) values
+       ('person.a@example.invalid', ${lit(PERSON.A)}, 'person'), ('person.b@example.invalid', ${lit(PERSON.B)}, 'person')
+     on conflict (email) do nothing`,
+  )
+}
+
+/** The tidy for `admitPeople` (the P2 suite counts members), run once after every case file. */
+export const forgetPeople = async (db: Db): Promise<void> => {
+  await db.execute(`delete from public.office_members where email in (${PERSON_EMAILS})`)
+}
+
 export async function context(db: Db): Promise<{ ctx: Ctx; results: Result[] }> {
   const { A, B, G, T, SYS } = await prepare(db)
+  await admitPeople(db)
   const results: Result[] = []
   const ctx: Ctx = {
     db,
@@ -71,6 +92,7 @@ export async function context(db: Db): Promise<{ ctx: Ctx; results: Result[] }> 
     G,
     T,
     SYS,
+    person: PERSON,
     canary: {
       A: `CANARY-A-${Math.random().toString(36).slice(2, 10)}`,
       B: `CANARY-B-${Math.random().toString(36).slice(2, 10)}`,

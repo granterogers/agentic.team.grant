@@ -101,7 +101,7 @@ export async function cases(c: Ctx): Promise<void> {
     'my_task_add under a parent',
     (id) => `select public.my_task_add(${q(A)}, 'child', p_parent => '${id}')`,
   )
-  await same('hq_undo', (id) => `select public.hq_undo(${q(A)}, '${id}')`)
+  await same('hq_undo', (id) => `select public.hq_undo(${q(A)}, '${id}', ${q(c.person.A)})`)
   c.check(
     before === (await c.snapshot(B, ['tasks', 'projects', 'undoable_actions'])),
     "nothing of B's moved while A attacked",
@@ -139,13 +139,19 @@ export async function cases(c: Ctx): Promise<void> {
     undo?: string
   }
   c.check(typeof st.undo === 'string', "A can mark A's task done and is offered an undo", '')
-  const crossUndo = c.json(await c.exec(S, `select public.hq_undo(${q(B)}, '${st.undo ?? ''}')`))
+  const crossUndo = c.json(
+    await c.exec(S, `select public.hq_undo(${q(B)}, '${st.undo ?? ''}', ${q(c.person.B)})`),
+  )
   c.check(
-    crossUndo === c.json(await c.exec(S, `select public.hq_undo(${q(B)}, '${c.nobody()}')`)),
+    crossUndo ===
+      c.json(await c.exec(S, `select public.hq_undo(${q(B)}, '${c.nobody()}', ${q(c.person.B)})`)),
     "B cannot undo A's action, and cannot tell it exists",
     crossUndo.slice(0, 80),
   )
-  const ownUndo = (await c.exec(S, `select public.hq_undo(${q(A)}, '${st.undo ?? ''}')`)) as {
+  const ownUndo = (await c.exec(
+    S,
+    `select public.hq_undo(${q(A)}, '${st.undo ?? ''}', ${q(c.person.A)})`,
+  )) as {
     ok?: boolean
   }
   c.check(ownUndo.ok === true, "A can undo A's own action", c.json(ownUndo).slice(0, 80))

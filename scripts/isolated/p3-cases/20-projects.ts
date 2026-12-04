@@ -25,6 +25,9 @@ const DERIVED = [
 export async function cases(c: Ctx): Promise<void> {
   const { A, B, canary } = c
   const q = lit
+  // #390: a door that decides is told the person who decided, as the gateway tells it
+  const byA = `p_by => ${lit(c.person.A)}`
+  const byB = `p_by => ${lit(c.person.B)}`
   const run = async (sql: string): Promise<unknown> => c.exec(S, sql)
 
   // ---- who the two people are: a person office speaks under the key of its member --------------------------------------
@@ -83,10 +86,10 @@ export async function cases(c: Ctx): Promise<void> {
     `select public.add_project_reference(${q(B)}, 'shared', ${q(`https://b.example/${canary.B}`)}, ${q(`B ref ${canary.B}`)})`,
   )) as { ok?: boolean; reference?: string }
   const bAuto = (await run(
-    `select public.create_automation(${q(B)}, 'shared', ${q(`${canary.B} check the supplier prices every day please`)}, 1440)`,
+    `select public.create_automation(${q(B)}, 'shared', ${q(`${canary.B} check the supplier prices every day please`)}, 1440, ${byB})`,
   )) as { ok?: boolean; automation?: string }
   await run(
-    `select public.set_project_instruction(${q(B)}, 'shared', 'research-director', ${q(`${canary.B} brief for the research director`)})`,
+    `select public.set_project_instruction(${q(B)}, 'shared', 'research-director', ${q(`${canary.B} brief for the research director`)}, ${byB})`,
   )
   await run(`select public.hq_dashboard_layout_set(${q(B)}, 'shared', '[{"id":"b-panel"}]'::jsonb)`)
   await run(
@@ -205,7 +208,7 @@ export async function cases(c: Ctx): Promise<void> {
   await sameSlug(
     'create_automation',
     (s) =>
-      `select public.create_automation(${q(A)}, ${q(s)}, 'do the daily thing for the whole project please')`,
+      `select public.create_automation(${q(A)}, ${q(s)}, 'do the daily thing for the whole project please', ${byA})`,
   )
   await sameSlug('hq_attach', (s) => `select public.hq_attach(${q(A)}, ${q(s)}, 'upload', 'x-ref')`)
   await sameSlug(
@@ -222,12 +225,12 @@ export async function cases(c: Ctx): Promise<void> {
   )
   await sameSlug(
     'set_project_staff',
-    (s) => `select public.set_project_staff(${q(A)}, ${q(s)}, 'finance-director', false)`,
+    (s) => `select public.set_project_staff(${q(A)}, ${q(s)}, 'finance-director', false, ${byA})`,
   )
   await sameSlug(
     'set_project_instruction',
     (s) =>
-      `select public.set_project_instruction(${q(A)}, ${q(s)}, 'research-director', 'a brief long enough to count')`,
+      `select public.set_project_instruction(${q(A)}, ${q(s)}, 'research-director', 'a brief long enough to count', ${byA})`,
   )
   await sameSlug(
     'hq_dashboard_layout_set',
@@ -239,24 +242,24 @@ export async function cases(c: Ctx): Promise<void> {
   )
   await sameSlug(
     'set_automation',
-    (s) => `select public.set_automation(${q(A)}, ${q(`${s}-auto`)}, false)`,
+    (s) => `select public.set_automation(${q(A)}, ${q(`${s}-auto`)}, false, ${byA})`,
   )
   await sameSlug(
     'remove_automation',
-    (s) => `select public.remove_automation(${q(A)}, ${q(`${s}-auto`)})`,
+    (s) => `select public.remove_automation(${q(A)}, ${q(`${s}-auto`)}, ${byA})`,
   )
   // B's REAL automation slug, against a slug that exists nowhere
   const bAutoSlug = String(bAuto.automation)
   await sameId(
     "set_automation (B's real automation)",
     (id) =>
-      `select public.set_automation(${q(A)}, ${q(id === c.nobody() ? 'no-such-duty' : bAutoSlug)}, false)`,
+      `select public.set_automation(${q(A)}, ${q(id === c.nobody() ? 'no-such-duty' : bAutoSlug)}, false, ${byA})`,
     bAutoSlug,
   )
   await sameId(
     "remove_automation (B's real automation)",
     (id) =>
-      `select public.remove_automation(${q(A)}, ${q(id === c.nobody() ? 'no-such-duty' : bAutoSlug)})`,
+      `select public.remove_automation(${q(A)}, ${q(id === c.nobody() ? 'no-such-duty' : bAutoSlug)}, ${byA})`,
     bAutoSlug,
   )
 
@@ -297,12 +300,12 @@ export async function cases(c: Ctx): Promise<void> {
   )
   await sameId(
     'say_in_project',
-    (id) => `select public.say_in_project(${q(A)}, '${id}', 'hello team')`,
+    (id) => `select public.say_in_project(${q(A)}, '${id}', 'hello team', ${byA})`,
     shB,
   )
   await sameId(
     "hq_undo of B's archive offer",
-    (id) => `select public.hq_undo(${q(A)}, '${id}')`,
+    (id) => `select public.hq_undo(${q(A)}, '${id}', ${byA})`,
     String(bArchiveOffer.undo),
   )
 
@@ -330,7 +333,7 @@ export async function cases(c: Ctx): Promise<void> {
     '',
   )
   const aAuto = (await run(
-    `select public.create_automation(${q(A)}, 'shared', ${q(`${canary.A} check the supplier prices every day please`)}, 1440)`,
+    `select public.create_automation(${q(A)}, 'shared', ${q(`${canary.A} check the supplier prices every day please`)}, 1440, ${byA})`,
   )) as { ok?: boolean; automation?: string }
   const autoOwner = String(
     (
@@ -345,9 +348,9 @@ export async function cases(c: Ctx): Promise<void> {
     c.json(aAuto).slice(0, 100),
   )
   await run(
-    `select public.set_project_instruction(${q(A)}, 'shared', 'research-director', ${q(`${canary.A} brief for the research director`)})`,
+    `select public.set_project_instruction(${q(A)}, 'shared', 'research-director', ${q(`${canary.A} brief for the research director`)}, ${byA})`,
   )
-  await run(`select public.set_project_staff(${q(A)}, 'shared', 'finance-director', false)`)
+  await run(`select public.set_project_staff(${q(A)}, 'shared', 'finance-director', false, ${byA})`)
   await run(`select public.hq_dashboard_layout_set(${q(A)}, 'shared', '[{"id":"a-panel"}]'::jsonb)`)
   await run(
     `select public.hq_plane_layout_set(${q(A)}, '${shA}', ${q(`{"${canary.A}":{"x":1,"y":2}}`)}::jsonb, '{}'::jsonb)`,
@@ -546,7 +549,7 @@ export async function cases(c: Ctx): Promise<void> {
   )
   await ctl(
     'undo the detach through hq_undo',
-    `select public.hq_undo(${q(A)}, ${q(String(det.undo))})`,
+    `select public.hq_undo(${q(A)}, ${q(String(det.undo))}, ${byA})`,
     (r) => r.ok === true,
   )
   const enabled = (
@@ -573,7 +576,7 @@ export async function cases(c: Ctx): Promise<void> {
   c.check(renJob === A, "the rename-channels job is written in A's office", String(renJob))
   await ctl(
     'undo the rename',
-    `select public.hq_undo(${q(A)}, ${q(String(ren.undo))})`,
+    `select public.hq_undo(${q(A)}, ${q(String(ren.undo))}, ${byA})`,
     (r) => r.ok === true,
   )
   const look = await ctl(
@@ -583,7 +586,7 @@ export async function cases(c: Ctx): Promise<void> {
   )
   await ctl(
     'undo the look',
-    `select public.hq_undo(${q(A)}, ${q(String(look.undo))})`,
+    `select public.hq_undo(${q(A)}, ${q(String(look.undo))}, ${byA})`,
     (r) => r.ok === true,
   )
   const arch = await ctl(
@@ -603,7 +606,7 @@ export async function cases(c: Ctx): Promise<void> {
   )
   await ctl(
     'bring it back through hq_undo',
-    `select public.hq_undo(${q(A)}, ${q(String(arch.undo))})`,
+    `select public.hq_undo(${q(A)}, ${q(String(arch.undo))}, ${byA})`,
     (r) => r.ok === true,
   )
   const back = (
@@ -622,12 +625,12 @@ export async function cases(c: Ctx): Promise<void> {
   )
   await ctl(
     'turn its automation off and on',
-    `select public.set_automation(${q(A)}, ${q(String(aAuto.automation))}, true)`,
+    `select public.set_automation(${q(A)}, ${q(String(aAuto.automation))}, true, ${byA})`,
     (r) => r.ok === true,
   )
   const ex = await ctl(
     'remove its automation',
-    `select public.remove_automation(${q(A)}, ${q(String(aAuto.automation))})`,
+    `select public.remove_automation(${q(A)}, ${q(String(aAuto.automation))}, ${byA})`,
     (r) => r.ok === true,
   )
   void ex
@@ -648,7 +651,7 @@ export async function cases(c: Ctx): Promise<void> {
   )
   await ctl(
     'clear a brief',
-    `select public.set_project_instruction(${q(A)}, 'shared', 'research-director', '')`,
+    `select public.set_project_instruction(${q(A)}, 'shared', 'research-director', '', ${byA})`,
     (r) => r.ok === true,
   )
   await ctl(
@@ -674,7 +677,7 @@ export async function cases(c: Ctx): Promise<void> {
   c.check(Number(bWs) === 1, "resetting A's workspace left B's workspace", String(bWs))
   const said = await ctl(
     'say something in its own project',
-    `select public.say_in_project(${q(A)}, '${shA}', ${q(`hello ${canary.A}`)})`,
+    `select public.say_in_project(${q(A)}, '${shA}', ${q(`hello ${canary.A}`)}, ${byA})`,
     (r) => r.ok === true,
   )
   const cmdOffice = (
@@ -709,7 +712,7 @@ export async function cases(c: Ctx): Promise<void> {
       `public.add_project_reference(${o}, 'shared', 'https://x.example/d')`,
     archive_project: (o) => `public.archive_project(${o}, 'shared')`,
     create_automation: (o) =>
-      `public.create_automation(${o}, 'shared', 'do the daily thing for the project please')`,
+      `public.create_automation(${o}, 'shared', 'do the daily thing for the project please', ${byA})`,
     hq_attach: (o) => `public.hq_attach(${o}, 'shared', 'upload', 'r')`,
     hq_connection_choose: (o) => `public.hq_connection_choose(${o}, 'shared', 'notion', 'clear')`,
     hq_create_project: (o) =>
@@ -734,13 +737,14 @@ export async function cases(c: Ctx): Promise<void> {
     machine_project_ok: (o) => `public.machine_project_ok(${o}, 'shared')`,
     project_automations: (o) => `public.project_automations(${o}, '${shA}')`,
     project_team: (o) => `public.project_team(${o}, '${shA}')`,
-    remove_automation: (o) => `public.remove_automation(${o}, 'nothing')`,
+    remove_automation: (o) => `public.remove_automation(${o}, 'nothing', ${byA})`,
     remove_project_reference: (o) => `public.remove_project_reference(${o}, '${c.nobody()}')`,
-    say_in_project: (o) => `public.say_in_project(${o}, '${shA}', 'hello')`,
-    set_automation: (o) => `public.set_automation(${o}, 'nothing', true)`,
+    say_in_project: (o) => `public.say_in_project(${o}, '${shA}', 'hello', ${byA})`,
+    set_automation: (o) => `public.set_automation(${o}, 'nothing', true, ${byA})`,
     set_project_instruction: (o) =>
-      `public.set_project_instruction(${o}, 'shared', 'research-director', '')`,
-    set_project_staff: (o) => `public.set_project_staff(${o}, 'shared', 'finance-director', true)`,
+      `public.set_project_instruction(${o}, 'shared', 'research-director', '', ${byA})`,
+    set_project_staff: (o) =>
+      `public.set_project_staff(${o}, 'shared', 'finance-director', true, ${byA})`,
     staff_on_project: (o) => `public.staff_on_project(${o}, '${shA}')`,
     unarchive_project: (o) => `public.unarchive_project(${o}, 'nothing')`,
   }
@@ -808,8 +812,6 @@ export async function cases(c: Ctx): Promise<void> {
     `bridge uses ${String(bridge0)} -> ${String(bridge1)}`,
   )
 
-  // tidy: the two members this file added (the P2 suite counts members)
-  await c.db.execute(
-    `delete from public.office_members where email in ('person.a@example.invalid', 'person.b@example.invalid')`,
-  )
+  // The two members are admitted for the whole run and removed once by the runner (p3-app-lib `forgetPeople`, #390):
+  // later case files name them as the person who decides.
 }

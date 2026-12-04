@@ -226,7 +226,7 @@ const offered = await one(`
     insert into _r values ('offer', coalesce(v_id::text, ''));
 
     begin
-      v_out := app.hq_undo(app.test_office(), v_id::text);
+      v_out := app.hq_undo(app.test_office(), v_id::text, app.office_actor(app.test_office()));
       insert into _r values ('undone', v_out::text), ('raised', '');
     exception when others then
       insert into _r values ('undone', ''), ('raised', sqlstate || ' ' || sqlerrm);

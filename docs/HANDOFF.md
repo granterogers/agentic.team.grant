@@ -1,4 +1,17 @@
-> ## 2026-12-04 (latest, evening) - WRITE TARGETS GATED, LEDGER IN ONE REQUEST, GOOGLE FALLBACKS GONE (0.157.0)
+> ## 2026-12-04 (latest, night) - A DOOR THAT DECIDES ASKS WHO DECIDED (0.160.0, #390); WORKER v1155 (#441, #386)
+>
+> - **Worker v1155** is live from `bb3cf5dd` (0.158.0 + 0.159.0):
+>   - #441: a lead that handed work on keeps its hand-off sentence when the coherence gate refuses the rest, instead
+>     of retrying the whole turn.
+>   - #386: notebook generate, add-source and push-document are decided by `app.authorize_effect` (ADR-0081). A
+>     generation always waits for his yes. #386 stays open for the other doors.
+> - **#390 (ADR-0082):** sixteen gateway-only doors now take `p_by` and ask `app.office_authority_refusal`, and no
+>   function fills in a principal any more. Released in order: migration 1135 (accept), deploy hq-api (`by: 'p_by'`),
+>   migration 1136 (require, old overloads dropped). Proof: `scripts/isolated/authority-setters-390.ts` (extended
+>   tier). Still open: scope-5 functions, and the `'grant'` fallbacks in `app.ci_reserve`, `project_restore` and the
+>   instruction handler's `learnedBy`.
+>
+> ## 2026-12-04 (evening) - WRITE TARGETS GATED, LEDGER IN ONE REQUEST, GOOGLE FALLBACKS GONE (0.157.0)
 >
 > Committed, NOT deployed: the worker changes wait for a deploy Grant approves, and migration 1134 is pending.
 >

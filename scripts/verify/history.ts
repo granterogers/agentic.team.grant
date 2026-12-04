@@ -729,7 +729,7 @@ try {
   */
   const spoke = (
     await one(
-      `select app.say_in_project(app.test_office(), ${lit(mine)}::uuid, ${lit(`Said from the studio ${run}`)}, 'research-director') as v`,
+      `select app.say_in_project(app.test_office(), ${lit(mine)}::uuid, ${lit(`Said from the studio ${run}`)}, 'research-director', p_by => app.office_actor(app.test_office())) as v`,
     )
   ).v as {
     ok?: boolean
@@ -761,8 +761,8 @@ try {
     reconstructed - and the one addressed to nobody still arriving.
   */
   const studio = await inRollback(`
-    v := app.say_in_project(${lit(SAMPLE)}::uuid, pr, ${lit(`Said for real from the studio ${run}`)}, 'research-director');
-    e := app.say_in_project(${lit(SAMPLE)}::uuid, pr, ${lit(`Addressed for real to nobody ${run}`)}, 'nobody-at-all');
+    v := app.say_in_project(${lit(SAMPLE)}::uuid, pr, ${lit(`Said for real from the studio ${run}`)}, 'research-director', p_by => app.office_actor(${lit(SAMPLE)}::uuid));
+    e := app.say_in_project(${lit(SAMPLE)}::uuid, pr, ${lit(`Addressed for real to nobody ${run}`)}, 'nobody-at-all', p_by => app.office_actor(${lit(SAMPLE)}::uuid));
     r := jsonb_build_object('origin', app.job_origin((v ->> 'job')::uuid),
                             'nobody_ok', e ->> 'ok',
                             'history', app.conversation_history(${lit(SAMPLE)}::uuid, pr, 100));`)
@@ -794,7 +794,7 @@ try {
   */
   const badName = (
     await one(
-      `select app.say_in_project(app.test_office(), ${lit(mine)}::uuid, ${lit(`Addressed to nobody ${run}`)}, 'nobody-at-all') as v`,
+      `select app.say_in_project(app.test_office(), ${lit(mine)}::uuid, ${lit(`Addressed to nobody ${run}`)}, 'nobody-at-all', p_by => app.office_actor(app.test_office())) as v`,
     )
   ).v as {
     ok?: boolean
@@ -834,7 +834,9 @@ try {
   )
 
   const empty = (
-    await one(`select app.say_in_project(app.test_office(), ${lit(mine)}::uuid, '   ') as v`)
+    await one(
+      `select app.say_in_project(app.test_office(), ${lit(mine)}::uuid, '   ', p_by => app.office_actor(app.test_office())) as v`,
+    )
   ).v as {
     ok?: boolean
     error?: string

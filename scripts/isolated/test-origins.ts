@@ -498,7 +498,7 @@ check(
   const said = jsonOf(
     (
       await one(
-        `${DOOR} select app.say_in_project(app.test_office(), ${lit(p)}::uuid, ${lit(`Dashboard test ${run}`)}) as v`,
+        `${DOOR} select app.say_in_project(app.test_office(), ${lit(p)}::uuid, ${lit(`Dashboard test ${run}`)}, p_by => app.office_actor(app.test_office())) as v`,
       )
     ).v,
   )
@@ -510,7 +510,7 @@ check(
   const other = jsonOf(
     (
       await one(
-        `${DOOR} select app.say_in_project(app.operator_office(), ${lit(grantProject)}::uuid, ${lit(`Grant on the dashboard ${run}`)}) as v`,
+        `${DOOR} select app.say_in_project(app.operator_office(), ${lit(grantProject)}::uuid, ${lit(`Grant on the dashboard ${run}`)}, p_by => app.office_actor(app.operator_office())) as v`,
       )
     ).v,
   )

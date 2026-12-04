@@ -83,7 +83,7 @@ begin
   if (select requested_by from public.jobs where job_id = (r ->> 'job_id')::uuid) <> 'mcp:' || w then raise exception 'artifact requester'; end if;
   if not (app.mcp_generate_artifact(a, ro, 'zz-m-a', 'x') ? 'error') then raise exception 'read-only client generated'; end if;
   -- the dial goes to observe (one setting per transaction: two in one statement-time tie by design)
-  perform app.hq_autonomy_set(a, 'observe', pa, 'office', 'proof: observe only');
+  perform app.hq_autonomy_set(a, 'observe', pa, app.office_actor(a), 'proof: observe only');
   r := app.mcp_start_research(a, w, 'zz-m-a', 'competitors again', null);
   if r ->> 'status' not in ('needs_approval', 'refused') then raise exception 'policy ask/refuse must stop research: %', r; end if;
   if (select count(*) from public.jobs where office_id = a and pinned_config::text like '%competitors again%') <> 0 then raise exception 'a refused research request left a job'; end if;
