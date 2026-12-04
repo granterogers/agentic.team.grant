@@ -1456,6 +1456,7 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     fn: 'browser_session_establish',
     office: true,
     required: ['p_project', 'p_site', 'p_purpose', 'p_jar'],
+    by: 'p_by',
   },
   /*
     Forgetting one. Removes the Vault row as well as the reference, in that
@@ -1780,7 +1781,9 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     office: true,
     required: ['p_project_id', 'p_name', 'p_base64'],
   },
-  set_google_secret: { fn: 'hq_set_google_secret', required: ['p_secret'] },
+  // #390: the credential setters below carry the person (`by`); the database asks it is this office's person (or, for
+  // the deployment-wide Google client, its operator), not only the gateway's operator check.
+  set_google_secret: { fn: 'hq_set_google_secret', required: ['p_secret'], by: 'p_by' },
   // The NotebookLM master token, uploaded from Settings (issue #502). The file is made on the owner's computer; the
   // function checks it is that file, stores it in the vault, and answers with the account only.
   set_notebook_token: { fn: 'hq_set_notebook_token', required: ['p_token'] },
@@ -1799,6 +1802,7 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
   set_google_credentials: {
     fn: 'hq_set_google_credentials',
     required: ['p_client_id', 'p_secret'],
+    by: 'p_by',
   },
   // #210. Both halves together: a bot token without a signing secret can post
   // and cannot verify anything inbound, which reads as connected and is half a
@@ -1807,10 +1811,11 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     fn: 'hq_set_slack_credentials',
     office: true,
     required: ['p_bot_token', 'p_signing_secret'],
+    by: 'p_by',
   },
   // The way back out. There was a way in and none out, which made a consent
   // granted through a browser effectively permanent from this page's side.
-  forget_google: { fn: 'hq_forget_google', office: true, required: [] },
+  forget_google: { fn: 'hq_forget_google', office: true, required: [], by: 'p_by' },
   /*
     Disconnecting anything (#90, migration 0252).
 
@@ -1823,7 +1828,7 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     is how it reaches him. It returns a refusal with the reason rather than a
     cheerful ok, and this list does not second-guess it. §5.
   */
-  disconnect: { fn: 'hq_disconnect', office: true, required: ['p_service'] },
+  disconnect: { fn: 'hq_disconnect', office: true, required: ['p_service'], by: 'p_by' },
   /*
     How a dashboard project looks (#83, migration 0253).
 
@@ -1867,7 +1872,7 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     is listed so that undoing a detach goes through the same door as everything
     else rather than through a private one.
   */
-  undo: { fn: 'hq_undo', office: true, required: ['p_action_id'] },
+  undo: { fn: 'hq_undo', office: true, required: ['p_action_id'], by: 'p_by' },
   reattach: { fn: 'hq_reattach', office: true, required: ['p_attachment_id'] },
   /*
     Governance (#54, migration 0302).
@@ -1966,7 +1971,13 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     add".
   */
   output_import: { fn: 'import_output', office: true, required: ['p_output'] },
-  output_decide: { fn: 'decide_output', office: true, required: ['p_output', 'p_verdict'] },
+  // #390: every door below that decides carries the person (`by`), and its database function asks who that is.
+  output_decide: {
+    fn: 'decide_output',
+    office: true,
+    required: ['p_output', 'p_verdict'],
+    by: 'p_by',
+  },
   document_approve: { fn: 'approve_document', office: true, required: ['p_document'], by: 'p_by' },
   document_discard: { fn: 'discard_document', office: true, required: ['p_document'], by: 'p_by' },
   document_rename: { fn: 'rename_document', office: true, required: ['p_document', 'p_title'] },
@@ -1983,7 +1994,7 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
   },
   reference_add: { fn: 'add_project_reference', office: true, required: ['p_slug', 'p_url'] },
   reference_remove: { fn: 'remove_project_reference', office: true, required: ['p_reference_id'] },
-  lesson_retract: { fn: 'retract_lesson', office: true, required: ['p_lesson_id'] },
+  lesson_retract: { fn: 'retract_lesson', office: true, required: ['p_lesson_id'], by: 'p_by' },
   /*
     ACCEPT OR DECLINE A DRAFTED STANDING RULE (#147).
 
@@ -2000,6 +2011,7 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     fn: 'decide_suggestion',
     office: true,
     required: ['p_suggestion_id', 'p_accept'],
+    by: 'p_by',
   },
   /*
     HOW THE STUDIO LOOKS (#124, migration 0400).
@@ -2011,7 +2023,12 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     ADR-0021: localStorage is the cache in front of this and never the record.
   */
   appearance_set: { fn: 'hq_appearance_set', office: true, required: ['p_settings'] },
-  proposal_decide: { fn: 'decide_proposal', office: true, required: ['p_proposal_id', 'p_state'] },
+  proposal_decide: {
+    fn: 'decide_proposal',
+    office: true,
+    required: ['p_proposal_id', 'p_state'],
+    by: 'p_by',
+  },
   /*
     Project Settings (#36, migrations 0323-26).
 
@@ -2033,6 +2050,7 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     fn: 'set_project_staff',
     office: true,
     required: ['p_slug', 'p_staff_slug', 'p_on'],
+    by: 'p_by',
   },
   /*
     `p_instruction` is deliberately NOT required, and it is the only argument in
@@ -2049,14 +2067,26 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     fn: 'set_project_instruction',
     office: true,
     required: ['p_slug', 'p_staff_slug'],
+    by: 'p_by',
   },
   automation_create: {
     fn: 'create_automation',
     office: true,
     required: ['p_slug', 'p_instruction'],
+    by: 'p_by',
   },
-  automation_set: { fn: 'set_automation', office: true, required: ['p_automation', 'p_on'] },
-  automation_remove: { fn: 'remove_automation', office: true, required: ['p_automation'] },
+  automation_set: {
+    fn: 'set_automation',
+    office: true,
+    required: ['p_automation', 'p_on'],
+    by: 'p_by',
+  },
+  automation_remove: {
+    fn: 'remove_automation',
+    office: true,
+    required: ['p_automation'],
+    by: 'p_by',
+  },
   project_archive: { fn: 'archive_project', office: true, required: ['p_slug'] },
   project_unarchive: { fn: 'unarchive_project', office: true, required: ['p_slug'] },
   /*
