@@ -9,7 +9,9 @@
 >   Coaching Course", ...) until their first read answered. `hydrateOnce` now empties them when a first read begins, as
 >   #426 did on failure, and the panel says the projects are on their way. Unit tests in
 >   `tests/studio/loading-and-errors.test.ts` (red without the fix); a browser check holding the answer back saw the
->   invented names before and none after. **Page deploy pending.**
+>   invented names before and none after. **Deployed** (page `dpl_2qdRKQuqNQKhvqbodjoCc9M3HgT8`) and checked live.
+> - **Migration 1137 applied to production** (885 in the ledger) and checked live: the three doors ask
+>   `office_authority_refusal`. Both recorded in `docs/ops/deployment-state.json`.
 > - The first studio load for the Sample Office took about 38 s on 4 December (the 22 October measurement was 8-15 s).
 >
 > ## 2026-12-04 (late night) - SUITES RUN ON A SEEDED REPLICA (0.161.0, #403); A STANDING YES ASKS WHOSE OFFICE (1137, #390)

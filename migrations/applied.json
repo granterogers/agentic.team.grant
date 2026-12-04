@@ -882,5 +882,6 @@
   "1133_two_worker_functions_brought_under_the_office_rules.sql": "eec670f94df9c1c427e2b6fa96c85f6ea18f942b7b0212afb400f13ea01409e3",
   "1134_the_google_home_office_is_only_ever_the_named_operator.sql": "2f7f0ad9e426b266cc08ef7057bcfebd117f827d2b2dc7179bd0d3cb07b1bc8b",
   "1135_a_door_that_decides_accepts_the_person_who_decided.sql": "1489959a460f0d765ad848de58751fc21157e97910624892b2482fee83b16fdf",
-  "1136_a_door_that_decides_asks_who_decided.sql": "361c8242aca5dff96605d8c0f3c53e38e2fcdee06b75d753604bd8195cb868b8"
+  "1136_a_door_that_decides_asks_who_decided.sql": "361c8242aca5dff96605d8c0f3c53e38e2fcdee06b75d753604bd8195cb868b8",
+  "1137_a_standing_yes_asks_whose_office_it_is.sql": "2181681ad0de8cf4cd04466a71ea7334b0c3059f19882aaed20d24502eac78bb"
 }
