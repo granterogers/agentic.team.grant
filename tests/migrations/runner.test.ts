@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SqlExecutor, SqlResult } from '../../src/db/executor.ts'
 import type { MigrationFile } from '../../src/migrations/check.ts'
-import { MigrationError, runMigrations } from '../../src/migrations/runner.ts'
+import { integrityFindings, MigrationError, runMigrations } from '../../src/migrations/runner.ts'
 
 const hash = (content: string): string => `h${content.length}`
 
@@ -324,5 +324,26 @@ describe('recorded checksums', () => {
     await runMigrations([file('0001_a.sql')], executor, hash).catch(() => {})
     const insert = executor.statements.find((s) => s.includes('insert into app.schema_migrations'))
     expect(insert).not.toBeUndefined()
+  })
+})
+
+describe('integrityFindings reads what migrate would refuse on, applying nothing (#326)', () => {
+  it('finds a migration the database applied that this checkout does not have', async () => {
+    const executor = new FakeExecutor({
+      '0001_a.sql': hash('select 1'),
+      '0002_b.sql': hash('select 1'),
+    })
+    const { findings } = await integrityFindings([file('0001_a.sql')], executor, hash)
+    expect(findings.filter((f) => f.severity !== 'note').length).toBeGreaterThan(0)
+    expect(executor.statements.every((s) => !/\binsert\b|\bcreate\b|\balter\b/i.test(s))).toBe(true)
+  })
+  it('CONTROL: a checkout that matches the ledger has nothing blocking', async () => {
+    const executor = new FakeExecutor({ '0001_a.sql': hash('select 1') })
+    const { findings } = await integrityFindings(
+      [file('0001_a.sql'), file('0002_b.sql')],
+      executor,
+      hash,
+    )
+    expect(findings.filter((f) => f.severity !== 'note')).toEqual([])
   })
 })

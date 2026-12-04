@@ -100,6 +100,10 @@ const LOCAL: readonly Step[] = [
   },
 ]
 const SAMPLE: readonly Step[] = [
+  {
+    name: 'check:migrations-live',
+    why: 'nothing in the database ledger that migrate would refuse on, e.g. another branch’s applied migration missing here (#326, read-only)',
+  },
   { name: 'verify:hq', why: 'the gateway, on the TEST office; no Grant write (#414)' },
   {
     name: 'verify:incidents',

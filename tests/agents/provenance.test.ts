@@ -637,4 +637,25 @@ describe('a container he owns is still a container (#362)', () => {
     // what counts as a record.
     expect(assertsRecordsUnseen('Your desk is empty.', '', none)).toBeNull()
   })
+
+  // The two phrasings #362 left open: a lookup reported in the first person, with a verb.
+  it.each([
+    'I see no emails from Sergio.',
+    'I found no meetings.',
+    'We spotted no emails about it.',
+  ])('refuses %s when nothing was consulted', (said) => {
+    expect(assertsRecordsUnseen(said, '', none)).not.toBeNull()
+  })
+  it('stays silent for the same sentence once that source WAS consulted', () => {
+    expect(
+      assertsRecordsUnseen('I found no meetings.', '', { consulted: ['calendar'], complete: [] }),
+    ).toBeNull()
+  })
+  it.each([
+    'I have no record of any meetings.',
+    'I see no reason to move it.',
+    "I can't see any emails.",
+  ])('CONTROL: leaves %s alone', (said) => {
+    expect(assertsRecordsUnseen(said, '', none)).toBeNull()
+  })
 })

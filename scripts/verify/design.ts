@@ -232,9 +232,9 @@ ok(
 
   A source check rather than a browser one, like everything else in this file.
   The BEHAVIOUR — that a failed fetch actually reaches `unreachable` and that
-  the retry works — is asserted in `scripts/verify/offline.ts`, which drives it
-  in Chromium. Both, because a state that exists in the source and is never
-  reached is #72's shape.
+  the retry works — was asserted in `scripts/verify/offline.ts`, which drove it
+  in Chromium. That suite drove the unlinked `/classic` page, was red and in no
+  gate, and was retired on 4 December 2026 (docs/testing/RETIRED-SUITES.md).
 */
 {
   const app = read('web/studio/app.js')

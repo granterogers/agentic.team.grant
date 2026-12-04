@@ -34,7 +34,7 @@
  */
 
 /** §6's seven classes, cheapest first. The order is the escalation ladder. */
-import { clauses } from './clauses.ts'
+import { clauses, spoken } from './clauses.ts'
 import { readRequest } from './request.ts'
 
 export const INTENT_CLASSES = [
@@ -489,7 +489,7 @@ export const withoutOpeningAffirmation = (text: string): string => {
 }
 
 export const classifyIntent = (instruction: string): Classification => {
-  const text = instruction.trim()
+  const text = spoken(instruction).trim()
 
   if (text === '') {
     return {

@@ -43,8 +43,9 @@
  */
 
 import { readFollowUp } from './clarify.ts'
-import { clauses } from './clauses.ts'
-import { type Classification, withoutOpeningAffirmation } from './intent.ts'
+import { clauses, split } from './clauses.ts'
+import { type Classification, classifyIntent, withoutOpeningAffirmation } from './intent.ts'
+import { I_MUST } from './mine.ts'
 import { mentionsWithoutAsking } from './not-a-request.ts'
 import { PROJECT_ADJUNCT, readRequest, requestParts } from './request.ts'
 import { readRetraction } from './retraction.ts'
@@ -246,6 +247,8 @@ const STRANDED_PARTICLE = /^\s*(?:down|up|out|in|on|off|aside|together)\s+(?=(?:
  * holds a placeholder ("something"), or opens with a link word once an indirect object is gone ("remind me TO call…").
  * Otherwise the verb is the work, and it stays.
  */
+/** The capability's own noun anywhere in a clause; no "one", which needs an antecedent to mean a task. */
+const TASK_NOUN_ANYWHERE = /\b(?:tasks?|to-?dos?|todos?|reminders?)\b/i
 const NAMES_THE_RECORD = /\b(?:tasks?|to-?dos?|todos?|reminders?|items?|one)\b/i
 const LINK_AFTER_RECIPIENT =
   /^\s*(?:(?:me|us|him|her|them)\s+)?(?:to|for|about|that|down|up|on|in|aside)\b/i
@@ -265,6 +268,8 @@ const LINK_AFTER_RECIPIENT =
  * the same closed class `readClause` already uses; what follows the "to" is
  * the action.
  */
+/** `mine.ts`'s first-person commitment (I need to, I must, I've got to…), anchored to the start of what is left. */
+const OPENING_COMMITMENT = new RegExp(`^\\s*(?:${I_MUST.source})\\s*`, 'i')
 const PLACEHOLDER_OBJECT = /^\s*(?:something|anything|a\s+(?:note|line|marker|placeholder))\b\s*/i
 const PURPOSE_FRAME =
   /^\s*(?:down|up)?\s*(?:so(?:\s+that)?|in\s+order\s+(?:that|to|not\s+to))\s+(?:i|we)\s+(?:do\s*n[o']?t|don[\u2019']t|will\s*not|won[\u2019']t|never)?\s*(?:forget|lose\s+track\s+of|miss)\s*(?:to|about)?\s*/i
@@ -343,7 +348,14 @@ export const taskTitle = (clause: string): string | null => {
   */
   text = text.replace(/^\s*\w+(?:ing|ed)\s+(?=(?:to|for)\b)/i, '')
   text = text.replace(PROJECT_ADJUNCT, '')
+  /*
+    A stutter is not part of the name (#303): the model's own clause split handed over "stick something down to TO ring
+    Kevin", and one link word came off and the other stayed. A short lower-case word said twice in a row is said once.
+  */
+  text = text.replace(/\b([a-z]{1,4})(?:\s+\1\b)+/g, '$1')
   text = text.replace(LINKING, '')
+  // His own commitment frame is not the work (#303): "jot down that I NEED TO get back to Priya" names "get back to Priya".
+  text = text.replace(OPENING_COMMITMENT, '')
   text = text.replace(PROJECT_LABEL, '')
   /*
     The capability noun can come LAST: "make the pricing review a task". The
@@ -443,13 +455,26 @@ export const taskRequest = (
     which is how a confident answer with an invented intake form is produced.
   */
   const instruction = withoutOpeningAffirmation(rawInstruction)
-  if (!wasAsked(instruction, classification)) return null
+  /*
+    Two requests with two moods (#293). "what is left on the bid AND stick a task on coaching to book the venue" opens as
+    a question, so the whole message was refused as a read, and the instruction half was dropped while the answer looked
+    complete. A later clause joined by a plain coordinator (not "and then", which joins one request's own steps) that
+    names a task is read on its own terms. It stays narrow: the clause must name the capability, and it is held to every
+    rule here as though it had been sent alone.
+  */
+  const secondRequest = (): TaskRequest | null => {
+    const own = split(instruction)
+      .slice(1)
+      .find((c) => !/\bthen\b/.test(c.joinedBy) && TASK_NOUN_ANYWHERE.test(c.text))
+    return own === undefined ? null : taskRequest(own.text, classifyIntent(own.text), antecedent)
+  }
+  if (!wasAsked(instruction, classification)) return secondRequest()
   /*
     A request to read is not a request to write (0.116.1). "Find the two most overdue tasks on this project…" named tasks and a
     project, so it was filed as a task titled "the two most overdue tasks on this project" (a Cowork test, 24 November). A message
     that opens by asking for something to be found, listed, said or shown is a question about the work, so it writes nothing.
   */
-  if (READS_FIRST.test(instruction)) return null
+  if (READS_FIRST.test(instruction)) return secondRequest()
   /*
     A prohibition stops the clause it is in, not the one beside it (#249).
 

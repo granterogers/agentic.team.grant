@@ -53,6 +53,16 @@ const BOUNDARY =
   /[.!?;]+\s+|,\s*(?:and\s+then|and|then|but|so)\s+|\s+and\s+then\s+|,\s+|\s+and\s+|\s+then\s+/gi
 
 /**
+ * Written shorthand read as the word it stands for, ONCE, before any reader sees the text (#301).
+ *
+ * "is the funding due the tenth & can you move the write-up" lost its second half: every coordinator in the office is
+ * spelled as a word, and "&" was a coordinator to none of them. Mapping it here, where the clauses and the intent are
+ * read, fixes every reader downstream rather than adding "&" to each list. Only a free-standing "&": "R&D" and "B&Q"
+ * are names and keep theirs.
+ */
+export const spoken = (text: string): string => text.replace(/(^|\s)&(?=\s|$)/g, '$1and')
+
+/**
  * Short enough to name nobody, so not worth a lookup.
  *
  * Twelve characters is the floor `subject.ts` already uses for the same
@@ -105,7 +115,7 @@ export interface Clause {
  * two that could drift.
  */
 export const split = (text: string): readonly Clause[] => {
-  const whole = text.trim()
+  const whole = spoken(text).trim()
   if (whole === '') return []
 
   // The capturing form of BOUNDARY. Built from the same source so the two can

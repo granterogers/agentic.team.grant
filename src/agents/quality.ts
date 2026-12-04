@@ -1311,6 +1311,19 @@ export const assertsRecordsUnseen = (
       needs: 'consulted',
       re: new RegExp(String.raw`\b(?:you|we)\s+have\s+no\s+(?:\w+\s+){0,2}?${RECORD}\b`, 'gi'),
     },
+    /*
+      A lookup REPORTED in the first person (#362): "I see no emails from Sergio", "I found no meetings". Structural, any
+      one verb between the speaker and "no", so it needs no verb list. The auxiliaries are left out because they are how
+      an honest framing is worded ("I have no record of…", "I can't see…"), and `EPISTEMIC` exempts those sentences
+      first anyway. Still needs a RECORD noun, so "I see no reason" is not touched.
+    */
+    {
+      needs: 'consulted',
+      re: new RegExp(
+        String.raw`\b(?:i|we)\s+(?!(?:have|had|do|did|am|was|were|can|could|will|would|need|want)\b)[a-z]+\s+no\s+(?:\w+\s+){0,2}?${RECORD}\b`,
+        'gi',
+      ),
+    },
     {
       needs: 'consulted',
       re: new RegExp(

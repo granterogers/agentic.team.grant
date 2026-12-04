@@ -1,4 +1,20 @@
-> ## 2026-12-04 (latest) - FIRST-LOAD FAN-OUT, TASK TITLES, TRIAGE (0.155.0)
+> ## 2026-12-04 (latest, later) - READING FIXES, LIVE MIGRATION CHECK, STALE SUITES RETIRED (0.156.0)
+>
+> - **Reading (worker):** "&" is "and" to every reader (#301, `spoken` in `clauses.ts`); a question with a task request
+>   attached files the task (#293); "jot down that I need to…" and a "to to" stutter no longer reach a title (#303);
+>   a pure withdrawal owes no "not done" sentence (#305); "I see no emails…"/"I found no meetings" with nothing looked
+>   up are refused like "Your diary is empty" (#362). Tests: `tests/agents/reading-round-2026-12-04.test.ts`,
+>   `tests/agents/provenance.test.ts`.
+> - **#326:** `npm run check:migrations-live` (read only, `ALLOW_PRODUCTION_CHECKS=1`) reports what `migrate` would
+>   refuse on from the database's own ledger; it is the first production step of `gate:safe`. One function,
+>   `integrityFindings` in `src/migrations/runner.ts`, serves both.
+> - **Retired** five red, ungated browser suites (four on `/classic`, one superseded by `chat-dock-browser`):
+>   `docs/testing/RETIRED-SUITES.md` (#368, #377).
+> - **#343 closed:** 0629 already clears `autonomy_settings` in `project_delete`. **#424 closed:** `sample-dates` runs
+>   daily (anchor today, 4 of 48 to-dos due today). **#352 closed:** the rehearsal reaches the restore.
+> - Gates: critical 75/75, extended 111/111, unit 7991.
+>
+> ## 2026-12-04 - FIRST-LOAD FAN-OUT, TASK TITLES, TRIAGE (0.155.0)
 >
 > - **#422 first load (page):** the early projects/studio reads are reused unless they failed for a reason other than
 >   403, `methods` and `whoami` are single-flight, and Drive is read only once the source is live. New

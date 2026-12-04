@@ -87,6 +87,36 @@ export async function ledgerExists(executor: SqlExecutor): Promise<boolean> {
  *   nothing, so without them a recorded collision between two branches (0584 has two files) reads as a pending mistake and
  *   no fresh replay could ever start.
  */
+/**
+ * What `runMigrations` would refuse on, read without applying anything (#326).
+ *
+ * `check:migrations` compares the checkout with `migrations/applied.json`, so it passed while six migrations another
+ * branch had applied to the shared database were missing here, and the next `migrate` refused. This reads the DATABASE's
+ * ledger, which is where that failure lives. One function for both callers, so the check and the runner cannot disagree.
+ */
+export async function integrityFindings(
+  files: readonly MigrationFile[],
+  executor: SqlExecutor,
+  hash: (content: string) => string,
+  knownHistory: RecordedChecksums = {},
+): Promise<{
+  readonly applied: AppliedMigration[]
+  readonly findings: ReturnType<typeof checkMigrations>
+}> {
+  const hasLedger = await ledgerExists(executor)
+  const applied = hasLedger ? await readApplied(executor) : []
+  const recorded: RecordedChecksums = {
+    ...knownHistory,
+    ...Object.fromEntries(
+      // 0001 records itself with a placeholder checksum that the runner then
+      // corrects, so it must not be treated as a real recorded hash on the first
+      // pass. Any all-zero checksum is that placeholder.
+      applied.filter((a) => !/^0{64}$/.test(a.checksum)).map((a) => [a.name, a.checksum]),
+    ),
+  }
+  return { applied, findings: checkMigrations(files, recorded, hash) }
+}
+
 export async function runMigrations(
   files: readonly MigrationFile[],
   executor: SqlExecutor,
@@ -98,17 +128,7 @@ export async function runMigrations(
   } = {},
 ): Promise<RunResult> {
   const apply = options.apply ?? ((f: MigrationFile, e: SqlExecutor) => e.execute(f.sql))
-  const hasLedger = await ledgerExists(executor)
-  const applied = hasLedger ? await readApplied(executor) : []
-  const recorded: RecordedChecksums = {
-    ...(options.knownHistory ?? {}),
-    ...Object.fromEntries(
-      // 0001 records itself with a placeholder checksum that the runner then
-      // corrects, so it must not be treated as a real recorded hash on the first
-      // pass. Any all-zero checksum is that placeholder.
-      applied.filter((a) => !/^0{64}$/.test(a.checksum)).map((a) => [a.name, a.checksum]),
-    ),
-  }
+  const { applied, findings } = await integrityFindings(files, executor, hash, options.knownHistory)
 
   // Never apply anything CI would reject. Running the same checks here means a
   // migration cannot reach the database by bypassing CI.
@@ -126,7 +146,6 @@ export async function runMigrations(
     duplicate is still an error here, so a migration still cannot reach the
     database by bypassing the check.
   */
-  const findings = checkMigrations(files, recorded, hash)
   const blocking = findings.filter((f) => f.severity !== 'note')
   if (blocking.length > 0) {
     const summary = blocking.map((f) => `${f.file ?? '(migrations/)'} [${f.rule}] ${f.message}`)

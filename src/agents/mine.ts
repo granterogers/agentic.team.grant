@@ -97,7 +97,7 @@ const REMIND_ME = new RegExp(
   BEFORE the bare `to` so that "I need to remember to X" matches the longer
   form and the whole framing — not just "I need to" — comes off the title.
 */
-const I_MUST = new RegExp(
+export const I_MUST = new RegExp(
   `\\bi\\s+(?:need|have|want|ought|must|should|gotta|meant)\\s*` +
     `(?:remember\\s+to|to\\s+remember\\s+to|to|${APOS}ve\\s+got\\s+to)\\b` +
     `|\\bi${APOS}(?:m\\s+going\\s+to|ll)\\s+(?:need\\s+to|have\\s+to)\\b`,

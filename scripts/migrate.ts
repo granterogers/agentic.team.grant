@@ -3,6 +3,7 @@
  *
  *   npm run migrate           apply everything pending
  *   npm run migrate -- --dry  list what would be applied, change nothing
+ *   npm run check:migrations-live   what migrate would refuse on, read only (scripts/check-migrations-live.ts, #326)
  *
  * Uses the Supabase Management API, because a Claude Code session cannot reach
  * Postgres (ADR-0007). Writes migrations/applied.json afterwards so CI can

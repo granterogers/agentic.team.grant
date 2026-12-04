@@ -6204,7 +6204,14 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         `wanted` is unchanged, so nothing here widens what an answer may
         claim - which is what keeps the insurance-renewal escape closed.
       */
-      const askedForWork = requests.some((text) => asksForChange(text, clauses))
+      /*
+        A withdrawal is not work asked for (#305): "forget the email to the roofer" names a change, and the office then
+        said it had not done the thing he asked it NOT to do. A request read as calling something off asks for nothing to
+        be done, so it owes no "not done" sentence; a message that also asks for something else still counts.
+      */
+      const askedForWork = requests.some(
+        (text) => asksForChange(text, clauses) && entitled.callsItOff(asHumanWords(text)) === null,
+      )
 
       /*
         What this turn actually put in the world, from the tables.
