@@ -50,17 +50,9 @@
  * `verify:worker`, which need the queue to themselves (#184).
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -70,6 +62,32 @@ const check = (what: string, said: string, ok: boolean): void => {
 const one = async (sql: string): Promise<Record<string, unknown>> =>
   ((await db.execute(sql)).rows[0] ?? {}) as Record<string, unknown>
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
+/**
+ * A plpgsql body run inside one block that is always rolled back (#403), its answers carried out in `v_ans`: a variable
+ * survives the rollback into the exception handler, a table row does not. Works the same over the Management API and
+ * over the wire protocol, where a trailing rollback's empty result is the only one returned.
+ */
+const rolledBack = async (body: string): Promise<Record<string, string>> => {
+  const { rows } = await db.execute(`
+    create temp table if not exists addressing_answers (k text primary key, v text);
+    delete from addressing_answers;
+    do $outer$
+    declare
+      v_p uuid; v_c uuid; v_t text; r jsonb; v_ans jsonb := '{}'::jsonb; k text; v text;
+    begin
+      ${body}
+      raise exception 'rolling back' using errcode = 'RS001';
+    exception when sqlstate 'RS001' then
+      for k, v in select * from jsonb_each_text(v_ans) loop
+        insert into addressing_answers values (k, v);
+      end loop;
+    end
+    $outer$;
+    select k, v from addressing_answers`)
+  const out: Record<string, string> = {}
+  for (const r of rows as { k: string; v: string }[]) out[r.k] = r.v
+  return out
+}
 
 const run = Math.random().toString(36).slice(2, 10)
 const jobs: string[] = []
@@ -90,8 +108,8 @@ const turn = async (said: string, addressedTo: string | null): Promise<Record<st
     (
       await one(`
         insert into public.inbound_commands
-          (origin_channel, origin_ref, actor, instruction, addressed_to, dedupe_key, subject)
-        values ('voice', ${lit(key)}, 'grant', ${lit(said)},
+          (office_id, origin_channel, origin_ref, actor, instruction, addressed_to, dedupe_key, subject)
+        values (app.test_office(), 'voice', ${lit(key)}, 'grant', ${lit(said)},
                 ${addressedTo === null ? 'null' : lit(addressedTo)}, ${lit(key)},
                 'verify-addressing')
         returning command_id::text as id
@@ -229,8 +247,8 @@ try {
     try {
       await db.execute(`
         insert into public.inbound_commands
-          (origin_channel, origin_ref, actor, instruction, addressed_to, dedupe_key)
-        values ('voice', ${lit(`verify:addressing:${run}:ghost`)}, 'grant', 'Draft the note.',
+          (office_id, origin_channel, origin_ref, actor, instruction, addressed_to, dedupe_key)
+        values (app.test_office(), 'voice', ${lit(`verify:addressing:${run}:ghost`)}, 'grant', 'Draft the note.',
                 'nobody-by-that-name', ${lit(`verify:addressing:${run}:ghost`)})
       `)
       return ''
@@ -268,7 +286,36 @@ try {
       gone.recipient_agent !== retired.slug,
     )
   } else {
-    check('and neither does someone who has been retired', 'nobody is retired to test with', true)
+    /*
+      #403: nobody retired used to pass this check vacuously ("nobody is retired to test with"). Now the suite retires
+      one real person itself, inside a rollback, asserts that the retirement took, and asks of them.
+    */
+    const gone = await rolledBack(`
+      update public.staff set active = false
+       where slug = 'research-director' and active
+      returning slug into v_t;
+      v_ans := v_ans || jsonb_build_object('retired', coalesce(v_t, 'NONE'));
+      insert into public.inbound_commands
+        (office_id, origin_channel, origin_ref, actor, instruction, addressed_to, dedupe_key, subject)
+      values (app.test_office(), 'voice', ${lit(`verify:addressing:${run}:retired`)}, 'grant',
+              'Draft the follow-up note.', 'research-director',
+              ${lit(`verify:addressing:${run}:retired`)}, 'verify-addressing')
+      returning command_id into v_c;
+      r := app.enqueue_inbound(v_c);
+      v_ans := v_ans || jsonb_build_object(
+        'job', coalesce(r->>'job_id', 'NONE'),
+        'recipient', coalesce((select j.recipient_agent from public.jobs j
+                                where j.job_id = (r->>'job_id')::uuid), 'NULL'));`)
+    check(
+      'the fixture retirement really happened (the check below is not vacuous)',
+      String(gone.retired),
+      gone.retired === 'research-director',
+    )
+    check(
+      'and neither does someone who has been retired',
+      `research-director (retired in a rollback) -> job ${String(gone.job)}, recipient ${String(gone.recipient)}`,
+      gone.job !== 'NONE' && gone.job !== undefined && gone.recipient !== 'research-director',
+    )
   }
 
   // =========================================================================
@@ -387,27 +434,35 @@ console.log('\nasking two people, which is the middle of the specification')
     Slack's credentials for a day by getting that the other way round, and a
     wrapper cannot know a call was destructive until it already has been.
   */
-  const sel = (
-    await db.execute(`
-    begin;
-    create temp table _say as
-      select app.say_in_project(app.test_office(), 
-        (select project_id from public.projects where status = 'active' order by created_at limit 1),
+  /*
+    #403: the project is the test office's own fixture, made inside the rollback. It was the oldest active project of
+    ANY office before, asked of the test office, so the office and the project need not have matched. And the answers
+    leave through a variable and the exception handler rather than a select before a rollback: over the wire protocol
+    only the LAST statement's rows come back, and that statement was the rollback.
+  */
+  const sel = await rolledBack(`
+    with f as (
+      insert into public.projects (office_id, slug, name, status)
+      values (app.test_office(), ${lit(`fixture-addr-${run}`)}, 'Fixture for addressing', 'active')
+      returning project_id
+    )
+    insert into public.project_attachments (project_id, connector, external_ref, display_name, role)
+    select project_id, 'upload', ${lit(`fixture-addr-${run}`)}, 'Fixture uploads', 'source' from f
+    returning project_id into v_p;
+    r := app.say_in_project(app.test_office(), v_p,
         ${lit(`verify:addressing ${run} — who should look at this?`)},
         null,
         array['finance-director', 'communications-director', 'nobody-at-all'],
         app.office_actor(app.test_office())
-      ) as r;
-    select (r->>'addressed_to') as answers,
-           (r->'addressed_also')::text as also,
-           (r->'addressee_dropped')::text as dropped,
-           (select (c.addressed_also)::text from public.inbound_commands c
-             where c.command_id = (select (r->>'command')::uuid from _say)) as stored,
-           (select (j.pinned_config->'addressed_also')::text from public.jobs j
-             where j.job_id = (select (r->>'job')::uuid from _say)) as pinned
-      from _say;
-    rollback;`)
-  ).rows[0] as Record<string, string>
+      );
+    v_ans := jsonb_build_object(
+      'answers', r->>'addressed_to',
+      'also', (r->'addressed_also')::text,
+      'dropped', (r->'addressee_dropped')::text,
+      'stored', (select (c.addressed_also)::text from public.inbound_commands c
+                  where c.command_id = (r->>'command')::uuid),
+      'pinned', (select (j.pinned_config->'addressed_also')::text from public.jobs j
+                  where j.job_id = (r->>'job')::uuid));`)
 
   /*
     Somebody has to SPEAK. Grant named nobody as the answerer and picked two,
@@ -462,31 +517,19 @@ console.log('\nasking two people, which is the middle of the specification')
     insert. This writes a row DIRECTLY, with a retired name and the answerer
     repeated, and asserts the trigger removed both.
   */
-  const raw = (
-    await db.execute(`
-    begin;
-    -- A temp table cannot be created directly from an INSERT; a CTE can feed
-    -- one. The alternative would be a plain insert and a second select, which
-    -- is two statements and two chances for the rollback to land between them.
-    -- No backticks in this comment: it lives inside a template literal.
-    create temp table _raw as
-    with put as (
+  const raw = await rolledBack(`
       insert into public.inbound_commands
-        (origin_channel, origin_ref, actor, instruction, addressed_to, addressed_also, dedupe_key)
+        (office_id, origin_channel, origin_ref, actor, instruction, addressed_to, addressed_also, dedupe_key)
       -- Shaped as <surface>:<kind>:<id> by inbound_dedupe_key_shaped. The
       -- first draft used a readable key and was refused by that constraint —
       -- which would have read as this control failing, when the trigger had
       -- already done its job and the row the error printed said so.
-      values ('teamhq', ${lit(`teamhq:message:raw${run}`)}, 'grant',
+      values (app.test_office(), 'teamhq', ${lit(`teamhq:message:raw${run}`)}, 'grant',
               ${lit(`verify:addressing ${run} raw`)}, 'chief-of-staff',
               array['chief-of-staff', 'research-director', 'fixture-nobody-' || ${lit(run)}],
               ${lit(`teamhq:message:raw${run}`)})
-      returning (addressed_also)::text as also
-    )
-    select also from put;
-    select also from _raw;
-    rollback;`)
-  ).rows[0] as Record<string, string>
+      returning (addressed_also)::text into v_t;
+    v_ans := jsonb_build_object('also', v_t);`)
 
   check(
     'CONTROL: the trigger drops a repeat of the answerer and anybody unreal',

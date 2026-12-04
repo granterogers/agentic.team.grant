@@ -20,17 +20,10 @@
  * back (#210: wrap the CALL, not the assertion).
  */
 
-import { ManagementApiExecutor, type SqlExecutor } from '../../src/db/executor.ts'
+import type { SqlExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 let pass = 0
 let fail = 0
@@ -58,10 +51,11 @@ const scenario = async (name: string, body: string): Promise<Record<string, stri
     delete from answers;
     do $outer$
     declare
-      v_p uuid; v_root uuid; v_a uuid; v_b uuid; v_other uuid;
+      v_o uuid; v_p uuid; v_root uuid; v_a uuid; v_b uuid; v_other uuid;
       v_ans jsonb := '{}'::jsonb; k text; v text;
     begin
-      select project_id into v_p from public.projects
+      -- #403: every row below is written into the borrowed project's own office (inside the rollback).
+      select project_id, office_id into v_p, v_o from public.projects
        where status = 'active' and not is_fixture
          and slug <> 'unnamed' order by updated_at desc limit 1;
       if v_p is null then
@@ -86,9 +80,9 @@ const scenario = async (name: string, body: string): Promise<Record<string, stri
 
 /** A job, in a state, under an optional parent. */
 const JOB = (into: string, key: string, state: string, parent: string | null) => `
-  insert into public.jobs (correlation_id, project_id, idempotency_key, kind,
+  insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind,
                            requested_by, priority, state${parent === null ? '' : ', parent_job_id'})
-  values (extensions.gen_random_uuid(), v_p, '${key}-${run}', 'office.instruction',
+  values (v_o, extensions.gen_random_uuid(), v_p, '${key}-${run}', 'office.instruction',
           'teamhq:grant', 10, '${state}'${parent === null ? '' : `, ${parent}`})
   returning job_id into ${into};`
 
@@ -219,9 +213,9 @@ console.log(`\n#312 — an obligation is not a job  (run ${run})\n`)
     `${JOB('v_root', 'obl-w', 'queued', null)}
      ${FINISH('v_root')}
      ${JOB('v_a', 'obl-wa', 'queued', 'v_root')}
-     insert into public.blockers (project_id, job_id, requested_action, why_needed,
+     insert into public.blockers (office_id, project_id, job_id, requested_action, why_needed,
        consequences_of_delay, approval_options, originating_agent, work_can_continue, state)
-     values (v_p, v_a, 'which one', 'cannot choose for you', 'it stays half done',
+     values (app.job_office(v_a), v_p, v_a, 'which one', 'cannot choose for you', 'it stays half done',
              array['this', 'that'], 'chief-of-staff', false, 'open');
      ${answer('blocked', 'v_root')}
      update public.blockers set state = 'resolved', resolved_at = app.now_utc()

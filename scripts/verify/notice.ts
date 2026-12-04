@@ -24,17 +24,9 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 let pass = 0
 let fail = 0
@@ -61,13 +53,17 @@ const run = Date.now().toString(36)
   rule is the thing a suite has to work around. A subject named `verify-%` is
   invisible to the function under test, so every branch would return nothing
   and every check would pass for the wrong reason.
+
+  #403: a harness subject, so it lives in the test office, which is the office every reader below is asked about; every
+  row hung on it takes its office (OFFICE).
 */
 const proj = await one(`
-  insert into public.projects (slug, name, purpose, status)
-  values (${lit(`noticeproof-${run}`)}, ${lit(`Notice proof ${run}`)}, 'Thrown away', 'paused')
+  insert into public.projects (office_id, slug, name, purpose, status)
+  values (app.test_office(), ${lit(`noticeproof-${run}`)}, ${lit(`Notice proof ${run}`)}, 'Thrown away', 'paused')
   returning project_id
 `)
 const pid = String(proj.project_id)
+const OFFICE = `(select office_id from public.projects where project_id = ${lit(pid)}::uuid)`
 const noticed = async (kind: string) =>
   await all(
     `select body, weight from app.notice(app.test_office(), 40)
@@ -92,8 +88,8 @@ await db.execute(
   ok('a healthy project produces nothing to say', (await noticed('deadline_unowned')).length === 0)
 
   await db.execute(`
-    insert into public.tasks (project_id, title, state, due_on, added_by)
-    values (${lit(pid)}::uuid, ${lit(`Send the invoices ${run}`)}, 'todo',
+    insert into public.tasks (office_id, project_id, title, state, due_on, added_by)
+    values (${OFFICE}, ${lit(pid)}::uuid, ${lit(`Send the invoices ${run}`)}, 'todo',
             (app.now_utc() at time zone app.grant_timezone())::date + 3, 'grant')
   `)
   const got = await noticed('deadline_unowned')
@@ -184,9 +180,9 @@ await db.execute(
   */
   await db.execute(`
     insert into public.documents
-      (project_id, title, doc_type, connector, origin, state, produced_by,
+      (office_id, project_id, title, doc_type, connector, origin, state, produced_by,
        content, content_fingerprint, fetched_at, added_by)
-    values (${lit(pid)}::uuid, ${lit(`A note ${run}`)}, 'note', 'upload', 'source',
+    values (${OFFICE}, ${lit(pid)}::uuid, ${lit(`A note ${run}`)}, 'note', 'upload', 'source',
             'draft', 'grant', 'x', repeat('a', 64), app.now_utc(), 'grant')
   `)
   ok(
@@ -201,8 +197,8 @@ await db.execute(
   // Both conditions at once: the loudest must come first, because the caller
   // takes the top few and a wrong order is a missed deadline.
   await db.execute(`
-    insert into public.tasks (project_id, title, state, due_on, added_by)
-    values (${lit(pid)}::uuid, ${lit(`Urgent ${run}`)}, 'todo',
+    insert into public.tasks (office_id, project_id, title, state, due_on, added_by)
+    values (${OFFICE}, ${lit(pid)}::uuid, ${lit(`Urgent ${run}`)}, 'todo',
             (app.now_utc() at time zone app.grant_timezone())::date + 1, 'grant')
   `)
   await db.execute(`
@@ -231,8 +227,8 @@ await db.execute(
 
 {
   const made = await one(`
-    insert into public.suggestions (project_id, kind, subject_ref, body, weight)
-    values (${lit(pid)}::uuid, 'project_quiet', '',
+    insert into public.suggestions (office_id, project_id, kind, subject_ref, body, weight)
+    values (${OFFICE}, ${lit(pid)}::uuid, 'project_quiet', '',
             ${lit(`Notice proof ${run} has gone quiet.`)}, 55)
     returning suggestion_id
   `)
@@ -248,8 +244,8 @@ await db.execute(
   let clashed = false
   try {
     await db.execute(`
-      insert into public.suggestions (project_id, kind, subject_ref, body, weight)
-      values (${lit(pid)}::uuid, 'project_quiet', '',
+      insert into public.suggestions (office_id, project_id, kind, subject_ref, body, weight)
+      values (${OFFICE}, ${lit(pid)}::uuid, 'project_quiet', '',
               ${lit(`Notice proof ${run} has gone quiet for 27 days.`)}, 55)
     `)
   } catch {
@@ -366,10 +362,17 @@ await db.execute(`delete from public.suggestions where project_id = ${lit(pid)}:
 await db.execute(`delete from public.documents where project_id = ${lit(pid)}::uuid`)
 await db.execute(`delete from public.tasks where project_id = ${lit(pid)}::uuid`)
 await db.execute(`delete from public.project_attachments where project_id = ${lit(pid)}::uuid`)
-await db.execute(`delete from public.projects where project_id = ${lit(pid)}::uuid`)
+/*
+  #403: a refused delete is reported as this check's failure, with its reason, rather than ending the run before the
+  failure-signature controls below.
+*/
+const leftWhy = await db
+  .execute(`delete from public.projects where project_id = ${lit(pid)}::uuid`)
+  .then(() => '')
+  .catch((e: unknown) => String((e as Error).message).slice(0, 170))
 {
   const left = await all(`select 1 from public.projects where slug = ${lit(`noticeproof-${run}`)}`)
-  ok('the suite leaves nothing behind', left.length === 0)
+  ok('the suite leaves nothing behind', left.length === 0, leftWhy)
 
   /*
     Including the trigger it borrowed. A suite that left
@@ -448,11 +451,21 @@ await db.execute(`delete from public.projects where project_id = ${lit(pid)}::uu
     swept instead, by a sweep armed before they are written -- which is the
     thing whose absence caused this defect.
   */
-  const real = await one(`
-    select job_id::text as id, kind from public.jobs
-     where not app.harness_job(job_id) order by created_at desc limit 1
-  `)
-  const realKind = String(real.kind)
+  /*
+    #403: the real job is the suite's OWN, made inside each rolled-back block below in the test office (the office the
+    reader is asked about; no project, since the proof project has been torn down by now; not synthetic), and asserted
+    not to be harness traffic. It borrowed the office's latest real job before: on a replica there is none, and on
+    production that job's office was not the office the reader is asked about, so the control could not see its rows.
+  */
+  const realKind = 'office.instruction'
+  const REAL_JOB = (key: string): string => `
+          insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by, priority)
+          values (app.test_office(), gen_random_uuid(), ${lit(`noticeproof-${key}-${run}`)},
+                  ${lit(realKind)}, 'teamhq:grant', 10)
+          returning job_id into v_job;
+          if app.harness_job(v_job) then
+            raise exception 'FIXTURE_JOB_IS_HARNESS';
+          end if;`
   /*
     NO SPACE IN THE SUBJECT. `failure_seen` blanks any subject that does not
     match its own pattern -- lower-case, digits, underscore, dot, colon, hyphen
@@ -503,14 +516,17 @@ await db.execute(`delete from public.projects where project_id = ${lit(pid)}::uu
   const surfacedOutcome = await db
     .execute(`
       do $notice$
+      declare
+        v_job uuid;
       begin
         begin
-          perform app.failure_seen(app.job_office(${lit(String(real.id))}::uuid), ${lit(realKind)}, 'noticeproof',
-                                   ${lit(subject)}, ${lit(String(real.id))}::uuid);
-          perform app.failure_seen(app.job_office(${lit(String(real.id))}::uuid), ${lit(realKind)}, 'noticeproof',
-                                   ${lit(subject)}, ${lit(String(real.id))}::uuid);
-          perform app.failure_seen(app.job_office(${lit(String(real.id))}::uuid), ${lit(realKind)}, 'noticeproof',
-                                   ${lit(subject)}, ${lit(String(real.id))}::uuid);
+          ${REAL_JOB('real')}
+          perform app.failure_seen(app.job_office(v_job), ${lit(realKind)}, 'noticeproof',
+                                   ${lit(subject)}, v_job);
+          perform app.failure_seen(app.job_office(v_job), ${lit(realKind)}, 'noticeproof',
+                                   ${lit(subject)}, v_job);
+          perform app.failure_seen(app.job_office(v_job), ${lit(realKind)}, 'noticeproof',
+                                   ${lit(subject)}, v_job);
 
           if (select count(*) from app.recurring_failures(app.test_office(), 3, 14) f
                where f.job_kind = ${lit(realKind)}
@@ -543,14 +559,40 @@ await db.execute(`delete from public.projects where project_id = ${lit(pid)}::uu
     And the other half of 0568, which is what actually reached him: a
     signature naming a kind the office has NEVER run must not.
   */
-  for (let i = 0; i < 3; i++) {
-    await db.execute(`
-      select app.failure_seen(app.job_office(${lit(String(real.id))}::uuid), ${lit(neverRan)}, 'drive', 'sub',
-                              ${lit(String(real.id))}::uuid)`)
-  }
-  const hidden = await all(`
-    select 1 from app.recurring_failures(app.test_office(), 3, 14) f where f.job_kind = ${lit(neverRan)}`)
-  ok('and a kind the office has never run does not', hidden.length === 0)
+  /*
+    #403: written and read inside one block that raises, like the control above, and the signature is asserted to have
+    been counted three times before the reader is asked: a write that silently did nothing would leave the reader with
+    nothing to hide, and the check green for the wrong reason.
+  */
+  const neverOutcome = await db
+    .execute(`
+      do $never$
+      declare
+        v_job uuid;
+        v_seen int;
+        v_shown int;
+      begin
+        begin
+          ${REAL_JOB('never')}
+          perform app.failure_seen(app.job_office(v_job), ${lit(neverRan)}, 'drive', 'sub', v_job);
+          perform app.failure_seen(app.job_office(v_job), ${lit(neverRan)}, 'drive', 'sub', v_job);
+          perform app.failure_seen(app.job_office(v_job), ${lit(neverRan)}, 'drive', 'sub', v_job);
+          select coalesce(max(seen), 0) into v_seen from public.failure_signatures
+           where job_kind = ${lit(neverRan)} and office_id = app.test_office();
+          select count(*) into v_shown from app.recurring_failures(app.test_office(), 3, 14) f
+           where f.job_kind = ${lit(neverRan)};
+          raise exception 'NEVER seen=% shown=%', v_seen, v_shown;
+        end;
+      end
+      $never$;`)
+    .then(() => 'no exception, which this block never produces')
+    .catch((e: unknown) => String((e as Error).message))
+  ok(
+    'the never-run signature really was counted three times (the next check is not vacuous)',
+    neverOutcome.includes('seen=3 '),
+    neverOutcome.slice(0, 90),
+  )
+  ok('and a kind the office has never run does not', neverOutcome.includes('shown=0'))
   await sweepSignatures()
   const bothGone = await all(`
     select 1 from public.failure_signatures
@@ -562,28 +604,30 @@ await db.execute(`delete from public.projects where project_id = ${lit(pid)}::uu
     come back out. Belt and braces with the writer, because a path that writes
     around the front door would otherwise reach Grant.
 
-    failure_signatures_kind_format allows only lower-case dotted segments --
-    no hyphen -- so this is noticeproofharness, not noticeproof-harness.
+    #403: the harness job is one in the TEST office, the office the reader is asked about, the signature takes that
+    job's office AND its kind, and is told apart by its subject. With an invented kind (as before) or another office's
+    job, the reader hid it for having never run, or by its office filter, whatever the harness rule did.
   */
-  const fixKind = `noticeproofharness.${run.replace(/[^a-z0-9]/g, '')}`
+  const fixSubject = `noticeproofharness-${run.replace(/[^a-z0-9]/g, '')}`
   await db.execute(`
     insert into public.failure_signatures
-      (job_kind, error_class, subject, seen, first_seen, last_seen, last_job_id)
-    select ${lit(fixKind)}, 'unknown', '', 9, app.now_utc(), app.now_utc(), job_id
-      from public.jobs where app.harness_job(job_id) order by created_at desc limit 1
+      (office_id, job_kind, error_class, subject, seen, first_seen, last_seen, last_job_id)
+    select office_id, kind, 'unknown', ${lit(fixSubject)}, 9, app.now_utc(), app.now_utc(), job_id
+      from public.jobs where app.harness_job(job_id) and office_id = app.test_office()
+     order by created_at desc limit 1
   `)
   const planted = await all(
-    `select 1 from public.failure_signatures where job_kind = ${lit(fixKind)}`,
+    `select 1 from public.failure_signatures where subject = ${lit(fixSubject)}`,
   )
   ok('the harness signature really was planted', planted.length === 1)
   const leaked = await all(
-    `select 1 from app.recurring_failures(app.test_office(), 3, 14) f where f.job_kind = ${lit(fixKind)}`,
+    `select 1 from app.recurring_failures(app.test_office(), 3, 14) f where f.subject = ${lit(fixSubject)}`,
   )
   ok('and the reader refuses to hand it to Grant', leaked.length === 0)
 
-  await db.execute(`delete from public.failure_signatures where job_kind = ${lit(fixKind)}`)
+  await db.execute(`delete from public.failure_signatures where subject = ${lit(fixSubject)}`)
   const plantedLeft = await all(
-    `select 1 from public.failure_signatures where job_kind = ${lit(fixKind)}`,
+    `select 1 from public.failure_signatures where subject = ${lit(fixSubject)}`,
   )
   ok('and the controls leave nothing behind', plantedLeft.length === 0)
 }

@@ -40,18 +40,13 @@
  * asserted.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import type { Job } from '../../src/jobs/worker.ts'
 import { dequeue, runJob } from '../../src/jobs/worker.ts'
 import { buildPass } from '../../src/office/pass.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
 const projectRef = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
-const db = new ManagementApiExecutor(projectRef, token)
+const db = await suiteDb()
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const one = async (sql: string): Promise<Record<string, unknown>> =>
@@ -82,8 +77,8 @@ const PAGE = 'https://example.com/'
 console.log('asking the office to read a page (#135, #16) —\n')
 
 const project = await one(`
-  insert into public.projects (slug, name, purpose, status)
-  values (${lit(SLUG)}, ${lit(`Browse asked proof ${run}`)},
+  insert into public.projects (office_id, slug, name, purpose, status)
+  values (app.test_office(), ${lit(SLUG)}, ${lit(`Browse asked proof ${run}`)},
           'Removed at the end of this run', 'paused')
   returning project_id::text as id`)
 const projectId = String(project.id)
@@ -99,8 +94,8 @@ const pass = await buildPass(db, WORKER, {
 const say = async (tag: string, instruction: string): Promise<string> => {
   const command = await one(`
     insert into public.inbound_commands
-      (origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
-    values ('telegram', ${lit(`browse-${run}-${tag}`)}, 'verify-browse-asked',
+      (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
+    values (app.test_office(), 'telegram', ${lit(`browse-${run}-${tag}`)}, 'verify-browse-asked',
             ${lit(instruction)},
             ${lit(`telegram:message:browse-${run}-${tag}`)}, ${lit(projectId)}::uuid)
     returning command_id::text as id`)
@@ -186,8 +181,9 @@ check(
 */
 check(
   'and it does not use the past tense about a page it has not opened yet',
-  said.slice(0, 160),
-  !/\bI\s+(read|opened|checked|looked at)\b/i.test(said),
+  said === '' ? '(no output, so nothing to judge)' : said.slice(0, 160),
+  // #403: an empty answer passed this before (no sentence has no past tense); it must be a real one.
+  said !== '' && !/\bI\s+(read|opened|checked|looked at)\b/i.test(said),
 )
 
 // -------------------------------------------------------------- the child ---
@@ -264,13 +260,19 @@ const mentioned = await say(
   'mention',
   'We should probably move off https://example.com/pricing eventually, but not this quarter.',
 )
+/*
+  #403: and the office must really have handled the remark. A turn that never ran (no handler, no model) enqueues no
+  gather either, and that passed this control for the wrong reason.
+*/
 const none = await one(`
-  select count(*)::int as n from public.jobs
+  select count(*)::int as n,
+         (select count(*)::int from public.outputs where job_id = ${lit(mentioned)}::uuid) as answered
+    from public.jobs
    where parent_job_id = ${lit(mentioned)}::uuid and kind = 'browser.gather'`)
 check(
   'CONTROL: a link merely mentioned opens nothing',
-  `${String(none.n)} gather(s) enqueued`,
-  Number(none.n) === 0,
+  `${String(none.n)} gather(s) enqueued, ${String(none.answered)} answer(s) to the remark`,
+  Number(none.n) === 0 && Number(none.answered) > 0,
 )
 
 // --------------------------------------------------------------- teardown ---

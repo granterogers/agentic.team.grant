@@ -44,18 +44,10 @@ import { classifyIntent } from '../../src/agents/intent.ts'
 import { pickRoster, type RoleSlug } from '../../src/agents/router.ts'
 import { nameSubjects } from '../../src/agents/subject.ts'
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { ProviderRouter } from '../../src/providers/router.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 /*
   The key is resolved from the vault by the router itself, so the environment
   variable is optional here — a local run with one set keeps working and a run
@@ -464,8 +456,8 @@ const ACTOR = `verify-breadth-${run}`
 const project = (
   (
     await db.execute(`
-      insert into public.projects (name, slug, status)
-      values (${lit(`Fixture breadth ${run}`)}, ${lit(`fixture-breadth-${run}`)}, 'paused')
+      insert into public.projects (office_id, name, slug, status)
+      values (app.test_office(), ${lit(`Fixture breadth ${run}`)}, ${lit(`fixture-breadth-${run}`)}, 'paused')
       returning project_id::text as id`)
   ).rows as { id: string }[]
 )[0]?.id
@@ -474,19 +466,24 @@ for (const [i, c] of sample.entries()) {
   const key = `teamhq:breadth_probe:${run}-${String(i)}`
   const row = (
     (
+      // #403: one DO block (atomic on every transport) and the read after it, not a temp table across a commit.
       await db.execute(`
-        begin;
-        insert into public.inbound_commands
-          (origin_channel, origin_ref, actor, instruction, dedupe_key, received_at, project_id)
-        values ('teamhq', ${lit(`breadth-${run}`)}, ${lit(ACTOR)}, ${lit(c.ask)},
-                ${lit(key)}, app.now_utc(), ${lit(String(project))}::uuid);
-        create temp table _j as
-          select (app.enqueue_inbound(
-                    (select command_id from public.inbound_commands where dedupe_key = ${lit(key)})
-                  ) ->> 'job_id')::uuid as id;
-        update public.jobs set announce = false where job_id = (select id from _j);
-        select (select id from _j)::text as id;
-        commit;`)
+        do $ask$
+        declare v_c uuid; v_j uuid;
+        begin
+          insert into public.inbound_commands
+            (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, received_at, project_id)
+          values (app.test_office(), 'teamhq', ${lit(`breadth-${run}`)}, ${lit(ACTOR)}, ${lit(c.ask)},
+                  ${lit(key)}, app.now_utc(), ${lit(String(project))}::uuid)
+          returning command_id into v_c;
+          v_j := (app.enqueue_inbound(v_c) ->> 'job_id')::uuid;
+          update public.jobs set announce = false where job_id = v_j;
+        end
+        $ask$;
+        select j.job_id::text as id
+          from public.inbound_commands c
+          join public.jobs j on j.idempotency_key = format('inbound-%s', c.command_id)
+         where c.dedupe_key = ${lit(key)};`)
     ).rows as { id: string }[]
   )[0]
   jobIds.push(String(row?.id))

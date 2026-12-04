@@ -37,17 +37,9 @@
  * that shape.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -111,24 +103,39 @@ type Payload = {
     tried_and_could_not?: unknown[]
   }[]
 }
+/*
+  #403: the page is read for the TEST office, where every row this suite writes lives. It read Grant's office before
+  and wrote into his first real project, permanently (a lesson cannot be deleted); the function under test is the same
+  for any office.
+*/
 const governance = async (): Promise<Payload> =>
-  ((await one(`select public.hq_governance(app.owner_office('grant'), 200) as g`)).g ??
-    {}) as Payload
+  ((await one(`select public.hq_governance(app.test_office(), 200) as g`)).g ?? {}) as Payload
 
 console.log(`\nverify:governs — ${run}\n`)
 
 let lessonId = ''
+let controlId = ''
 let proposalId = ''
 let suggestionId = ''
 let projectId = ''
 let jobId = ''
+const CONTROL = `Governance control ${run}: a lesson that stays live while the probe is retracted.`
+const WALL = `verify-governs-wall-${run}`
 
 try {
+  /*
+    #403: the suite's own project, in the test office. It borrowed the first active real project before, which wrote a
+    permanent lesson into a person's project. A paused verify- project needs no attachment (ADR-0014), is a fixture by
+    its slug, and purge:fixtures owns it. The page does not filter lessons by their project's slug, so the lesson
+    below still has a place to be shown in.
+  */
   projectId = String(
     (
       await one(`
-        select project_id::text as id from public.projects
-         where status = 'active' and not is_fixture order by slug limit 1
+        insert into public.projects (office_id, slug, name, purpose, status)
+        values (app.test_office(), ${lit(`verify-governs-${run}`)}, 'Governance verification',
+                'Thrown away', 'paused')
+        returning project_id::text as id
       `)
     ).id,
   )
@@ -141,8 +148,9 @@ try {
     (
       await one(`
         insert into public.jobs
-          (correlation_id, project_id, idempotency_key, kind, requested_by, recipient_agent)
-        values (extensions.gen_random_uuid(), ${lit(projectId)}::uuid,
+          (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, recipient_agent)
+        values ((select office_id from public.projects where project_id = ${lit(projectId)}::uuid),
+                extensions.gen_random_uuid(), ${lit(projectId)}::uuid,
                 ${lit(`fixture-governs-${run}`)}, 'research', 'verify:governs', ${lit(WHO)})
         returning job_id::text as id
       `)
@@ -186,9 +194,24 @@ try {
   lessonId = String(
     (
       await one(`
-        insert into public.lessons (scope, project_id, body, learned_by, from_job, observations)
-        values ('project', ${lit(projectId)}::uuid, ${lit(BODY)}, 'quality-director',
-                ${lit(jobId)}::uuid, 3)
+        insert into public.lessons (office_id, scope, project_id, body, learned_by, from_job, observations)
+        values (app.job_office(${lit(jobId)}::uuid), 'project', ${lit(projectId)}::uuid, ${lit(BODY)},
+                'quality-director', ${lit(jobId)}::uuid, 3)
+        returning lesson_id::text as id
+      `)
+    ).id,
+  )
+  /*
+    #403: the CONTROL below ("other lessons are unaffected") counted whatever else the office happened to hold, so in
+    an office with no other live lesson it could not pass, and in one with many it proved nothing about this run. The
+    suite writes its own second lesson, which stays live until teardown retracts it.
+  */
+  controlId = String(
+    (
+      await one(`
+        insert into public.lessons (office_id, scope, project_id, body, learned_by, from_job, observations)
+        values (app.job_office(${lit(jobId)}::uuid), 'project', ${lit(projectId)}::uuid, ${lit(CONTROL)},
+                'quality-director', ${lit(jobId)}::uuid, 1)
         returning lesson_id::text as id
       `)
     ).id,
@@ -230,9 +253,9 @@ try {
   const harnessLesson = String(
     (
       await one(`
-        insert into public.lessons (scope, project_id, body, learned_by, from_job, observations)
-        values ('project', ${lit(projectId)}::uuid, ${lit(`${BODY} (harness)`)}, 'verify:governs',
-                ${lit(jobId)}::uuid, 1)
+        insert into public.lessons (office_id, scope, project_id, body, learned_by, from_job, observations)
+        values (app.job_office(${lit(jobId)}::uuid), 'project', ${lit(projectId)}::uuid,
+                ${lit(`${BODY} (harness)`)}, 'verify:governs', ${lit(jobId)}::uuid, 1)
         returning lesson_id::text as id
       `)
     ).id,
@@ -292,8 +315,8 @@ try {
   */
   check(
     'CONTROL — other lessons are unaffected',
-    `${String((withoutLesson.lessons ?? []).length)} still live`,
-    (withoutLesson.lessons ?? []).length > 0,
+    `${String((withoutLesson.lessons ?? []).length)} still live, the control lesson among them: ${String((withoutLesson.lessons ?? []).some((l) => l.id === controlId))}`,
+    (withoutLesson.lessons ?? []).some((l) => l.id === controlId),
   )
 
   // =========================================================================
@@ -345,14 +368,22 @@ try {
   // =========================================================================
   console.log('\n2. a proposal is decided in place, and a decline sticks (#54 box 2)')
 
+  /*
+    #403: the proposal carries the suite's fixture job as delivered_by_job. Since 1136 (#390) a test principal such as
+    'verify:governs' decides only test traffic, and a proposal is test traffic when a harness job delivered it (1136's
+    header). Its staff member stays a real one, because the page hides harness-labelled staff. delivered_at stays
+    null, so 0489's sweep, which only looks at proposals marked delivered, leaves it alone.
+  */
+
   proposalId = String(
     (
       await one(`
         insert into public.proposals
-          (staff_slug, kind, needed, title, remedy, argument, cost_note, times_seen)
-        values (${lit(WHO)}, 'missing_tool', ${lit(NEED)},
+          (office_id, staff_slug, kind, needed, title, remedy, argument, cost_note, times_seen, delivered_by_job)
+        values (app.test_office(), ${lit(WHO)}, 'missing_tool', ${lit(NEED)},
                 ${lit(`Probe capability ${run}`)}, ${lit(NEED)},
-                'Raised by a verification run, and decided by one.', 'Free', 4)
+                'Raised by a verification run, and decided by one.', 'Free', 4,
+                ${lit(jobId)}::uuid)
         returning proposal_id::text as id
       `)
     ).id,
@@ -389,8 +420,8 @@ try {
     here (that mistake cost `verify:identity` a false red).
   */
   const again = await refusal(`
-    insert into public.proposals (staff_slug, kind, needed, title, remedy, argument)
-    values (${lit(WHO)}, 'missing_tool', ${lit(NEED)}, 'Asking again', ${lit(NEED)}, 'Nagging.')
+    insert into public.proposals (office_id, staff_slug, kind, needed, title, remedy, argument)
+    values (app.test_office(), ${lit(WHO)}, 'missing_tool', ${lit(NEED)}, 'Asking again', ${lit(NEED)}, 'Nagging.')
   `)
   check(
     'the same need cannot be raised again while the decline stands',
@@ -416,8 +447,9 @@ try {
     (
       await one(`
         insert into public.suggestions
-          (project_id, kind, subject_ref, body, because, weight, state, dismissals)
-        values (${lit(projectId)}::uuid, 'attach', ${lit(NEED)},
+          (office_id, project_id, kind, subject_ref, body, because, weight, state, dismissals)
+        values ((select office_id from public.projects where project_id = ${lit(projectId)}::uuid),
+                ${lit(projectId)}::uuid, 'attach', ${lit(NEED)},
                 ${lit(`Probe suggestion ${run}`)},
                 '{"documents": 11, "notebooks": 0}'::jsonb, 60, 'open', 4)
         returning suggestion_id::text as id
@@ -448,6 +480,29 @@ try {
 
   // =========================================================================
   console.log('\n4. every agent, with what it could not do (#54 box 4)')
+
+  /*
+    #403: the two harness-debris checks below asked whether any harness wall reached the page, in an office that might
+    hold none, so they passed whatever the filter did. The suite now hits a wall of its own: one impediment on its
+    fixture job, named the way the debris check matches (verify-...), against the agent the page lists. It is a ledger
+    row and cannot be deleted, so it stays, a fixture in the test office, as verify:proposes' rows do.
+  */
+  await db.execute(`
+    insert into public.job_impediments (job_id, project_id, staff_slug, kind, needed_raw, noticed_by)
+    values (${lit(jobId)}::uuid, ${lit(projectId)}::uuid, ${lit(WHO)}, 'missing_tool', ${lit(WALL)},
+            'verify:governs')
+  `)
+  const wall = await one(`
+    select (select count(*)::int from public.job_impediments
+             where job_id = ${lit(jobId)}::uuid and needed = ${lit(WALL)} and is_fixture) as fixture_rows,
+           (select count(*)::int from app.impediments_tally(app.test_office(), 3650, 1, true)
+             where needed = ${lit(WALL)} and staff_slug = ${lit(WHO)}) as tally_with_fixtures
+  `)
+  check(
+    "the suite's own harness wall exists, and the tally sees it when asked to include fixtures",
+    `${String(wall.fixture_rows)} fixture row(s), ${String(wall.tally_with_fixtures)} in the inclusive tally`,
+    Number(wall.fixture_rows) === 1 && Number(wall.tally_with_fixtures) === 1,
+  )
 
   const agents = (await governance()).agents ?? []
   check(
@@ -573,6 +628,12 @@ try {
     suites were blocked by twelve of these before anyone noticed, which is why
     `purge:fixtures` now sweeps them too.
   */
+  if (controlId !== '') {
+    await db.execute(`
+      select public.retract_lesson(app.test_office(), ${lit(controlId)}::uuid,
+        'Written by a verification run as its control.', 'verify:governs')
+    `)
+  }
   if (jobId !== '') {
     await db.execute(`
       update public.jobs set state = 'cancelled', finished_at = app.now_utc()
@@ -605,7 +666,7 @@ try {
         + (select count(*) from public.proposals where needed = ${lit(NEED)})
         + (select count(*) from public.jobs
             where idempotency_key = ${lit(`fixture-governs-${run}`)} and not is_fixture)
-        + (select count(*) from public.lessons_live where body = ${lit(BODY)})
+        + (select count(*) from public.lessons_live where body in (${lit(BODY)}, ${lit(CONTROL)}))
         as n
       `)
     ).n,

@@ -22,17 +22,27 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
+const db: SqlExecutor = await suiteDb()
+
+/*
+  #403: the Management API answers with the last statement that returned rows; the replica's wire executor answers with
+  the last statement, which after a closing rollback is nothing. On the wire, a scenario runs up to its rollback (its
+  explicit begin keeps the transaction open), its answer is kept, and the rollback is sent on its own, failure or not.
+*/
+const ROLLBACK_AT_END = /rollback;\s*$/
+const inRollback = async (sql: string): Promise<Record<string, unknown>[]> => {
+  const wire = db.kind === 'postgres-wire' && ROLLBACK_AT_END.test(sql)
+  try {
+    return (await db.execute(wire ? sql.replace(ROLLBACK_AT_END, '') : sql)).rows as Record<
+      string,
+      unknown
+    >[]
+  } finally {
+    if (wire) await db.execute('rollback')
+  }
 }
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
 
 let pass = 0
 let fail = 0
@@ -48,7 +58,7 @@ const ok = (what: string, good: boolean, note = '') => {
 }
 const one = async (sql: string): Promise<Record<string, unknown>> => {
   try {
-    return ((await db.execute(sql)).rows as Record<string, unknown>[])[0] ?? {}
+    return (await inRollback(sql))[0] ?? {}
   } catch (error) {
     ok(`${section} could not run at all`, false, String((error as Error).message).slice(0, 170))
     return {}
@@ -56,7 +66,7 @@ const one = async (sql: string): Promise<Record<string, unknown>> => {
 }
 const refused = async (sql: string): Promise<string> => {
   try {
-    await db.execute(sql)
+    await inRollback(sql)
     return ''
   } catch (error) {
     return String((error as Error).message)
@@ -82,8 +92,8 @@ const REAL = `browser-proof-${run}`
   column the reader filters, and here the reader filters both.
 */
 const MAKE = (name: string) => `
-  insert into public.projects (slug, name, status)
-  values (${lit(name)}, ${lit(name)}, 'active');`
+  insert into public.projects (office_id, slug, name, status)
+  values (app.test_office(), ${lit(name)}, ${lit(name)}, 'active');`
 /*
   Referenced by slug in a LATER statement, never by a CTE in the same one.
 
@@ -93,7 +103,7 @@ const MAKE = (name: string) => `
   looks exactly like a reader that returns nothing.
 */
 const ID = (name: string) => `(select project_id from public.projects where slug = ${lit(name)})`
-/** The office that project is in: these functions take an office, and the suite's subjects live wherever the bridge put them. */
+/** The office that project is in: these functions take an office, and every row hung on a project takes its office (#403). */
 const OFFICE = (name: string) => `(select office_id from public.projects where slug = ${lit(name)})`
 /*
   A scratch table, because a section often needs a writer's ANSWER and a
@@ -234,8 +244,8 @@ section = 'gather only'
   const why = await refused(`
     begin;
     ${MAKE(`${PROJECT}-act`)}
-    insert into public.browser_actions (project_id, verb, url, ok)
-    values (${ID(`${PROJECT}-act`)}, 'click', 'https://supplier.example.com/buy', true);
+    insert into public.browser_actions (office_id, project_id, verb, url, ok)
+    values (${OFFICE(`${PROJECT}-act`)}, ${ID(`${PROJECT}-act`)}, 'click', 'https://supplier.example.com/buy', true);
     rollback;`)
   ok(
     'the ledger refuses an acting verb — the column will not hold one',
@@ -252,8 +262,8 @@ section = 'gather only'
   const good = await refused(`
     begin;
     ${MAKE(`${PROJECT}-read`)}
-    insert into public.browser_actions (project_id, verb, url, ok)
-    values (${ID(`${PROJECT}-read`)}, 'read', 'https://supplier.example.com/prices', true);
+    insert into public.browser_actions (office_id, project_id, verb, url, ok)
+    values (${OFFICE(`${PROJECT}-read`)}, ${ID(`${PROJECT}-read`)}, 'read', 'https://supplier.example.com/prices', true);
     rollback;`)
   ok(
     'and accepts a reading verb, so the refusal above is about the verb',
@@ -281,8 +291,8 @@ section = 'the ledger is append-only'
   const why = await refused(`
     begin;
     ${MAKE(`${PROJECT}-ap`)}
-    insert into public.browser_actions (project_id, verb, url, ok)
-    values (${ID(`${PROJECT}-ap`)}, 'read', 'https://x.example.com/', true);
+    insert into public.browser_actions (office_id, project_id, verb, url, ok)
+    values (${OFFICE(`${PROJECT}-ap`)}, ${ID(`${PROJECT}-ap`)}, 'read', 'https://x.example.com/', true);
     update public.browser_actions set detail = 'rewritten'
      where project_id = ${ID(`${PROJECT}-ap`)};
     rollback;`)

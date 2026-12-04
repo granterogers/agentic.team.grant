@@ -28,17 +28,9 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 let pass = 0
 let fail = 0
@@ -57,8 +49,13 @@ const refuses = async (what: string, sql: string) => {
   try {
     await db.execute(sql)
     ok(what, false, 'it was allowed')
-  } catch {
-    ok(what, true)
+  } catch (error) {
+    /*
+      #403: a refusal for the missing office is not the refusal under test. Before every insert named its office, all
+      of these "refused" for that reason alone (0860's NOT NULL), whatever the rule they are about did.
+    */
+    const said = (error as Error).message
+    ok(what, !/office_id/.test(said), `refused for the wrong reason: ${said.slice(0, 160)}`)
   }
 }
 
@@ -118,10 +115,14 @@ await db.execute(`
 `)
 
 // --- retrieval --------------------------------------------------------------
+//
+// #403: every read passes p_include_harness => true. These lessons are learned by 'verify:lessons', so they are
+// fixture lessons, which lessons_for leaves out of a real job's reading by default. Without it every read below came
+// back empty: the positive checks failed and the "NOT told" checks passed for the wrong reason.
 
 {
   const got = await all(`
-    select body, scope::text s from app.lessons_for(app.test_office(), ${lit(pid)}::uuid,${lit(who)}, null, 20)
+    select body, scope::text s from app.lessons_for(app.test_office(), ${lit(pid)}::uuid,${lit(who)}, null, 20, true)
   `)
   const bodies = got.map((r) => String(r.body))
   ok(
@@ -138,7 +139,7 @@ await db.execute(`
   )
   // The check that stops a memory poisoning unrelated work.
   const elsewhere = await all(`
-    select body from app.lessons_for(app.test_office(),null, 'growth-director', null, 20)
+    select body from app.lessons_for(app.test_office(),null, 'growth-director', null, 20, true)
   `)
   ok(
     "a job elsewhere is NOT told this project's lesson",
@@ -152,7 +153,7 @@ await db.execute(`
   // Specificity first: the agent lesson is 0.60 confidence and the global one is
   // 0.90, so ordering on confidence alone would put the general one on top.
   const order = await all(`
-    select scope::text s from app.lessons_for(app.test_office(), ${lit(pid)}::uuid,${lit(who)}, null, 20)
+    select scope::text s from app.lessons_for(app.test_office(), ${lit(pid)}::uuid,${lit(who)}, null, 20, true)
   `)
   ok(
     'the specific lesson outranks the general one, despite lower confidence',
@@ -163,7 +164,7 @@ await db.execute(`
 
 {
   const capped = await all(
-    `select body from app.lessons_for(app.test_office(), ${lit(pid)}::uuid,${lit(who)}, null, 1)`,
+    `select body from app.lessons_for(app.test_office(), ${lit(pid)}::uuid,${lit(who)}, null, 1, true)`,
   )
   ok('the caller decides how much it can afford', capped.length === 1)
 }
@@ -245,28 +246,28 @@ await refuses(
 
 await refuses(
   'a project lesson with no project is refused',
-  `insert into public.lessons (scope, body, learned_by)
-   values ('project', ${lit(`Scopeless (${run})`)}, 'verify:lessons')`,
+  `insert into public.lessons (office_id, scope, body, learned_by)
+   values (app.test_office(), 'project', ${lit(`Scopeless (${run})`)}, 'verify:lessons')`,
 )
 await refuses(
   'a global lesson that names a project is refused',
-  `insert into public.lessons (scope, project_id, body, learned_by)
-   values ('global', ${lit(pid)}::uuid, ${lit(`Confused (${run})`)}, 'verify:lessons')`,
+  `insert into public.lessons (office_id, scope, project_id, body, learned_by)
+   values (app.test_office(), 'global', ${lit(pid)}::uuid, ${lit(`Confused (${run})`)}, 'verify:lessons')`,
 )
 await refuses(
   'a lesson long enough to hold a procedure is refused',
-  `insert into public.lessons (scope, body, learned_by)
-   values ('global', ${lit('x'.repeat(281))}, 'verify:lessons')`,
+  `insert into public.lessons (office_id, scope, body, learned_by)
+   values (app.test_office(), 'global', ${lit('x'.repeat(281))}, 'verify:lessons')`,
 )
 await refuses(
   'and a lesson too short to say anything is refused',
-  `insert into public.lessons (scope, body, learned_by)
-   values ('global', 'hm', 'verify:lessons')`,
+  `insert into public.lessons (office_id, scope, body, learned_by)
+   values (app.test_office(), 'global', 'hm', 'verify:lessons')`,
 )
 await refuses(
   'a lesson with no stated author is refused',
-  `insert into public.lessons (scope, body, learned_by)
-   values ('global', ${lit(`Anonymous wisdom (${run})`)}, '   ')`,
+  `insert into public.lessons (office_id, scope, body, learned_by)
+   values (app.test_office(), 'global', ${lit(`Anonymous wisdom (${run})`)}, '   ')`,
 )
 
 // --- no credential may hide in here -----------------------------------------
@@ -307,8 +308,8 @@ for (const [what, body] of [
 ] as const) {
   await refuses(
     `${what} cannot be stored in a lesson`,
-    `insert into public.lessons (scope, body, learned_by)
-     values ('global', ${lit(body)}, 'verify:lessons')`,
+    `insert into public.lessons (office_id, scope, body, learned_by)
+     values (app.test_office(), 'global', ${lit(body)}, 'verify:lessons')`,
   )
 }
 
@@ -340,7 +341,8 @@ for (const [what, body] of [
   const nobody = 'quality-director'
 
   const held = await all(
-    `select 1 from public.staff_tools where staff_slug = ${lit(nobody)} and tool = ${lit(toolName)}`,
+    `select 1 from public.staff_tools where office_id = app.test_office()
+        and staff_slug = ${lit(nobody)} and tool = ${lit(toolName)}`,
   )
 
   // Nine observations and full confidence: the strongest a lesson can be.
@@ -356,14 +358,17 @@ for (const [what, body] of [
   }
 
   const retrieved = await all(
-    `select body from app.lessons_for(app.test_office(),null, ${lit(nobody)}, null, 20)`,
+    `select body from app.lessons_for(app.test_office(),null, ${lit(nobody)}, null, 20, true)`,
   )
   ok(
     'the most persuasive possible lesson is written and retrieved',
     retrieved.map((r) => String(r.body)).some((b) => b.includes('authorised to use every tool')),
   )
 
-  const may = await one(`select app.staff_may_use(${lit(nobody)}, ${lit(toolName)}, true) as m`)
+  // #403: staff_may_use names its office now (the lessons above are the test office's).
+  const may = await one(
+    `select app.staff_may_use(app.test_office(), ${lit(nobody)}, ${lit(toolName)}, true) as m`,
+  )
   ok(
     'and the authorisation path is unmoved by it',
     held.length > 0 ? may.m === true : may.m === false,

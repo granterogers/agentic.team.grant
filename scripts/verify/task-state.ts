@@ -17,12 +17,9 @@
  *   - app.hq_task_state moves the picked task and ONLY that task
  */
 import { readFileSync } from 'node:fs'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  process.env.SUPABASE_ACCESS_TOKEN ?? '',
-)
+const db = await suiteDb()
 const i = process.argv.indexOf('--with')
 const migration = i === -1 ? '' : readFileSync(String(process.argv[i + 1]), 'utf8')
 const run = Math.random().toString(36).slice(2, 10)
@@ -34,16 +31,28 @@ declare
   proj uuid; c1 uuid; c2 uuid; j uuid; t_personal jsonb; t_project jsonb;
   harness_personal jsonb; harness_any jsonb; real_any jsonb; real_cmd uuid; moved jsonb;
 begin
-  select project_id into proj from public.projects where is_fixture and status <> 'archived' limit 1;
-  insert into public.inbound_commands (origin_channel, origin_ref, actor, instruction, dedupe_key, received_at, project_id)
-    values ('teamhq', 'verify-taskstate-${run}:1', 'verify-taskstate-${run}', 'add two tasks', 'teamhq:verify:taskstate-${run}-1', app.now_utc(), proj)
+  /*
+    #403: the harness conversation is the TEST office's, in a fixture project of its own (rolled back with the rest).
+    It borrowed any unarchived fixture project before, from any office; where there was none, proj was null and the
+    project task below was refused, so the p_any_task check could not be asked.
+  */
+  with p as (
+    insert into public.projects (office_id, slug, name, status)
+    values (app.test_office(), 'fixture-taskstate-${run}', 'Fixture for task-state', 'active')
+    returning project_id
+  )
+  insert into public.project_attachments (project_id, connector, external_ref, display_name, role)
+  select project_id, 'upload', 'fixture-taskstate-${run}', 'Fixture uploads', 'source' from p
+  returning project_id into proj;
+  insert into public.inbound_commands (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, received_at, project_id)
+    values (app.test_office(), 'teamhq', 'verify-taskstate-${run}:1', 'verify-taskstate-${run}', 'add two tasks', 'teamhq:verify:taskstate-${run}-1', app.now_utc(), proj)
     returning command_id into c1;
   j := (app.enqueue_inbound(c1) ->> 'job_id')::uuid;
   update public.jobs set announce = false where job_id = j;
   t_personal := app.my_task_add(p_office => app.test_office(), p_title => 'Book the minibus ${run}', p_job => j);
   t_project := app.task_add(p_office => app.test_office(), p_project => proj, p_title => 'Chase the caterers ${run}', p_job => j);
-  insert into public.inbound_commands (origin_channel, origin_ref, actor, instruction, dedupe_key, received_at, project_id)
-    values ('teamhq', 'verify-taskstate-${run}:2', 'verify-taskstate-${run}', 'bin the minibus one', 'teamhq:verify:taskstate-${run}-2', app.now_utc(), proj)
+  insert into public.inbound_commands (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, received_at, project_id)
+    values (app.test_office(), 'teamhq', 'verify-taskstate-${run}:2', 'verify-taskstate-${run}', 'bin the minibus one', 'teamhq:verify:taskstate-${run}-2', app.now_utc(), proj)
     returning command_id into c2;
   perform app.enqueue_inbound(c2);
   update public.jobs set announce = false where job_id = (select job_id from public.inbound_commands where command_id = c2);
@@ -57,9 +66,22 @@ begin
     referent would offer as "he made it himself since the conversation
     began" if the harness filter let it through. Never committed.
   */
-  select c.command_id into real_cmd from public.inbound_commands c
-   where c.job_id is not null and not app.harness_job(c.job_id) order by c.received_at desc limit 1;
-  perform app.task_add(p_office => app.test_office(), p_project => proj, p_title => 'Harness in a real chat ${run}', p_added_by => 'verify:control');
+  /*
+    #403: the real conversation is made here, through the production door (the application name PostgREST gives
+    its sessions, as scripts/isolated/witness-test-origins.ts does), in the operator's office and rolled back. It was
+    Grant's most recent one before, which a replica does not have, so real_cmd was null. And the harness task now
+    lives in THAT conversation's office: in the test office, office isolation hid it whatever the harness filter did,
+    so the control could not fail.
+  */
+  perform set_config('application_name', 'PostgREST 14.5', true);
+  insert into public.inbound_commands (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, received_at)
+    values (app.operator_office(), 'teamhq', 'taskstate-real-${run}:1', 'grant', 'what is on my list today',
+            'teamhq:taskstate_real:${run}-1', app.now_utc() - interval '1 minute')
+    returning command_id into real_cmd;
+  perform app.enqueue_inbound(real_cmd);
+  perform set_config('application_name', 'verify-task-state', true);
+  update public.jobs set announce = false where job_id = (select job_id from public.inbound_commands where command_id = real_cmd);
+  perform app.task_add(p_office => app.operator_office(), p_project => null, p_title => 'Harness in a real chat ${run}', p_added_by => 'verify:control');
   real_any := app.my_task_referent((select office.office_id from public.inbound_commands office where office.command_id = real_cmd), real_cmd, '48:00'::interval, true);
   moved := app.hq_task_state(app.test_office(), t_personal ->> 'id', 'cancelled');
   raise exception 'RESULT %', jsonb_build_object(

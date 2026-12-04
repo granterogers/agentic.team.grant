@@ -22,12 +22,14 @@
  * the concurrent half needs the function deployed, and this suite is what
  * then says whether it held.
  */
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  process.env.SUPABASE_ACCESS_TOKEN ?? '',
-)
+const db = await suiteDb()
+/*
+  #403: the second answer needs a connection of its own. Every Management API call already is one; on a replica the
+  executor holds ONE session, which would queue answer two behind answer one and prove nothing about the race.
+*/
+const db2 = await suiteDb()
 const run = Math.random().toString(36).slice(2, 10)
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const one = async (sql: string): Promise<Record<string, unknown>> =>
@@ -35,12 +37,12 @@ const one = async (sql: string): Promise<Record<string, unknown>> =>
 
 const made = await one(`
   with j as (
-    insert into public.jobs (correlation_id, kind, state, requested_by, announce, idempotency_key)
-    values (gen_random_uuid(), 'verify.approval_race', 'queued', ${lit(`teamhq:verify-apprace-${run}`)}, false, ${lit(`verify-apprace-${run}`)})
-    returning job_id)
-  insert into public.blockers (job_id, requested_action, why_needed, consequences_of_delay,
+    insert into public.jobs (office_id, correlation_id, kind, state, requested_by, announce, idempotency_key)
+    values (app.test_office(), gen_random_uuid(), 'verify.approval_race', 'queued', ${lit(`teamhq:verify-apprace-${run}`)}, false, ${lit(`verify-apprace-${run}`)})
+    returning job_id, office_id)
+  insert into public.blockers (office_id, job_id, requested_action, why_needed, consequences_of_delay,
                                approval_options, originating_agent, work_can_continue, on_answer)
-  select job_id, 'verify approval race ${run}', 'a probe', 'none', array['Yes','No'],
+  select office_id, job_id, 'verify approval race ${run}', 'a probe', 'none', array['Yes','No'],
          'chief-of-staff', true,
          jsonb_build_object('option','Yes','kind','verify.approval_race_child','payloads', jsonb_build_array('{}'::jsonb))
     from j
@@ -51,8 +53,8 @@ await db.execute(
   `update public.jobs set state = 'cancelled', state_reason = 'verify:approval-race fixture' where job_id = ${lit(job)}::uuid`,
 )
 
-const answer = (hold: number) =>
-  db
+const answer = (hold: number, on = db) =>
+  on
     .execute(
       `begin; select app.hq_answer_blocker(coalesce((select zz_o.office_id from public.blockers zz_o where zz_o.blocker_id = ${lit(blocker)}::uuid), app.test_office()), ${lit(blocker)}::uuid, 'Yes', 'grant'); select pg_sleep(${String(hold)}); commit;`,
     )
@@ -63,7 +65,7 @@ let outcome: string[] = []
 try {
   outcome = await Promise.all([
     answer(5),
-    new Promise<string>((r) => setTimeout(() => void answer(0).then(r), 1_000)),
+    new Promise<string>((r) => setTimeout(() => void answer(0, db2).then(r), 1_000)),
   ])
 } finally {
   const counted = await one(`
@@ -80,5 +82,6 @@ try {
   console.log(
     `\napproval-race: ${ok ? '1/1' : '0/1'} (fixture: harness job ${job}, children cancelled)`,
   )
-  process.exitCode = ok ? 0 : 1
+  // An exit, not an exit code: a replica session stays open and would hold the process.
+  process.exit(ok ? 0 : 1)
 }

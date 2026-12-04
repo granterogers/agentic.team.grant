@@ -53,17 +53,9 @@
  * `alter table ... disable trigger` cannot be wrapped in the statement that
  * asserts against it.
  */
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 let failures = 0
 const check = (ok: boolean, label: string, detail = ''): void => {
@@ -95,8 +87,8 @@ declare
   raw1 text; det1 text; fix1 boolean;
 begin
   -- A: the silent case. A job that fails with nothing recorded must gain one.
-  insert into public.jobs (correlation_id, idempotency_key, kind, requested_by)
-  values (gen_random_uuid(), 'verify-journals-a', 'office.backup', 'verify:journals')
+  insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by)
+  values (app.test_office(), gen_random_uuid(), 'verify-journals-a', 'office.backup', 'verify:journals')
   returning job_id into j1;
   update public.jobs set state = 'failed',
     state_reason = 'recovery: 5 attempts exhausted while in running' where job_id = j1;
@@ -105,8 +97,8 @@ begin
     from public.job_impediments where job_id = j1;
 
   -- B: a call site that already said something better must not be duplicated.
-  insert into public.jobs (correlation_id, idempotency_key, kind, requested_by)
-  values (gen_random_uuid(), 'verify-journals-b', 'office.instruction', 'verify:journals')
+  insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by)
+  values (app.test_office(), gen_random_uuid(), 'verify-journals-b', 'office.instruction', 'verify:journals')
   returning job_id into j2;
   perform app.cannot(j2, 'not_capable', 'an answer at all', 'the handler',
                      'what the call site knew', 'a better sentence');
@@ -114,8 +106,8 @@ begin
   select count(*) into n2 from public.job_impediments where job_id = j2;
 
   -- C: a transition that is not a failure must record nothing at all.
-  insert into public.jobs (correlation_id, idempotency_key, kind, requested_by)
-  values (gen_random_uuid(), 'verify-journals-c', 'office.chores', 'verify:journals')
+  insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by)
+  values (app.test_office(), gen_random_uuid(), 'verify-journals-c', 'office.chores', 'verify:journals')
   returning job_id into j3;
   update public.jobs set state = 'cancelled', state_reason = 'not a failure' where job_id = j3;
   select count(*) into n3 from public.job_impediments where job_id = j3;

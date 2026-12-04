@@ -16,7 +16,6 @@
  * to write an adapter that does them. The live product is exercised separately
  * by `npm run poc:gate-2` and by the real sync runs in `sync_runs`.
  */
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { hold, release } from '../../src/jobs/quiet.ts'
 import {
   type Capability,
@@ -24,19 +23,12 @@ import {
   NotebookUnavailableError,
   type SourceText,
 } from '../../src/notebook/adapter.ts'
+import { recordProbe } from '../../src/notebook/sync-queue.ts'
 import { trustedOffice } from '../../src/office/context.ts'
 import { type RemoteNotebook, runSync, SyncAlreadyRunningError } from '../../src/projects/sync.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 // Hold the queue for the duration. Since 0121 a pass runs every minute, and a
 // suite that drives the queue itself is now racing a live worker — see 0129
@@ -52,10 +44,37 @@ const add = (n: string, what: string, outcome: string, passed: boolean): void =>
 
 // The suite runs the discovery for the office that owns the latest capability probe, which is the office whose budget
 // the cycle derives (the probe is per office now). That is the office the bridge used to pick for these rows.
+// #403: where no office has ever probed (a fresh replica), the harness's own office, never a guess at a person's. And
+// check 7 reads the budget derived from a RECORDED probe, which only production had, so there the suite records one for
+// the test office through the product's own recorder; without it check 7 asked of an empty table.
+const probed = await db.execute('select 1 from public.notebook_capability_probes limit 1')
+if (probed.rows.length === 0) {
+  const testOffice = trustedOffice(
+    (await db.execute('select app.test_office()::text as o')).rows[0]?.o,
+  )
+  await recordProbe(
+    db,
+    {
+      state: 'available_unofficial',
+      capabilities: ['list_notebooks', 'account_limits'],
+      adapter: 'fake',
+      adapterVersion: null,
+      detectedTier: 1,
+      notebookLimit: 100,
+      sourceLimit: 50,
+      detail: 'verify:sync fixture probe (no office had probed)',
+      latencyMs: 1,
+    },
+    testOffice,
+  )
+  console.log('  (no office had probed: recorded a fixture probe for the test office)')
+}
 const officeId = trustedOffice(
   (
     await db.execute(
-      'select office_id::text as o from public.notebook_capability_probes order by probed_at desc limit 1',
+      `select coalesce(
+         (select office_id from public.notebook_capability_probes order by probed_at desc limit 1),
+         app.test_office())::text as o`,
     )
   ).rows[0]?.o,
 )
@@ -290,8 +309,8 @@ await db.execute('select app.recover_stalled_syncs()')
   })
   // Operational work, during the outage.
   const job = await db.execute(`
-    insert into public.jobs (correlation_id, idempotency_key, kind, requested_by)
-    values (gen_random_uuid(), 'verify-sync-outage-${String(stamp)}', 'verify.probe', 'verify')
+    insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by)
+    values (app.test_office(), gen_random_uuid(), 'verify-sync-outage-${String(stamp)}', 'verify.probe', 'verify')
     returning job_id::text as job_id
   `)
   await db.execute(`
@@ -394,8 +413,8 @@ await db.execute('select app.recover_stalled_syncs()')
   // settles — which is the point, and means a crash cannot be produced through
   // it.
   const crashed = await db.execute(`
-    insert into public.sync_runs (leased_by, leased_until)
-    values ('verify-crashed', app.now_utc() - interval '1 minute')
+    insert into public.sync_runs (office_id, leased_by, leased_until)
+    values ('${officeId}'::uuid, 'verify-crashed', app.now_utc() - interval '1 minute')
     returning run_id::text as run_id
   `)
   const crashedId = String(crashed.rows[0]?.run_id)
@@ -485,8 +504,8 @@ await db.execute('select app.recover_stalled_syncs()')
 {
   const other = `${NB}-excluded`
   await db.execute(`
-    insert into public.notebook_exclusions (remote_notebook_id, title, reason)
-    values ('${other}', 'Not a project', 'verify: proves an exclusion is honoured')
+    insert into public.notebook_exclusions (office_id, remote_notebook_id, title, reason)
+    values ('${officeId}'::uuid, '${other}', 'Not a project', 'verify: proves an exclusion is honoured')
     on conflict (remote_notebook_id) do nothing
   `)
   const outcome = await runSync({

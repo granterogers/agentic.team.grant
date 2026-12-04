@@ -12,17 +12,10 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor, SqlExecutionError } from '../../src/db/executor.ts'
+import { SqlExecutionError } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 const run = Date.now().toString(36)
 interface Check {
@@ -50,8 +43,8 @@ const mustRefuse = async (sql: string): Promise<string> => {
 
 const project = await one(`
   with created as (
-    insert into public.projects (slug, name, status)
-    values (${lit(`fixture-learning-${run}`)}, 'Fixture: learning', 'active')
+    insert into public.projects (office_id, slug, name, status)
+    values (app.test_office(), ${lit(`fixture-learning-${run}`)}, 'Fixture: learning', 'active')
     returning project_id
   ),
   attached as (
@@ -64,14 +57,16 @@ const project = await one(`
   select project_id::text as id from created
 `)
 const projectId = String(project?.id)
+// #403: every row about the fixture project is written into that project's office.
+const OFFICE = `(select office_id from public.projects where project_id = ${lit(projectId)}::uuid)`
 
 // ===========================================================================
 // Feedback
 // ===========================================================================
 
 const correctionWithoutContent = await mustRefuse(`
-  insert into public.feedback (subject_kind, signal, origin_channel)
-  values ('output', 'correction', 'slack')
+  insert into public.feedback (office_id, subject_kind, signal, origin_channel)
+  values (app.test_office(), 'output', 'correction', 'slack')
 `)
 record(
   'a correction that does not say what the right answer was is refused',
@@ -80,16 +75,17 @@ record(
 )
 
 await db.execute(`
-  insert into public.feedback (subject_kind, signal, origin_channel, body)
-  values ('output', 'correction', 'slack',
+  insert into public.feedback (office_id, subject_kind, signal, origin_channel, body)
+  values (app.test_office(), 'output', 'correction', 'slack',
           'The churn figure should have cited source B, not source A.')
 `)
 await db.execute(`
-  insert into public.feedback (subject_kind, signal, origin_channel)
-  values ('briefing', 'negative', 'telegram')
+  insert into public.feedback (office_id, subject_kind, signal, origin_channel)
+  values (app.test_office(), 'briefing', 'negative', 'telegram')
 `)
 const kinds = await db.execute(`
   select signal::text as signal, origin_channel from public.feedback
+  where office_id = app.test_office()
   order by created_at desc limit 2
 `)
 record(
@@ -99,7 +95,8 @@ record(
 )
 
 const rewriteFeedback = await mustRefuse(`
-  update public.feedback set signal = 'positive' where signal = 'negative'
+  update public.feedback set signal = 'positive'
+   where signal = 'negative' and office_id = app.test_office()
 `)
 record(
   'feedback cannot be rewritten - what he thought is a record',
@@ -115,8 +112,8 @@ record(
 for (let i = 0; i < 12; i++) {
   await db.execute(`
     insert into public.notification_events
-      (channel, severity, project_id, subject_kind, outcome)
-    values ('slack', 'routine', ${lit(projectId)}::uuid, 'job', 'delivered')
+      (office_id, channel, severity, project_id, subject_kind, outcome)
+    values (${OFFICE}, 'slack', 'routine', ${lit(projectId)}::uuid, 'job', 'delivered')
   `)
 }
 
@@ -155,8 +152,8 @@ record(
 for (let i = 0; i < 12; i++) {
   await db.execute(`
     insert into public.notification_events
-      (channel, severity, project_id, subject_kind, outcome)
-    values ('telegram', 'blocker', ${lit(projectId)}::uuid, 'job', 'delivered')
+      (office_id, channel, severity, project_id, subject_kind, outcome)
+    values (${OFFICE}, 'telegram', 'blocker', ${lit(projectId)}::uuid, 'job', 'delivered')
   `)
 }
 const blockerPattern = await db.execute(`
@@ -174,15 +171,15 @@ record(
 for (let i = 0; i < 6; i++) {
   await db.execute(`
     insert into public.notification_events
-      (channel, severity, project_id, subject_kind, outcome, resolved_at)
-    values ('voice', 'routine', ${lit(projectId)}::uuid, 'job', 'dismissed', app.now_utc())
+      (office_id, channel, severity, project_id, subject_kind, outcome, resolved_at)
+    values (${OFFICE}, 'voice', 'routine', ${lit(projectId)}::uuid, 'job', 'dismissed', app.now_utc())
   `)
 }
 for (let i = 0; i < 6; i++) {
   await db.execute(`
     insert into public.notification_events
-      (channel, severity, project_id, subject_kind, outcome)
-    values ('voice', 'routine', ${lit(projectId)}::uuid, 'job', 'delivered')
+      (office_id, channel, severity, project_id, subject_kind, outcome)
+    values (${OFFICE}, 'voice', 'routine', ${lit(projectId)}::uuid, 'job', 'delivered')
   `)
 }
 const dismissedPattern = await db.execute(`
@@ -210,8 +207,8 @@ record(
 // ===========================================================================
 
 const proposal = await one(`
-  insert into public.preference_proposals (change, rationale, evidence, channel, project_id)
-  values ('{"min_severity": "important"}'::jsonb,
+  insert into public.preference_proposals (office_id, change, rationale, evidence, channel, project_id)
+  values (${OFFICE}, '{"min_severity": "important"}'::jsonb,
           'Twelve routine Slack notifications about this project in thirty days, none acted on.',
           '{"sent": 12, "ignored": 12}'::jsonb, 'slack', ${lit(projectId)}::uuid)
   returning proposal_id::text as id
@@ -223,8 +220,8 @@ record(
 )
 
 const unevidenced = await mustRefuse(`
-  insert into public.preference_proposals (change, rationale, evidence)
-  values ('{"min_severity": "important"}'::jsonb,
+  insert into public.preference_proposals (office_id, change, rationale, evidence)
+  values (app.test_office(), '{"min_severity": "important"}'::jsonb,
           'It felt like he was ignoring them.', '{}'::jsonb)
 `)
 record(
@@ -285,7 +282,8 @@ try {
     `delete from public.notification_events where project_id = ${lit(projectId)}::uuid`,
   )
   await db.execute(
-    `delete from public.feedback where created_at >= app.now_utc() - interval '10 minutes'`,
+    `delete from public.feedback
+      where office_id = app.test_office() and created_at >= app.now_utc() - interval '10 minutes'`,
   )
   await db.execute(
     `update public.projects set status = 'archived' where project_id = ${lit(projectId)}::uuid`,

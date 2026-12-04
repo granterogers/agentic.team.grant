@@ -16,17 +16,9 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 let pass = 0
 let fail = 0
@@ -40,12 +32,21 @@ const ok = (what: string, good: boolean, note = '') => {
     console.error(`  FAIL ${what}${note === '' ? '' : ` — ${note}`}`)
   }
 }
+/*
+  #403: the Management API answers with the last statement that returned rows; the replica's wire executor answers with
+  the last statement, which after a closing rollback is nothing. On the wire, the scenario runs up to its rollback (its
+  explicit begin keeps the transaction open), its select is kept, and the rollback is sent on its own, failure or not.
+*/
 const one = async (sql: string): Promise<Record<string, unknown>> => {
+  const wire = db.kind === 'postgres-wire' && /rollback;\s*$/.test(sql)
   try {
-    return ((await db.execute(sql)).rows as Record<string, unknown>[])[0] ?? {}
+    const body = wire ? sql.replace(/rollback;\s*$/, '') : sql
+    return ((await db.execute(body)).rows as Record<string, unknown>[])[0] ?? {}
   } catch (error) {
     ok(`${section} could not run at all`, false, String((error as Error).message).slice(0, 170))
     return {}
+  } finally {
+    if (wire) await db.execute('rollback')
   }
 }
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
@@ -70,13 +71,13 @@ const PROJECT = `(select project_id from public.projects where slug = ${lit(SLUG
 const SETUP = (extra: Readonly<Record<string, string>> = {}): string => {
   const cols = Object.keys(extra)
   return `
-  insert into public.projects (name, slug, status)
-  values (${lit(`Fixture triggers ${run}`)}, ${lit(SLUG)}, 'paused');
+  insert into public.projects (office_id, name, slug, status)
+  values (app.test_office(), ${lit(`Fixture triggers ${run}`)}, ${lit(SLUG)}, 'paused');
   insert into public.event_triggers
-    (name, source, event_type, project_id, job_kind, recipient_agent, created_by${cols
+    (office_id, name, source, event_type, project_id, job_kind, recipient_agent, created_by${cols
       .map((c) => `, ${c}`)
       .join('')})
-  values (${lit(`fixture-trigger-${run}`)}, 'office', 'document.added', ${PROJECT},
+  values (app.test_office(), ${lit(`fixture-trigger-${run}`)}, 'office', 'document.added', ${PROJECT},
           'office.instruction', 'research-director', 'verify'${cols
             .map((c) => `, ${extra[c] ?? 'null'}`)
             .join('')});
@@ -270,7 +271,9 @@ section = 'the ways it must refuse'
     create temp table r (k text, v jsonb) on commit drop;
     insert into r select 'off', app.fire_triggers_for((${SIGNAL('doc-off')} ->> 'signal')::uuid);
     select (select v from r where k = 'off') -> 'triggers' -> 0 ->> 'decision' as decided,
-           (select count(*) from public.trigger_firings) > 0 as recorded;
+           -- #403: THIS trigger's firing; any firing in the table made the check pass for the wrong reason.
+           (select count(*) from public.trigger_firings f join public.event_triggers t using (trigger_id)
+             where t.name = ${lit(`fixture-trigger-${run}`)} and f.decision = 'disabled') > 0 as recorded;
     rollback;`)
 
   ok(
@@ -288,12 +291,12 @@ section = 'what the office notices by itself'
 {
   const got = await one(`
     begin;
-    insert into public.projects (name, slug, status)
-    values (${lit(`Triggers real ${run}`)}, ${lit(`triggers-real-${run}`)}, 'active');
+    insert into public.projects (office_id, name, slug, status)
+    values (app.test_office(), ${lit(`Triggers real ${run}`)}, ${lit(`triggers-real-${run}`)}, 'active');
     insert into public.documents
-      (project_id, title, doc_type, connector, content, origin, state,
+      (office_id, project_id, title, doc_type, connector, content, origin, state,
        content_fingerprint, content_chars, fetched_at)
-    values ((select project_id from public.projects where slug = ${lit(`triggers-real-${run}`)}),
+    values (app.test_office(), (select project_id from public.projects where slug = ${lit(`triggers-real-${run}`)}),
             'An arriving document', 'note', 'drive', 'words', 'yours', 'draft', encode(extensions.digest('words', 'sha256'), 'hex'), 5, app.now_utc());
     select (select count(*) from public.signals
              where source = 'office' and event_type = 'document.added'
@@ -314,12 +317,12 @@ section = 'what the office notices by itself'
 {
   const got = await one(`
     begin;
-    insert into public.projects (name, slug, status)
-    values (${lit(`Fixture notnews ${run}`)}, ${lit(`fixture-notnews-${run}`)}, 'paused');
+    insert into public.projects (office_id, name, slug, status)
+    values (app.test_office(), ${lit(`Fixture notnews ${run}`)}, ${lit(`fixture-notnews-${run}`)}, 'paused');
     insert into public.documents
-      (project_id, title, doc_type, connector, content, origin, state,
+      (office_id, project_id, title, doc_type, connector, content, origin, state,
        content_fingerprint, content_chars, fetched_at)
-    values ((select project_id from public.projects where slug = ${lit(`fixture-notnews-${run}`)}),
+    values (app.test_office(), (select project_id from public.projects where slug = ${lit(`fixture-notnews-${run}`)}),
             'A fixture document', 'note', 'drive', 'words', 'yours', 'draft', encode(extensions.digest('words', 'sha256'), 'hex'), 5, app.now_utc());
     select (select count(*) from public.signals
              where project_id = (select project_id from public.projects
@@ -380,7 +383,8 @@ section = 'a person can see what every trigger is doing'
     ${SETUP({ cooldown_seconds: '3600' })}
     select app.fire_triggers_for((${SIGNAL('doc-h1')} ->> 'signal')::uuid);
     select app.fire_triggers_for((${SIGNAL('doc-h2')} ->> 'signal')::uuid);
-    select x as health from jsonb_array_elements(app.trigger_health(app.owner_office('grant'))) x
+    -- #403: the fixture trigger is the test office's, so it is that office's health that lists it.
+    select x as health from jsonb_array_elements(app.trigger_health(app.test_office())) x
      where x ->> 'name' = ${lit(`fixture-trigger-${run}`)};
     rollback;`)
 
@@ -544,4 +548,5 @@ section = 'a trigger cannot hand out reach'
 }
 
 console.log(`\n${String(pass)}/${String(pass + fail)} checks passed`)
-if (fail > 0) process.exit(1)
+// An open replica connection keeps the process alive, so the exit is explicit either way (#403).
+process.exit(fail > 0 ? 1 : 0)

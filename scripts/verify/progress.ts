@@ -27,17 +27,9 @@
 
 import type { SendRequest, SendResult } from '../../src/channels/delivery.ts'
 import { sayStillWorking } from '../../src/channels/progress.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const one = async (sql: string): Promise<Record<string, unknown>> =>
@@ -78,11 +70,56 @@ console.log('progress on long work (#282) —\n')
 const projectId = String(
   (await one('select app.unnamed_project(app.test_office())::text as v')).v ?? '',
 )
+/** #403: every job here is a child of that project, so it takes the project's office. */
+const OFFICE = `(select office_id from public.projects where project_id = ${lit(projectId)}::uuid)`
+/*
+  #403: the reader only speaks through the chief of staff's enabled bot, to the job's own office's chat. Production has
+  both; a local replica has neither, so every check below went red for want of a recipient rather than for anything the
+  reader did. On a MARKED replica only (never production: the marker table exists nowhere else), the suite registers a
+  fake one, with a token that never leaves (the recorder below is the transport), and removes it at teardown.
+*/
+const onReplica =
+  (await one(`select to_regclass('public.isolated_replica_marker') is not null as r`)).r === true
+const madeChat = !onReplica
+  ? ''
+  : String(
+  (
+    await one(`
+  with need as (
+    select 1
+     where not exists (
+         select 1 from public.telegram_bots t join public.telegram_chats ch on ch.bot_id = t.bot_id
+          where t.staff_slug = 'chief-of-staff' and t.enabled and t.token_ref is not null
+            and ch.office_id = app.test_office() and ch.deliverable
+            and ch.subject = app.office_actor(app.test_office()))
+  ), s as (
+    insert into vault.secrets (name, secret)
+    select ${lit(`verify.progress.bot.${run}`)}, 'replica-fake-telegram-token' from need
+    returning id
+  ), b as (
+    insert into public.telegram_bots (bot_id, username, staff_slug, is_pager, token_ref)
+    select '7${String(Date.now()).slice(-9)}', ${lit(`verify_progress_${run}`)}, 'chief-of-staff', false, id::text::app.vault_secret_ref from s
+    returning bot_id
+  ), c as (
+    insert into public.telegram_chats (office_id, chat_id, chat_type, bot_id, subject)
+    select app.test_office(), '5${String(Date.now()).slice(-9)}', 'private', bot_id, app.office_actor(app.test_office()) from b
+    returning bot_id, chat_id
+  ), d as (
+    -- The jobs below are inserted directly, so no door made them, and 0601 refuses work of unknown origin any real
+    -- destination. The fake chat is therefore registered as what it is: a test destination.
+    insert into public.test_destinations (channel, target_ref, why)
+    select 'telegram', chat_id, 'verify:progress replica fixture chat, run ${run}' from c
+    returning target_ref
+  )
+  select coalesce((select bot_id from c), '') as bot, (select target_ref from d) as chat`)
+  ).bot ?? '',
+)
+if (madeChat !== '') console.log(`  (replica: registered a fake chief-of-staff bot ${madeChat} for the test office)`)
 const job = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, pinned_config,
      started_at, created_at, recipient_agent, correlation_id)
-  values ('office.instruction', 'running', ${lit(projectId)}::uuid, 'telegram:grant',
+  values (${OFFICE}, 'office.instruction', 'running', ${lit(projectId)}::uuid, 'telegram:grant',
           ${lit(`progress-proof-${run}`)},
           jsonb_build_object('instruction', ${lit(`What is the state of play on ${run}?`)}),
           now() - interval '11 minutes', now() - interval '11 minutes', 'chief-of-staff',
@@ -167,9 +204,9 @@ check(
 */
 const second = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, pinned_config,
      started_at, created_at, recipient_agent, correlation_id)
-  values ('office.instruction', 'running', ${lit(projectId)}::uuid, 'telegram:grant',
+  values (${OFFICE}, 'office.instruction', 'running', ${lit(projectId)}::uuid, 'telegram:grant',
           ${lit(`progress-race-${run}`)},
           jsonb_build_object('instruction', ${lit(`And the second one, ${run}`)}),
           now() - interval '12 minutes', now() - interval '12 minutes', 'chief-of-staff',
@@ -239,9 +276,9 @@ check(
 // --- and harness traffic never reaches him -----------------------------------
 const fixture = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, pinned_config,
      started_at, created_at, recipient_agent, correlation_id)
-  values ('office.instruction', 'running', ${lit(projectId)}::uuid,
+  values (${OFFICE}, 'office.instruction', 'running', ${lit(projectId)}::uuid,
           ${lit(`telegram:verify-progress-${run}`)},
           ${lit(`progress-fixture-${run}`)},
           jsonb_build_object('instruction', 'harness traffic'),
@@ -323,6 +360,15 @@ check(
   `${String(owned.n)} of 3 now count as harness traffic`,
   Number(owned.n) === 3,
 )
+if (madeChat !== '') {
+  await db.execute(`
+    update public.test_destinations set retired_at = app.now_utc()
+     where channel = 'telegram' and retired_at is null
+       and target_ref in (select chat_id from public.telegram_chats where bot_id = ${lit(madeChat)});
+    delete from public.telegram_chats where bot_id = ${lit(madeChat)};
+    update public.telegram_bots set enabled = false, disabled_reason = 'verify:progress replica fixture'
+     where bot_id = ${lit(madeChat)};`)
+}
 
 const failed = checks.filter((c) => !c.ok)
 console.log(`\n${String(checks.length - failed.length)}/${String(checks.length)} checks passed`)

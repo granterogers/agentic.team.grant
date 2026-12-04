@@ -55,17 +55,9 @@
  * due for recovery are recovered and un-recovered and the next real tick
  * takes them.
  */
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 let failures = 0
 const check = (ok: boolean, label: string, detail = ''): void => {
@@ -81,8 +73,8 @@ declare
 begin
   -- P: PROGRESSED. At the attempt ceiling, but it finished a checkpoint
   -- during this lease. Must resume.
-  insert into public.jobs (correlation_id, idempotency_key, kind, requested_by, attempt, max_attempts)
-  values (gen_random_uuid(), 'verify-resumes-progressed', 'office.backup', 'verify:resumes', 4, 5)
+  insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by, attempt, max_attempts)
+  values (app.test_office(), gen_random_uuid(), 'verify-resumes-progressed', 'office.backup', 'verify:resumes', 4, 5)
   returning job_id into jp;
   update public.jobs set state='running', leased_by='edge-p',
          leased_until = now() - interval '1 minute', attempt = 5 where job_id = jp;
@@ -92,15 +84,15 @@ begin
 
   -- N: NO PROGRESS at the same ceiling. Must still die, or the retry cap has
   -- been removed rather than corrected.
-  insert into public.jobs (correlation_id, idempotency_key, kind, requested_by, attempt, max_attempts)
-  values (gen_random_uuid(), 'verify-resumes-noprogress', 'office.backup', 'verify:resumes', 4, 5)
+  insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by, attempt, max_attempts)
+  values (app.test_office(), gen_random_uuid(), 'verify-resumes-noprogress', 'office.backup', 'verify:resumes', 4, 5)
   returning job_id into jn;
   update public.jobs set state='running', leased_by='edge-n',
          leased_until = now() - interval '1 minute', attempt = 5 where job_id = jn;
 
   -- C: past the absolute ceiling, progressing every time. Must die anyway.
-  insert into public.jobs (correlation_id, idempotency_key, kind, requested_by, attempt, max_attempts)
-  values (gen_random_uuid(), 'verify-resumes-ceiling', 'office.backup', 'verify:resumes', 4, 999)
+  insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by, attempt, max_attempts)
+  values (app.test_office(), gen_random_uuid(), 'verify-resumes-ceiling', 'office.backup', 'verify:resumes', 4, 999)
   returning job_id into jc;
   update public.jobs set state='running', leased_by='edge-c',
          leased_until = now() - interval '1 minute', attempt = 999 where job_id = jc;
@@ -183,8 +175,8 @@ declare
   took1 text; took2 text; prio int;
 begin
   -- A duty job queued first, then a message queued after it.
-  insert into public.jobs (correlation_id, idempotency_key, kind, requested_by, priority, created_at)
-  values (gen_random_uuid(), 'verify-resumes-backlog', 'drive.watch', 'verify:resumes', 100,
+  insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by, priority, created_at)
+  values (app.test_office(), gen_random_uuid(), 'verify-resumes-backlog', 'drive.watch', 'verify:resumes', 100,
           now() - interval '10 minutes')
   returning job_id into backlog;
 
@@ -194,8 +186,8 @@ begin
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'app' and p.proname = 'enqueue_inbound';
 
-  insert into public.jobs (correlation_id, idempotency_key, kind, requested_by, priority, created_at)
-  values (gen_random_uuid(), 'verify-resumes-fresh', 'office.instruction', 'verify:resumes',
+  insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by, priority, created_at)
+  values (app.test_office(), gen_random_uuid(), 'verify-resumes-fresh', 'office.instruction', 'verify:resumes',
           coalesce(nullif(prio, -1), 10), now())
   returning job_id into fresh;
 
@@ -209,12 +201,12 @@ begin
 
   -- CONTROL: within one priority, oldest first. Without this, "the
   -- instruction won" could simply be "the newest won".
-  insert into public.jobs (correlation_id, idempotency_key, kind, requested_by, priority, created_at)
-  values (gen_random_uuid(), 'verify-resumes-fifo-old', 'drive.watch', 'verify:resumes', 100,
+  insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by, priority, created_at)
+  values (app.test_office(), gen_random_uuid(), 'verify-resumes-fifo-old', 'drive.watch', 'verify:resumes', 100,
           now() - interval '20 minutes')
   returning job_id into older;
-  insert into public.jobs (correlation_id, idempotency_key, kind, requested_by, priority, created_at)
-  values (gen_random_uuid(), 'verify-resumes-fifo-new', 'drive.watch', 'verify:resumes', 100,
+  insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by, priority, created_at)
+  values (app.test_office(), gen_random_uuid(), 'verify-resumes-fifo-new', 'drive.watch', 'verify:resumes', 100,
           now() - interval '1 minute')
   returning job_id into newer;
 
@@ -284,3 +276,5 @@ if (failures > 0) {
   process.exit(1)
 }
 console.log('\nA job that ran out of time resumes; a job that failed still dies.')
+// The replica executor holds a pool open; end the process rather than wait on it (#403).
+process.exit(0)

@@ -25,17 +25,9 @@
  * work, one select, rollback.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -55,15 +47,16 @@ console.log(`\nverify:extract — ${run}\n`)
 console.log('the contract accepts what the handler writes')
 
 const shaped = await one(`
-  begin;
-  create temp table _r (k text primary key, v text);
+  create temp table if not exists _r (k text primary key, v text);
+  delete from _r;
   do $$
-  declare v_project uuid; v_job uuid; v_err text;
+  declare v_project uuid; v_office uuid; v_ans jsonb; v_job uuid; v_err text;
   begin
-    select project_id into v_project
+    -- #403: the borrowed project's office is the office of everything written below (all rolled back).
+    select project_id, office_id into v_project, v_office
       from public.projects where status = 'active' and not is_fixture limit 1;
-    insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by)
-    values (extensions.gen_random_uuid(), v_project, ${lit(`x-${run}`)},
+    insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by)
+    values (v_office, extensions.gen_random_uuid(), v_project, ${lit(`x-${run}`)},
             'office.extract_tasks', ${lit(`teamhq:verify-extract-${run}`)})
     returning job_id into v_job;
     insert into _r values ('job', v_job::text);
@@ -100,12 +93,20 @@ const shaped = await one(`
     exception when others then
       insert into _r values ('bad_accepted', 'false'), ('bad_why', sqlerrm);
     end;
+    /*
+      #403: rolled back by raising, the answers carried out of the rollback in a variable. The block used to sit in
+      begin ... rollback, with the answers selected before the rollback, and over the wire protocol only the last
+      statement's rows (the rollback's, none) come back.
+    */
+    select jsonb_object_agg(k, v) into v_ans from _r;
+    raise exception 'rolling back' using errcode = 'RS001';
+  exception when sqlstate 'RS001' then
+    insert into _r select key, value from jsonb_each_text(coalesce(v_ans, '{}'::jsonb));
   end $$;
   select (select v from _r where k = 'accepted')     as accepted,
          (select v from _r where k = 'why')          as why,
          (select v from _r where k = 'bad_accepted') as bad_accepted,
          (select v from _r where k = 'bad_why')      as bad_why;
-  rollback;
 `)
 check(
   'a tasks_extracted output is accepted',
@@ -124,25 +125,26 @@ check(
 console.log('\nthe tasks are real, and can be taken back')
 
 const arc = await one(`
-  begin;
-  create temp table _r (k text primary key, v text);
+  create temp table if not exists _r (k text primary key, v text);
+  delete from _r;
   do $$
-  declare v_project uuid; v_job uuid; v_one uuid; v_undo jsonb;
+  declare v_project uuid; v_office uuid; v_ans jsonb; v_job uuid; v_one uuid; v_undo jsonb;
   begin
-    select project_id into v_project
+    -- #403: the borrowed project's office is the office of everything written below (all rolled back).
+    select project_id, office_id into v_project, v_office
       from public.projects where status = 'active' and not is_fixture limit 1;
-    insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by)
-    values (extensions.gen_random_uuid(), v_project, ${lit(`y-${run}`)},
+    insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by)
+    values (v_office, extensions.gen_random_uuid(), v_project, ${lit(`y-${run}`)},
             'office.extract_tasks', ${lit(`teamhq:verify-extract-${run}`)})
     returning job_id into v_job;
 
     -- Three tasks, the way the handler writes them: named arguments, and the
     -- JOB carried so the reversal has something exact to key on.
-    perform app.task_add(p_office => app.test_office(), p_project => v_project, p_title => ${lit(`Draft the note ${run}`)},
+    perform app.task_add(p_office => v_office, p_project => v_project, p_title => ${lit(`Draft the note ${run}`)},
                          p_job => v_job);
-    perform app.task_add(p_office => app.test_office(), p_project => v_project, p_title => ${lit(`Pick the price points ${run}`)},
+    perform app.task_add(p_office => v_office, p_project => v_project, p_title => ${lit(`Pick the price points ${run}`)},
                          p_job => v_job);
-    perform app.task_add(p_office => app.test_office(), p_project => v_project, p_title => ${lit(`Book the venue ${run}`)},
+    perform app.task_add(p_office => v_office, p_project => v_project, p_title => ${lit(`Book the venue ${run}`)},
                          p_job => v_job);
     insert into _r values ('made',
       (select count(*)::text from public.tasks where job_id = v_job));
@@ -156,7 +158,7 @@ const arc = await one(`
      where job_id = v_job and title = ${lit(`Book the venue ${run}`)};
     update public.tasks set state = 'doing' where task_id = v_one;
 
-    v_undo := app.undo_tasks_from_job(app.test_office(), v_job);
+    v_undo := app.undo_tasks_from_job(v_office, v_job);
     insert into _r values ('undo', v_undo::text);
     insert into _r values ('left',
       (select count(*)::text from public.tasks where job_id = v_job));
@@ -164,14 +166,22 @@ const arc = await one(`
       (select count(*)::text from public.tasks where task_id = v_one));
 
     -- And undoing again takes nothing, rather than reporting a second success.
-    insert into _r values ('again', app.undo_tasks_from_job(app.test_office(), v_job)::text);
+    insert into _r values ('again', app.undo_tasks_from_job(v_office, v_job)::text);
+    /*
+      #403: rolled back by raising, the answers carried out of the rollback in a variable. The block used to sit in
+      begin ... rollback, with the answers selected before the rollback, and over the wire protocol only the last
+      statement's rows (the rollback's, none) come back.
+    */
+    select jsonb_object_agg(k, v) into v_ans from _r;
+    raise exception 'rolling back' using errcode = 'RS001';
+  exception when sqlstate 'RS001' then
+    insert into _r select key, value from jsonb_each_text(coalesce(v_ans, '{}'::jsonb));
   end $$;
   select (select v from _r where k = 'made')         as made,
          (select v from _r where k = 'undo')         as undo,
          (select v from _r where k = 'left')         as left_over,
          (select v from _r where k = 'his_survived') as his_survived,
          (select v from _r where k = 'again')        as again;
-  rollback;
 `)
 check('three tasks are really created', `${arc.made} row(s)`, arc.made === '3')
 check(
@@ -206,39 +216,48 @@ console.log('\nthe offer is not a claim with nothing behind it')
   something nothing does - 0298's defect. Driven, not read.
 */
 const offered = await one(`
-  begin;
-  create temp table _r (k text primary key, v text);
+  create temp table if not exists _r (k text primary key, v text);
+  delete from _r;
   do $$
-  declare v_project uuid; v_job uuid; v_id uuid; v_out jsonb;
+  declare v_project uuid; v_office uuid; v_ans jsonb; v_job uuid; v_id uuid; v_out jsonb;
   begin
-    select project_id into v_project
+    -- #403: the borrowed project's office is the office of everything written below (all rolled back).
+    select project_id, office_id into v_project, v_office
       from public.projects where status = 'active' and not is_fixture limit 1;
-    insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by)
-    values (extensions.gen_random_uuid(), v_project, ${lit(`z-${run}`)},
+    insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by)
+    values (v_office, extensions.gen_random_uuid(), v_project, ${lit(`z-${run}`)},
             'office.extract_tasks', ${lit(`teamhq:verify-extract-${run}`)})
     returning job_id into v_job;
-    perform app.task_add(p_office => app.test_office(), p_project => v_project, p_title => ${lit(`Only task ${run}`)},
+    perform app.task_add(p_office => v_office, p_project => v_project, p_title => ${lit(`Only task ${run}`)},
                          p_job => v_job);
 
-    v_id := app.undo_offer(app.test_office(), 'tasks_extracted', 'the 1 task pulled out of The brief',
+    v_id := app.undo_offer(v_office, 'tasks_extracted', 'the 1 task pulled out of The brief',
       jsonb_build_object('action', 'tasks_from_job',
                          'args', jsonb_build_object('p_job', v_job::text)), 120);
     insert into _r values ('offer', coalesce(v_id::text, ''));
 
     begin
-      v_out := app.hq_undo(app.test_office(), v_id::text, app.office_actor(app.test_office()));
+      v_out := app.hq_undo(v_office, v_id::text, app.office_actor(v_office));
       insert into _r values ('undone', v_out::text), ('raised', '');
     exception when others then
       insert into _r values ('undone', ''), ('raised', sqlstate || ' ' || sqlerrm);
     end;
     insert into _r values ('left',
       (select count(*)::text from public.tasks where job_id = v_job));
+    /*
+      #403: rolled back by raising, the answers carried out of the rollback in a variable. The block used to sit in
+      begin ... rollback, with the answers selected before the rollback, and over the wire protocol only the last
+      statement's rows (the rollback's, none) come back.
+    */
+    select jsonb_object_agg(k, v) into v_ans from _r;
+    raise exception 'rolling back' using errcode = 'RS001';
+  exception when sqlstate 'RS001' then
+    insert into _r select key, value from jsonb_each_text(coalesce(v_ans, '{}'::jsonb));
   end $$;
   select (select v from _r where k = 'offer')  as offer,
          (select v from _r where k = 'undone') as undone,
          (select v from _r where k = 'raised') as raised,
          (select v from _r where k = 'left')   as left_over;
-  rollback;
 `)
 check(
   'an undo is offered',

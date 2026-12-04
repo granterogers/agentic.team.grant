@@ -52,17 +52,9 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 let pass = 0
 let fail = 0
@@ -138,8 +130,8 @@ console.log(`\nverify:roster — can the office reach all eight? (${ACTOR})\n`)
   attachment.
 */
 const project = await one(`
-  insert into public.projects (name, slug, status)
-  values (${lit(`Fixture roster probe ${run}`)}, ${lit(`fixture-roster-${run}`)}, 'paused')
+  insert into public.projects (office_id, name, slug, status)
+  values (app.test_office(), ${lit(`Fixture roster probe ${run}`)}, ${lit(`fixture-roster-${run}`)}, 'paused')
   returning project_id::text as id`)
 const projectId = String(project.id)
 
@@ -161,19 +153,24 @@ for (const [i, a] of ASKS.entries()) {
     cannot see the job until commit, by which time announce is already down.
   */
   const key = `teamhq:roster_probe:${run}-${String(i)}`
+  // #403: one DO block (atomic on every transport, which is the guarantee above) and the read after it.
   const row = await one(`
-    begin;
-    insert into public.inbound_commands
-      (origin_channel, origin_ref, actor, instruction, dedupe_key, received_at, project_id)
-    values ('teamhq', ${lit(`roster-${run}`)}, ${lit(ACTOR)}, ${lit(a.ask)},
-            ${lit(key)}, app.now_utc(), ${lit(projectId)}::uuid);
-    create temp table _j as
-      select (app.enqueue_inbound(
-                (select command_id from public.inbound_commands where dedupe_key = ${lit(key)})
-              ) ->> 'job_id')::uuid as id;
-    update public.jobs set announce = false where job_id = (select id from _j);
-    select (select id from _j)::text as id;
-    commit;`)
+    do $ask$
+    declare v_c uuid; v_j uuid;
+    begin
+      insert into public.inbound_commands
+        (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, received_at, project_id)
+      values (app.test_office(), 'teamhq', ${lit(`roster-${run}`)}, ${lit(ACTOR)}, ${lit(a.ask)},
+              ${lit(key)}, app.now_utc(), ${lit(projectId)}::uuid)
+      returning command_id into v_c;
+      v_j := (app.enqueue_inbound(v_c) ->> 'job_id')::uuid;
+      update public.jobs set announce = false where job_id = v_j;
+    end
+    $ask$;
+    select j.job_id::text as id
+      from public.inbound_commands c
+      join public.jobs j on j.idempotency_key = format('inbound-%s', c.command_id)
+     where c.dedupe_key = ${lit(key)};`)
   jobs.push({ wants: a.wants, jobId: String(row.id) })
   console.log(`       queued for ${a.wants}: ${String(row.id).slice(0, 8)}`)
 }
