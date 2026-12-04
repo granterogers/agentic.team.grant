@@ -1036,6 +1036,38 @@ export const pausedQuestion = async (db: SqlExecutor, jobId: string): Promise<st
   ].join('\n\n')
 }
 
+/** The code-composed hand-off sentences `outcomeSentence` opens a turn with when work went to colleagues. */
+const HANDED_ON =
+  /^(?:I have asked (?:a colleague|\d+ colleagues) to look into this and will come back with what they find\.|Nothing has changed yet — I have handed this on(?: in \d+ pieces)? and will come back with what comes of it\.)/
+
+/**
+ * The hand-off sentence a refused output opened with, when the job really did hand work on (#441).
+ *
+ * Live on 4 December a lead convened a colleague, then its own model text claimed "25 tasks" it had never read. The
+ * coherence gate refused it, rightly, and the whole turn was retried three times about 45 s apart while the colleague had
+ * already answered, so the lead's "will come back" landed a fraction of a second before the synthesis that was the
+ * coming back. The sentence the outcome composed from rows is still true, and the synthesis carries the findings, so it
+ * goes out alone, the way a paused job's question does (#371). Null unless the body opens with that composed sentence
+ * AND the job has a child it handed on that has not failed.
+ */
+export const handedOnSentence = async (
+  db: SqlExecutor,
+  jobId: string,
+  body: string,
+): Promise<string | null> => {
+  const sentence = HANDED_ON.exec(body.trimStart())?.[0]
+  if (sentence === undefined) return null
+  // P3: the children of one job id the caller already holds.
+  const { rows } = await db
+    .execute(
+      `select count(*)::int as n from public.jobs c
+        where c.parent_job_id = ${lit(jobId)}::uuid and c.kind <> 'office.synthesise'
+          and c.state not in ('failed', 'cancelled')`,
+    )
+    .catch(() => ({ rows: [] as Record<string, unknown>[] }))
+  return Number((rows[0] as { n?: number } | undefined)?.n ?? 0) > 0 ? sentence : null
+}
+
 /**
  * The recovery half of R46: a paused job's question that has not been
  * delivered and still can be. Older than two minutes, so the inline path has
@@ -1524,9 +1556,11 @@ const runJobHeld = async (
       below exactly as if the handler had written that.
     */
     const question = await pausedQuestion(db, job.jobId)
-    if (question !== null) {
+    // #441: a turn that handed the work on keeps its composed hand-off sentence instead of retrying the whole turn.
+    const handedOn = question === null ? await handedOnSentence(db, job.jobId, output.body) : null
+    if (question !== null || handedOn !== null) {
       output = {
-        body: question,
+        body: question ?? handedOn ?? '',
         confidence: 'medium',
         evidence: 'inferred',
         sources: [],
