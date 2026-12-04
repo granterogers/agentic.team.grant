@@ -41,19 +41,16 @@
 
 import { capabilityNow } from '../../src/agents/capability.ts'
 import { capabilityClaims, capabilityLies } from '../../src/agents/capability-claims.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import type { Job } from '../../src/jobs/worker.ts'
 import { dequeue, runJob } from '../../src/jobs/worker.ts'
 import { buildPass } from '../../src/office/pass.ts'
 import { personOffice } from '../test-office.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
 const projectRef = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
-const db = new ManagementApiExecutor(projectRef, token)
+const db = await suiteDb()
+/** #403: on a replica only the SQL runs. The turn itself goes through the real handler, which calls a model. */
+const REPLICA = (process.env.SUITE_REPLICA ?? '') !== ''
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const one = async (sql: string): Promise<Record<string, unknown>> =>
@@ -128,11 +125,40 @@ check(
 )
 
 const project = await one(`
-  insert into public.projects (slug, name, purpose, status)
-  values (${lit(SLUG)}, ${lit(`Capability proof ${run}`)},
+  insert into public.projects (office_id, slug, name, purpose, status)
+  values (app.test_office(), ${lit(SLUG)}, ${lit(`Capability proof ${run}`)},
           'Removed at the end of this run', 'paused')
   returning project_id::text as id`)
 const projectId = String(project.id)
+/** #403: every row below is a child of the fixture project, so it is written into that project's office. */
+const OFFICE = `(select office_id from public.projects where project_id = ${lit(projectId)}::uuid)`
+
+/**
+ * #403: where a replica run ends. The command and its job are real rows in the fixture's office (asserted); the next
+ * step hands the job to the real handler, which calls a model, so the suite cancels the job, sweeps and stops.
+ */
+async function stopOnReplica(jobId: string): Promise<never> {
+  const job = await one(`
+    select (j.office_id = p.office_id) as same_office, j.is_fixture as f
+      from public.jobs j join public.projects p on p.project_id = j.project_id
+     where j.job_id = ${lit(jobId)}::uuid`)
+  check(
+    'on the replica: the turn became a job, in the fixture project’s own office, marked harness',
+    `same_office=${String(job.same_office)} is_fixture=${String(job.f)}`,
+    job.same_office === true && job.f === true,
+  )
+  await db.execute(`
+    update public.jobs set state = 'cancelled', finished_at = app.now_utc(),
+        state_reason = 'verify:capability-claims replica stop'
+     where job_id = ${lit(jobId)}::uuid and state not in ('complete', 'cancelled', 'failed');
+    delete from public.documents where project_id = ${lit(projectId)}::uuid;
+    update public.projects set status = 'archived' where project_id = ${lit(projectId)}::uuid;`)
+  const failed = checks.filter((c) => !c.passed).length
+  console.log(
+    `\n${String(checks.length - failed)}/${String(checks.length)} checks passed — stopped before the handler: it needs a model`,
+  )
+  process.exit(failed === 0 ? 2 : 1)
+}
 
 // ADR-0014: an active project needs an enabled attachment.
 await db.execute(`
@@ -155,9 +181,9 @@ await db.execute(`
 */
 await db.execute(`
   insert into public.documents
-    (project_id, connector, external_parent_ref, external_ref, title, content,
+    (office_id, project_id, connector, external_parent_ref, external_ref, title, content,
      content_fingerprint, content_chars, fetched_at, state)
-  values (${lit(projectId)}::uuid, 'notebooklm', ${lit(`nb-${run}`)}, ${lit(`src-${run}`)},
+  values (${OFFICE}, ${lit(projectId)}::uuid, 'notebooklm', ${lit(`nb-${run}`)}, ${lit(`src-${run}`)},
           ${lit(`Where the Capability proof ${run} has got to`)},
           ${lit(
             `The project is in its second phase. Phase one delivered the intake form and ` +
@@ -182,8 +208,8 @@ await db.execute(`
 const ask = async (tag: string, say: string): Promise<{ jobId: string; body: string }> => {
   const command = await one(`
     insert into public.inbound_commands
-      (origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
-    values ('telegram', ${lit(`cap-${run}:${tag}`)}, 'verify-capability', ${lit(say)},
+      (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
+    values (${OFFICE}, 'telegram', ${lit(`cap-${run}:${tag}`)}, 'verify-capability', ${lit(say)},
             ${lit(`telegram:message:cap-${run}-${tag}`)}, ${lit(projectId)}::uuid)
     returning command_id::text as id`)
   const enqueued = await one(`select app.enqueue_inbound(${lit(String(command.id))}::uuid) as j`)
@@ -192,6 +218,7 @@ const ask = async (tag: string, say: string): Promise<{ jobId: string; body: str
       enqueued.j ??
       '',
   )
+  if (REPLICA) await stopOnReplica(jobId)
 
   const pass = await buildPass(db, WORKER, {
     max: 1,

@@ -392,14 +392,25 @@ for (const [what, body] of [
 // --- the wrappers a client actually reaches ---------------------------------
 
 {
+  /*
+    #403: 0771 dropped the unscoped public doors to learn and lessons_for on purpose (a client could read or write any
+    office's lessons through them); they are the worker's, in app. What a client reaches is unlearn, office first. The
+    old assertion ("all three have public wrappers") asserted the hole 0771 closed.
+  */
   const wrapped = await all(`
-    select p.proname
+    select p.proname, pg_get_function_identity_arguments(p.oid) as args
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public' and p.proname in ('learn', 'unlearn', 'lessons_for')
   `)
   ok(
-    'all three RPCs have public wrappers, since PostgREST only exposes public',
-    new Set(wrapped.map((r) => String(r.proname))).size === 3,
+    'no public door to learn or lessons_for (0771): a client cannot read or write any office’s lessons',
+    wrapped.every((r) => String(r.proname) === 'unlearn'),
+    wrapped.map((r) => String(r.proname)).join(', '),
+  )
+  ok(
+    'and the one a client reaches, unlearn, names its office first',
+    wrapped.length === 1 && /^p_office uuid/.test(String(wrapped[0]?.args ?? '')),
+    wrapped.map((r) => `${String(r.proname)}(${String(r.args)})`).join(', '),
   )
 }
 

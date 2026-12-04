@@ -502,7 +502,8 @@ const askFor = async (tool: string): Promise<string> => {
   const said = String(
     (
       await db.execute(`
-        select app.request_tool(${lit(tool)}, ${lit(WHO)},
+        -- #403: request_tool names its office now; the office this section's presses act in (see post above).
+        select app.request_tool(app.owner_office('grant'), ${lit(tool)}, ${lit(WHO)},
           'Driving the page''s Approve button, in verify:capability.',
           '{"times": 3}'::jsonb, null)::text as v`)
     ).rows[0]?.v ?? '{}',
