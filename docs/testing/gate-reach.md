@@ -1,5 +1,29 @@
 # What the release gates reach (#414), 4 October 2026
 
+> **Re-read from source on 4 December 2026.** The October marker list below is out of date. What each of the 76 old-gate
+> entries names today, read from its source (a reading, not a measurement):
+>
+> - **No old-gate suite writes into Grant's office.**
+> - **Nine drive the gateway with the office key** (`hq.api_token`): `verify:stop`, `verify:connectors`,
+>   `verify:organising`, `verify:recovery`, `verify:mytasks`, `verify:history`, `verify:security`, `verify:tasks-ui`,
+>   `verify:upload`. The gateway acts in the TEST office for that key (`supabase/functions/hq-api/index.ts`: "the
+>   machine key's is the test office"). `verify:connectors` and `verify:history` are already in `gate:safe`.
+> - **Five only read the operator office:** `verify:proposes` (governance), `verify:backups` and `verify:drains` (office
+>   health), `check:standing`, `check:believes`.
+> - `verify:run2-live` asks `app.authorize_effect`, which decides and writes nothing. `check:machine-key` audits the key
+>   itself.
+> - `verify:run4-live` and `verify:run5-live` post as Grant's Telegram user, but only into a DECLARED test chat, which
+>   `public.sender_admitted` (0683) gives to the test office whoever sends it. Production agrees: harness Telegram jobs
+>   in a person office stop on 4 October; every one since (387 by 22 October) is in the test office.
+> - `verify:mytasks` runs a job in-process (`runJob`), which can call a model, so it stays out of the model-free
+>   `gate:safe`.
+>
+> **Not done, and why:** the six model-free office-key suites (`stop`, `organising`, `recovery`, `security`,
+> `tasks-ui`, `upload`) are still classed `production-heavy`, so the suite guard refuses them inside `gate:safe`.
+> Reclassifying them needs one run under fingerprints (every office before and after, Grant unchanged). That run was not
+> made: running production-heavy suites against production needs the owner's explicit go-ahead. Once it passes, they
+> join `gate:safe` as their own part and are reclassified `smoke` in `docs/testing/suite-classes.json`.
+
 Two gates exist, and they answer different questions.
 
 | | `npm run gate:safe` | `npm run gate` |
