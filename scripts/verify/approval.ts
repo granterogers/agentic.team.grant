@@ -43,18 +43,10 @@
 
 import { mayAct, recordRefusal } from '../../src/agents/approval.ts'
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { raiseBlocker } from '../../src/inference/record.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -72,11 +64,19 @@ const WHO = 'growth-director'
  * production door, enqueued by the real `enqueue_inbound`. A job hand-inserted as `requested_by = 'telegram:grant'`
  * is not Grant's (its origin is unknown since 0603), so a fixture built that way asserted the old rule; this is the
  * real shape. Refer to the job afterwards by the tag.
+ *
+ * #403: it acts as the operator, so it is written into the operator's office, and only ever inside a rolled-back
+ * statement (every caller ends in rollback).
  */
 const realTurnSql = (tag: string): string => `
     set local application_name = 'PostgREST 14.5';
-    insert into public.inbound_commands (origin_channel, origin_ref, actor, instruction, dedupe_key, subject)
-    values ('telegram', ${lit(`1386648496:${String(Math.floor(Math.random() * 9e6) + 1e6)}`)}, '1386648496', 'fixture turn',
+    -- #403: the Telegram door is trusted only for a bot the office has; a replica carries none of production's bots,
+    -- so the turn's bot is made (rolled back with the rest) where it is missing, and left alone where it is there.
+    insert into public.telegram_bots (bot_id, username, enabled, disabled_reason)
+    values ('8967954396', 'fixture_verify_approval_bot', false, 'a verify:approval fixture, rolled back')
+    on conflict (bot_id) do nothing;
+    insert into public.inbound_commands (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, subject)
+    values (app.operator_office(), 'telegram', ${lit(`1386648496:${String(Math.floor(Math.random() * 9e6) + 1e6)}`)}, '1386648496', 'fixture turn',
             ${lit(`telegram:message:8967954396:1386648496:${tag}`)}, 'grant');
     select public.enqueue_inbound((select command_id from public.inbound_commands
                                     where dedupe_key = ${lit(`telegram:message:8967954396:1386648496:${tag}`)}));`
@@ -86,13 +86,27 @@ const realTurnJob = (tag: string): string =>
 
 const TAG_PERSON = String(Date.now() * 10 + 1)
 const TAG_OBSERVE = String(Date.now() * 10 + 2)
+/*
+  #403: the Management API answers with the last statement that returned rows; the replica's wire executor answers with
+  the last statement, which after a closing rollback is nothing. On the wire, a scenario runs up to its rollback (its
+  explicit begin keeps the transaction open), its answer is kept, and the rollback is sent on its own, failure or not.
+*/
+const ROLLBACK_AT_END = /rollback;\s*$/
+const inRollback = async (sql: string): Promise<readonly Record<string, unknown>[]> => {
+  const wire = db.kind === 'postgres-wire' && ROLLBACK_AT_END.test(sql)
+  try {
+    return (await db.execute(wire ? sql.replace(ROLLBACK_AT_END, '') : sql)).rows
+  } finally {
+    if (wire) await db.execute('rollback')
+  }
+}
 const one = async (sql: string): Promise<Record<string, unknown>> =>
-  ((await db.execute(sql)).rows[0] ?? {}) as Record<string, unknown>
+  ((await inRollback(sql))[0] ?? {}) as Record<string, unknown>
 
 /** The error a statement raised, or '' if it did not raise. */
 const refusedBy = async (sql: string): Promise<string> => {
   try {
-    await db.execute(sql)
+    await inRollback(sql)
     return ''
   } catch (error) {
     return (error as Error).message.replace(/\s+/g, ' ')
@@ -146,8 +160,8 @@ for (const [autonomy, wants] of Object.entries(expected)) {
     insert into public.tool_permissions (tool, level, description, enabled, verbs, delivered_by)
     values (${lit(LIVE_THREE)}, 3, 'A fixture level-3 capability, alive only inside this transaction.',
             true, array['be consequential'], 'scripts/verify/approval.ts');
-    insert into public.autonomy_settings (project_id, level, set_by, reason)
-    values (null, ${lit(autonomy)}::public.autonomy_level, 'verify:approval', 'driving the matrix');
+    insert into public.autonomy_settings (office_id, project_id, level, set_by, reason)
+    values (app.test_office(), null, ${lit(autonomy)}::public.autonomy_level, 'verify:approval', 'driving the matrix');
     select (app.may_act(null, ${lit(LEVEL_TOOL[0] ?? '')}) ->> 'verdict') as l0,
            (app.may_act(null, ${lit(LEVEL_TOOL[1] ?? '')}) ->> 'verdict') as l1,
            (app.may_act(null, ${lit(LEVEL_TOOL[2] ?? '')}) ->> 'verdict') as l2,
@@ -185,11 +199,19 @@ for (const [autonomy, wants] of Object.entries(expected)) {
 
 // A disabled tool is refused whatever the dial says — the registry outranks it.
 {
+  /*
+    #403: a switched-off capability of the suite's own, inside the rollback. It asked about web.search, which is
+    switched off in production and on in a replica, so the check measured the registry's data rather than the rule.
+  */
+  const OFF = `verification.switchedoff.${run}`
   const got = await one(`
     begin;
-    insert into public.autonomy_settings (project_id, level, set_by, reason)
-    values (null, 'act', 'verify:approval', 'driving the matrix');
-    select (app.may_act(null, 'web.search'))::text as d;
+    insert into public.tool_permissions (tool, level, description, enabled, disabled_reason, verbs, delivered_by)
+    values (${lit(OFF)}, 1, 'A fixture capability that is switched off, alive only inside this transaction.',
+            false, 'Nothing implements this fixture.', array['be switched off'], 'scripts/verify/approval.ts');
+    insert into public.autonomy_settings (office_id, project_id, level, set_by, reason)
+    values (app.test_office(), null, 'act', 'verify:approval', 'driving the matrix');
+    select (app.may_act(null, ${lit(OFF)}))::text as d;
     rollback;
   `)
   const d = JSON.parse(String(got.d)) as { verdict?: string; because?: string }
@@ -234,8 +256,8 @@ console.log('\nwho asked: a person, or a schedule')
     insert into public.tool_permissions (tool, level, description, enabled, verbs, delivered_by)
     values (${lit(LIVE_THREE)}, 3, 'A fixture level-3 capability, alive only inside this transaction.',
             true, array['be consequential'], 'scripts/verify/approval.ts');
-    insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by)
-    values (extensions.gen_random_uuid(), null, ${lit(`verify-approval-duty-${run}`)},
+    insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by)
+    values (app.operator_office(), extensions.gen_random_uuid(), null, ${lit(`verify-approval-duty-${run}`)},
             'research', 'duty:fixture-schedule');
     ${realTurnSql(TAG_PERSON)}
     select
@@ -279,8 +301,8 @@ console.log('\nwho asked: a person, or a schedule')
 {
   const got = await one(`
     begin;
-    insert into public.autonomy_settings (project_id, level, set_by, reason)
-    values (null, 'observe', 'verify:approval', 'driving the asked-for rule');
+    insert into public.autonomy_settings (office_id, project_id, level, set_by, reason)
+    values (app.test_office(), null, 'observe', 'verify:approval', 'driving the asked-for rule');
     ${realTurnSql(TAG_OBSERVE)}
     select (app.may_act(null, 'notion.write',
       ${realTurnJob(TAG_OBSERVE)})
@@ -317,8 +339,8 @@ console.log('\nthe floor, pushed at all three doors')
 {
   const said = await refusedBy(`
     begin;
-    insert into public.standing_authorizations (tool, reason, granted_by)
-    values ('gmail.send', 'should be refused', 'grant');
+    insert into public.standing_authorizations (office_id, tool, reason, granted_by)
+    values (app.test_office(), 'gmail.send', 'should be refused', 'grant');
     rollback;
   `)
   check(
@@ -337,10 +359,10 @@ console.log('\nthe floor, pushed at all three doors')
 {
   const got = await one(`
     begin;
-    insert into public.autonomy_settings (project_id, level, set_by, reason)
-    values (null, 'observe', 'verify:approval', 'driving the floor');
-    insert into public.standing_authorizations (tool, reason, granted_by)
-    values ('task.create', 'should not be enough', 'grant');
+    insert into public.autonomy_settings (office_id, project_id, level, set_by, reason)
+    values (app.test_office(), null, 'observe', 'verify:approval', 'driving the floor');
+    insert into public.standing_authorizations (office_id, tool, reason, granted_by)
+    values (app.test_office(), 'task.create', 'should not be enough', 'grant');
     select (app.may_act(null, 'task.create'))::text as d;
     rollback;
   `)
@@ -357,6 +379,41 @@ console.log('\nthe floor, pushed at all three doors')
 // ===========================================================================
 
 console.log('\ngranting and revoking, on a capability of its own')
+
+/*
+  #403: the suite's OWN projects, fixtures in the test office, made once and reused by every run.
+
+  Section 4 borrowed the first real, active project before, and wrote a permanent job, blocker, standing authorization
+  and impediment into it; a job and an impediment can never be deleted, so each run left them in somebody's real
+  project. And every question below used to be asked with no project and no job: the policy now answers for an office
+  (mayAct takes it from the job or the project) and refuses a question that names neither, so "everywhere" is asked of
+  a project in the office the grant was made in, and "elsewhere" of a second project in the same office.
+*/
+const fixtureProject = async (slug: string): Promise<string> => {
+  await db.execute(`
+    insert into public.projects (office_id, slug, name, status, purpose)
+    select app.test_office(), ${lit(slug)}, ${lit(`${slug} (verify:approval)`)}, 'paused',
+           'A subject verify:approval asks the policy about'
+     where not exists (select 1 from public.projects
+                        where office_id = app.test_office() and slug = ${lit(slug)})
+  `)
+  return String(
+    (
+      await one(`
+        select project_id::text as id from public.projects
+         where office_id = app.test_office() and slug = ${lit(slug)} and is_fixture
+      `)
+    ).id ?? '',
+  )
+}
+const projectId = await fixtureProject('fixture-verify-approval')
+const elsewhereId = await fixtureProject('fixture-verify-approval-elsewhere')
+check(
+  'the suite has its own two fixture projects, in one office',
+  `${projectId.slice(0, 8) || 'NONE'} / ${elsewhereId.slice(0, 8) || 'NONE'}`,
+  projectId !== '' && elsewhereId !== '' && projectId !== elsewhereId,
+)
+const PROJECT_OFFICE = `(select office_id from public.projects where project_id = ${lit(projectId)}::uuid)`
 
 const clean = async (): Promise<void> => {
   await db.execute(
@@ -376,7 +433,7 @@ await db.execute(`
 `)
 
 const verdictFor = async (): Promise<string> =>
-  (await mayAct(db, { projectId: null, tool: TOOL })).verdict
+  (await mayAct(db, { projectId, tool: TOOL })).verdict
 
 check('before any grant, the office asks', await verdictFor(), (await verdictFor()) === 'ask')
 
@@ -384,12 +441,16 @@ const granted = JSON.parse(
   String(
     (
       await one(
-        `select (public.hq_grant_standing(app.owner_office('grant'), ${lit(TOOL)}, 'Stop asking me about this.', p_by => 'grant'))::text as d`,
+        /*
+          #403: in the TEST office. This grant is not rolled back (the loop needs mayAct between grant and revoke), so
+          it may not be written into the operator's office, which is where owner_office('grant') put it.
+        */
+        `select (public.hq_grant_standing(app.test_office(), ${lit(TOOL)}, 'Stop asking me about this.', p_by => 'grant'))::text as d`,
       )
     ).d,
   ),
 ) as { ok?: boolean; authorization?: string }
-const after = await mayAct(db, { projectId: null, tool: TOOL })
+const after = await mayAct(db, { projectId, tool: TOOL })
 check(
   'a standing authorization turns ask into proceed, and says whose words',
   `${after.verdict} — ${after.because}`,
@@ -407,7 +468,7 @@ check(
     String(
       (
         await one(
-          `select (public.hq_grant_standing(app.owner_office('grant'), ${lit(TOOL)}, '   ', p_by => 'grant'))::text as d`,
+          `select (public.hq_grant_standing(app.test_office(), ${lit(TOOL)}, '   ', p_by => 'grant'))::text as d`,
         )
       ).d,
     ),
@@ -462,20 +523,12 @@ check(
 
 console.log('\nthe loop Grant actually uses: he answers, and it stops asking')
 
-const projectId = String(
-  (
-    await one(`
-      select project_id::text as id from public.projects
-       where status = 'active' and not is_fixture order by slug limit 1
-    `)
-  ).id ?? '',
-)
 const jobId = String(
   (
     await one(`
       insert into public.jobs
-        (correlation_id, project_id, idempotency_key, kind, requested_by, recipient_agent)
-      values (extensions.gen_random_uuid(), ${lit(projectId)}::uuid,
+        (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, recipient_agent)
+      values (${PROJECT_OFFICE}, extensions.gen_random_uuid(), ${lit(projectId)}::uuid,
               ${lit(`verify-approval-${run}`)}, 'research', 'verify:approval', ${lit(WHO)})
       returning job_id::text as id
     `)
@@ -538,7 +591,7 @@ const answered = JSON.parse(
 ) as { ok?: boolean; standing?: { ok?: boolean; authorization?: string } | null }
 
 const nowScoped = await mayAct(db, { projectId, tool: TOOL })
-const stillGlobal = await mayAct(db, { projectId: null, tool: TOOL })
+const stillGlobal = await mayAct(db, { projectId: elsewhereId, tool: TOOL })
 check(
   'answering with that option writes the standing authorization',
   `answer ok=${String(answered.ok)}, grant ok=${String(answered.standing?.ok)}`,
@@ -578,14 +631,14 @@ console.log('\nanswering "add them" adds them')
   const DO_IT = 'Add them to the project as source documents'
   const performed = await one(`
     begin;
-    insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by)
-    values (extensions.gen_random_uuid(), ${lit(projectId)}::uuid,
+    insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by)
+    values (${PROJECT_OFFICE}, extensions.gen_random_uuid(), ${lit(projectId)}::uuid,
             ${lit(`verify-approval-perform-${run}`)}, 'drive.watch',
             ${lit(`teamhq:verify-approval-${run}`)});
     insert into public.blockers
-      (project_id, job_id, requested_action, why_needed, consequences_of_delay,
+      (office_id, project_id, job_id, requested_action, why_needed, consequences_of_delay,
        approval_options, originating_agent, work_can_continue, on_answer)
-    values (${lit(projectId)}::uuid,
+    values (${PROJECT_OFFICE}, ${lit(projectId)}::uuid,
             (select job_id from public.jobs
               where idempotency_key = ${lit(`verify-approval-perform-${run}`)}),
             ${lit(`Two files have appeared (${run}). What would you like me to do?`)},
@@ -625,14 +678,14 @@ console.log('\nanswering "add them" adds them')
   */
   const ignored = await one(`
     begin;
-    insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by)
-    values (extensions.gen_random_uuid(), ${lit(projectId)}::uuid,
+    insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by)
+    values (${PROJECT_OFFICE}, extensions.gen_random_uuid(), ${lit(projectId)}::uuid,
             ${lit(`verify-approval-ignore-${run}`)}, 'drive.watch',
             ${lit(`teamhq:verify-ignore-${run}`)});
     insert into public.blockers
-      (project_id, job_id, requested_action, why_needed, consequences_of_delay,
+      (office_id, project_id, job_id, requested_action, why_needed, consequences_of_delay,
        approval_options, originating_agent, work_can_continue, on_answer)
-    values (${lit(projectId)}::uuid,
+    values (${PROJECT_OFFICE}, ${lit(projectId)}::uuid,
             (select job_id from public.jobs
               where idempotency_key = ${lit(`verify-approval-ignore-${run}`)}),
             ${lit(`Ignore probe (${run})`)},
@@ -736,4 +789,5 @@ check('no live permission, no fixture capability, no open job', sweptSaid, swept
 
 const passed = checks.filter(Boolean).length
 console.log(`\n${String(passed)}/${String(checks.length)} checks passed`)
-if (passed !== checks.length) process.exit(1)
+// An open replica connection keeps the process alive, so the exit is explicit either way (#403).
+process.exit(passed !== checks.length ? 1 : 0)

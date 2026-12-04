@@ -293,4 +293,5 @@ try {
   console.log(`\ncleanup did not complete: ${(error as Error).message.slice(0, 160)}`)
 }
 
-if (failed.length > 0) process.exit(1)
+// Exit either way: the replica executor holds a pool open (#403).
+process.exit(failed.length > 0 ? 1 : 0)

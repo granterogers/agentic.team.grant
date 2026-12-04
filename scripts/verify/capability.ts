@@ -40,21 +40,20 @@
  */
 
 import { capabilityBrief, capabilityNow, contradictsReality } from '../../src/agents/capability.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
-import { personOffice } from '../test-office.ts'
+import { personOffice, testOffice } from '../test-office.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
+const replica = (process.env.SUITE_REPLICA ?? '') !== ''
 
-// The index is asked of one office: the sole person's, which is where this suite's raw writes land (the bridge).
+// The REAL index (sections 1 and 4) is asked of the operator's office, whose real reach it reports.
 const person = await personOffice(db)
+/*
+  #403: the fixture grant and the fixture request (section 3) are harness rows, so they live in the TEST office and the
+  per-person answers about them are asked of that office. They landed in the sole person's office through the
+  compatibility bridge before; 0860 removed it.
+*/
+const subject = await testOffice(db)
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -156,7 +155,7 @@ await db.execute(`
           'scripts/verify/capability.ts', true)
 `)
 
-const appeared = await capabilityNow(db, person)
+const appeared = await capabilityNow(db, subject)
 check(
   'a tool added a moment ago is in the index already',
   appeared.can.some((a) => a.tool === TOOL) ? 'it is there' : 'IT IS NOT THERE',
@@ -174,7 +173,7 @@ console.log('\nand it answers per person, four different ways')
   granted is the only way to observe `must_ask` at all. That is worth knowing:
   the distinction is real in the schema and currently empty in production.
 */
-const ungranted = await capabilityNow(db, person, WHO)
+const ungranted = await capabilityNow(db, subject, WHO)
 check(
   'a tool the office holds and this person does not is MUST ASK, not CAN',
   ungranted.mustAsk.some((a) => a.tool === TOOL)
@@ -191,10 +190,10 @@ check(
 )
 
 await db.execute(`
-  insert into public.staff_tools (staff_slug, tool, granted_by, note)
-  values (${lit(WHO)}, ${lit(TOOL)}, 'verify:capability', 'fixture grant')
+  insert into public.staff_tools (office_id, staff_slug, tool, granted_by, note)
+  values (app.test_office(), ${lit(WHO)}, ${lit(TOOL)}, 'verify:capability', 'fixture grant')
 `)
-const granted = await capabilityNow(db, person, WHO)
+const granted = await capabilityNow(db, subject, WHO)
 check(
   'granting it moves it from must-ask to can, with its verbs',
   granted.can.find((a) => a.tool === TOOL)?.verbs.join(', ') ?? 'NOT IN CAN',
@@ -223,7 +222,7 @@ check(
 await db.execute(`
   update public.tool_permissions set in_reply = false where tool = ${lit(TOOL)}
 `)
-const clock = await capabilityNow(db, person, WHO)
+const clock = await capabilityNow(db, subject, WHO)
 const clockBrief = capabilityBrief(clock)
 check(
   'a tool only the clock can perform keeps its verbs OUT of the brief',
@@ -257,7 +256,7 @@ await db.execute(`
      set enabled = false, disabled_reason = 'switched off by verify:capability'
    where tool = ${lit(TOOL)}
 `)
-const off = await capabilityNow(db, person, WHO)
+const off = await capabilityNow(db, subject, WHO)
 check(
   'switching it off for everyone moves it to CANNOT, with the reason',
   off.cannot.find((a) => a.tool === TOOL)?.why ?? 'NOT IN CANNOT',
@@ -276,10 +275,10 @@ check(
 */
 await db.execute(`
   insert into public.tool_requests
-    (tool, asked_by, what_for, because, state, settled_at, decided_by, decline_reason)
+    (office_id, tool, asked_by, what_for, because, state, settled_at, decided_by, decline_reason)
   -- what_for has a 20-character floor: ADR-0018 refuses a request nobody
   -- could evaluate, and "a fixture purpose" is exactly that.
-  values (${lit(TOOL)}, ${lit(WHO)}, 'a fixture purpose, long enough for the schema to accept it',
+  values (app.test_office(), ${lit(TOOL)}, ${lit(WHO)}, 'a fixture purpose, long enough for the schema to accept it',
           -- The because column is jsonb, not text: ADR-0018 wanted the reasons
           -- a request was made to be structured rather than a paragraph, so a
           -- decline can answer a specific one. (Plain words, no backticks:
@@ -287,7 +286,7 @@ await db.execute(`
           '{"why": "a fixture reason"}'::jsonb,
           'declined', app.now_utc(), 'grant', 'not in V1, ask again after launch')
 `)
-const refused = await capabilityNow(db, person, WHO)
+const refused = await capabilityNow(db, subject, WHO)
 check(
   'a refused request is remembered, with the reason',
   refused.declined.find((d) => d.tool === TOOL)?.why ?? 'NOT REMEMBERED',
@@ -515,7 +514,11 @@ const askFor = async (tool: string): Promise<string> => {
   return parsed.request_id
 }
 
-if (apiToken === '') {
+/*
+  #403: on a replica the functions the page's presses land on are driven as below, but nothing is sent to the
+  DEPLOYED hq-api (production): the two HTTP controls at the end of this section are skipped, and said to be.
+*/
+if (apiToken === '' && !replica) {
   check(
     'the page can answer a request for reach',
     'no hq.api_token in the vault — run `npm run deploy:hq` first',
@@ -685,22 +688,28 @@ if (apiToken === '') {
     and a suite that only ever sends a valid one cannot tell an endpoint that
     checks from an endpoint that does not.
   */
-  const naked = await fetch(ENDPOINT, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ action: 'approve_tool', args: { p_request_id: open2 } }),
-  })
-  const keyed = await viaKey('approve_tool', { p_request_id: open2 })
-  check(
-    'CONTROL: the office KEY cannot Approve over HTTP - it is a machine (#385)',
-    `http ${String(keyed.status)} — ${keyed.body.slice(0, 80)}`,
-    keyed.status === 403,
-  )
-  check(
-    'CONTROL: and an unauthenticated Approve is refused',
-    `http ${String(naked.status)}`,
-    naked.status === 401,
-  )
+  if (replica) {
+    console.log(
+      '  (not run on a replica: the two HTTP controls call the deployed hq-api, which is production)',
+    )
+  } else {
+    const naked = await fetch(ENDPOINT, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'approve_tool', args: { p_request_id: open2 } }),
+    })
+    const keyed = await viaKey('approve_tool', { p_request_id: open2 })
+    check(
+      'CONTROL: the office KEY cannot Approve over HTTP - it is a machine (#385)',
+      `http ${String(keyed.status)} — ${keyed.body.slice(0, 80)}`,
+      keyed.status === 403,
+    )
+    check(
+      'CONTROL: and an unauthenticated Approve is refused',
+      `http ${String(naked.status)}`,
+      naked.status === 401,
+    )
+  }
 }
 
 // ===========================================================================
@@ -733,4 +742,5 @@ check('the fixture tool and its grant are gone', sweptSaid, sweptClean)
 
 const passed = checks.filter(Boolean).length
 console.log(`\n${String(passed)}/${String(checks.length)} checks passed`)
-if (passed !== checks.length) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(passed !== checks.length ? 1 : 0)

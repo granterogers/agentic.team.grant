@@ -18,16 +18,11 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { testOrigins } from './lib/test-origin.ts'
+import { suiteDb } from './suite-db.ts'
 
 const ref = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
-const supabase = process.env.SUPABASE_ACCESS_TOKEN
-if (supabase === undefined || supabase === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(ref, supabase)
+const db = await suiteDb()
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const url = `https://${ref}.supabase.co/functions/v1/mcp`
 const run = Date.now().toString(36)
@@ -41,8 +36,8 @@ const record = (what: string, outcome: string, passed: boolean): void => {
 
 const token = `mcp_${randomBytes(24).toString('base64url')}`
 await db.execute(`
-  insert into public.mcp_clients (client_id, display_name, token_sha256, scopes)
-  values (${lit(CLIENT)}, 'Verification client',
+  insert into public.mcp_clients (office_id, client_id, display_name, token_sha256, scopes)
+  values (app.test_office(), ${lit(CLIENT)}, 'Verification client',
           ${lit(createHash('sha256').update(token).digest('hex'))}, array['read'])
 `)
 /*
@@ -53,6 +48,25 @@ await db.execute(`
 */
 const origins = await testOrigins(db, 'verify:mcp')
 await origins.declare('mcp', CLIENT)
+
+/*
+  #403: everything from here calls the DEPLOYED mcp edge function, which is production. On a replica the suite stops
+  here, after proving its client fixture and origin declaration, rather than send anything to production.
+*/
+if ((process.env.SUITE_REPLICA ?? '') !== '') {
+  const made = (
+    await db.execute(
+      `select count(*)::int as n from public.mcp_clients where client_id = ${lit(CLIENT)} and office_id = app.test_office()`,
+    )
+  ).rows[0] as { n: number }
+  await db.execute(`delete from public.mcp_clients where client_id = ${lit(CLIENT)}`)
+  await origins.release()
+  console.log(
+    `${made.n === 1 ? '✅' : '❌'} the verification client was made in the test office — ${String(made.n)} row(s)`,
+  )
+  console.log('stops here on the replica: the rest calls the deployed mcp edge function (production)')
+  process.exit(made.n === 1 ? 3 : 1)
+}
 
 const call = async (
   method: string,
@@ -211,8 +225,8 @@ record(
 const writeToken = `mcp_${randomBytes(24).toString('base64url')}`
 const WRITER = `${CLIENT}-w`
 await db.execute(`
-  insert into public.mcp_clients (client_id, display_name, token_sha256, scopes)
-  values (${lit(WRITER)}, 'Verification writer',
+  insert into public.mcp_clients (office_id, client_id, display_name, token_sha256, scopes)
+  values (app.test_office(), ${lit(WRITER)}, 'Verification writer',
           ${lit(createHash('sha256').update(writeToken).digest('hex'))}, array['read','write'])
 `)
 await origins.declare('mcp', WRITER)

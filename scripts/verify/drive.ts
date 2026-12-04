@@ -16,18 +16,10 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { describeKind } from '../../src/google/drive.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 let pass = 0
 let fail = 0
@@ -114,8 +106,8 @@ for (const [what, input] of [
   attachments rather than about what you were doing.
 */
 const proj = await one(`
-  insert into public.projects (slug, name, purpose, status)
-  values (${lit(`driveproof-${run}`)}, 'Drive verification', 'Thrown away', 'paused')
+  insert into public.projects (office_id, slug, name, purpose, status)
+  values (app.test_office(), ${lit(`driveproof-${run}`)}, 'Drive verification', 'Thrown away', 'paused')
   returning project_id
 `)
 const pid = String(proj.project_id)
@@ -179,8 +171,8 @@ ok(
 
 {
   const other = await one(`
-    insert into public.projects (slug, name, purpose, status)
-    values (${lit(`driveproof-other-${run}`)}, 'Other', 'Thrown away', 'paused')
+    insert into public.projects (office_id, slug, name, purpose, status)
+    values (${lit(OFFICE)}::uuid, ${lit(`driveproof-other-${run}`)}, 'Other', 'Thrown away', 'paused')
     returning project_id
   `)
   const clash = await one(`
@@ -193,9 +185,9 @@ ok(
     'and another project cannot watch the same folder',
     String((clash.r as { error?: string })?.error ?? '').includes('already watched'),
   )
-  await db.execute(
-    `delete from public.projects where project_id = ${lit(String(other.project_id))}::uuid`,
-  )
+  // #403: through the product's own delete. A raw delete is refused now that a created project carries its
+  // project.created event (events_project_id_fkey), which project_delete clears.
+  await db.execute(`select public.project_delete(${lit(`driveproof-other-${run}`)})`)
 }
 
 // --- the first pass reports nothing -----------------------------------------
@@ -414,7 +406,12 @@ await db.execute(`
    where project_id in (select project_id from public.projects
                          where slug like ${lit(`driveproof%${run}`)})
 `)
-await db.execute(`delete from public.projects where slug like ${lit(`driveproof%${run}`)}`)
+// #403: through the product's own delete, for the reason given where the other project is removed.
+for (const r of await all(
+  `select slug from public.projects where slug like ${lit(`driveproof%${run}`)}`,
+)) {
+  await db.execute(`select public.project_delete(${lit(String(r.slug))})`)
+}
 {
   const left = await all(
     `select slug from public.projects where slug like ${lit(`driveproof%${run}`)}`,
@@ -453,10 +450,14 @@ await db.execute(`delete from public.projects where slug like ${lit(`driveproof%
   const GONE_OFFICE = `(select office_id from public.projects where slug = ${lit(g)})`
   const rows = ((
     await db.execute(`
-    begin;
-      create temp table gone_res (k text, v jsonb) on commit drop;
-      insert into public.projects (slug, name, status)
-        values (${lit(g)}, 'Drive tombstone proof', 'active');
+    create temp table if not exists gone_res (k text, v jsonb);
+    delete from gone_res;
+    do $gone$
+    declare v_ans jsonb;
+    begin
+      -- #403: the harness's own subject, in the test office; every row below is in that project's office.
+      insert into public.projects (office_id, slug, name, status)
+        values (app.test_office(), ${lit(g)}, 'Drive tombstone proof', 'active');
       insert into public.project_attachments
         (project_id, connector, external_ref, display_name, role)
       select project_id, 'drive', ${lit(`folder-${run}`)}, 'A watched folder', 'source'
@@ -466,9 +467,9 @@ await db.execute(`delete from public.projects where slug like ${lit(`driveproof%
         from public.project_attachments
        where connector = 'drive' and external_ref = ${lit(`folder-${run}`)};
       insert into public.documents
-        (project_id, connector, external_parent_ref, external_ref, title, doc_type,
+        (office_id, project_id, connector, external_parent_ref, external_ref, title, doc_type,
          content, content_fingerprint, content_chars, fetched_at, origin, added_by, state)
-      select project_id, 'drive', ${lit(`folder-${run}`)}, x.ref, x.t, 'file',
+      select p.office_id, project_id, 'drive', ${lit(`folder-${run}`)}, x.ref, x.t, 'file',
              x.t, encode(extensions.digest(x.t, 'sha256'), 'hex'), length(x.t),
              app.now_utc(), 'source', 'chief-of-staff', 'approved'
         from public.projects p,
@@ -565,8 +566,18 @@ await db.execute(`delete from public.projects where slug like ${lit(`driveproof%
         from app.drive_folders_to_check(${GONE_OFFICE}, 0)
          where folder_id = ${lit(`folder-${run}`)};
 
-      select k, v from gone_res;
-    rollback;
+      /*
+        #403: rolled back by raising, the answers carried out in a variable. This block used to be
+        begin ... select ... rollback, and over the wire protocol only the LAST statement's rows (the rollback's,
+        none) come back, so every check below read nothing.
+      */
+      select jsonb_object_agg(k, v) into v_ans from gone_res;
+      raise exception 'rolling back' using errcode = 'RS001';
+    exception when sqlstate 'RS001' then
+      insert into gone_res select key, value from jsonb_each(coalesce(v_ans, '{}'::jsonb));
+    end
+    $gone$;
+    select k, v from gone_res;
   `)
   ).rows ?? []) as Record<string, unknown>[]
 

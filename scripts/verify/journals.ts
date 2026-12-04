@@ -200,3 +200,5 @@ if (failures > 0) {
   process.exit(1)
 }
 console.log('\nEvery terminal failure leaves a durable trace.')
+// Exit explicitly: over the wire protocol (SUITE_REPLICA) the open connection would otherwise keep the process alive.
+process.exit(0)

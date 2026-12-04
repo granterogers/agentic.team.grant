@@ -19,18 +19,11 @@
 
 import { generateBriefing, localDate } from '../../src/briefings/compose.ts'
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor, SqlExecutionError } from '../../src/db/executor.ts'
+import { SqlExecutionError } from '../../src/db/executor.ts'
 import { hold, release } from '../../src/jobs/quiet.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 // Hold the office still, as `verify:jobs`, `verify:chaos` and the rest do.
 //
@@ -68,8 +61,8 @@ const mustRefuse = async (sql: string): Promise<string> => {
 
 const project = await one(`
   with created as (
-    insert into public.projects (slug, name, status)
-    values (${lit(`fixture-autonomy-${run}`)}, 'Fixture: autonomy', 'active')
+    insert into public.projects (office_id, slug, name, status)
+    values (app.test_office(), ${lit(`fixture-autonomy-${run}`)}, 'Fixture: autonomy', 'active')
     returning project_id
   ),
   attached as (
@@ -82,6 +75,12 @@ const project = await one(`
   select project_id::text as id from created
 `)
 const projectId = String(project?.id)
+/*
+  #403: the fixture project is the test office's, and every row about it is written into that office. The Needs Me and
+  monitoring readings below are asked of the same office: they asked the operator's office before, which the fixture
+  only reached through the bridge 0860 removed.
+*/
+const OFFICE = `(select office_id from public.projects where project_id = ${lit(projectId)}::uuid)`
 
 // ===========================================================================
 // 1. Autonomy
@@ -104,8 +103,8 @@ record(
 )
 
 await db.execute(`
-  insert into public.autonomy_settings (project_id, level, set_by, reason)
-  values (${lit(projectId)}::uuid, 'act', 'verify:autonomy',
+  insert into public.autonomy_settings (office_id, project_id, level, set_by, reason)
+  values (${OFFICE}, ${lit(projectId)}::uuid, 'act', 'verify:autonomy',
           'Raising this one project to act, to show that project scope overrides global.')
 `)
 const raised = await one(`select app.autonomy_for(${lit(projectId)}::uuid)::text as l`)
@@ -119,8 +118,8 @@ record(
 
 const agentRaises = await mustRefuse(`
   set local role ai_team_app;
-  insert into public.autonomy_settings (project_id, level, set_by, reason)
-  values (null, 'act', 'some-agent', 'An agent widening its own remit.')
+  insert into public.autonomy_settings (office_id, project_id, level, set_by, reason)
+  values (app.test_office(), null, 'act', 'some-agent', 'An agent widening its own remit.')
 `)
 record(
   'autonomy',
@@ -159,8 +158,8 @@ record(
 const cos = await one(`select staff_id::text as id from public.staff where slug = 'chief-of-staff'`)
 await db.execute(`
   insert into public.responsibilities
-    (slug, staff_id, project_id, description, job_kind, period_minutes)
-  values (${lit(`fixture-duty-${run}`)}, ${lit(String(cos?.id))}::uuid, ${lit(projectId)}::uuid,
+    (office_id, slug, staff_id, project_id, description, job_kind, period_minutes)
+  values (${OFFICE}, ${lit(`fixture-duty-${run}`)}, ${lit(String(cos?.id))}::uuid, ${lit(projectId)}::uuid,
           'A recurring duty created to demonstrate scheduling and idempotency.',
           'duty.fixture', 60)
 `)
@@ -192,12 +191,12 @@ record(
 // And the collision is real, not theoretical: enqueue twice with that key.
 const key = String(due.rows[0]?.idempotency_key)
 await db.execute(`
-  insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by)
-  values (gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(key)}, 'duty.fixture', 'verify:autonomy')
+  insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by)
+  values (${OFFICE}, gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(key)}, 'duty.fixture', 'verify:autonomy')
 `)
 const collided = await mustRefuse(`
-  insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by)
-  values (gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(key)}, 'duty.fixture', 'verify:autonomy')
+  insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by)
+  values (${OFFICE}, gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(key)}, 'duty.fixture', 'verify:autonomy')
 `)
 record(
   'responsibilities',
@@ -222,8 +221,8 @@ record(
 
 const tooFast = await mustRefuse(`
   insert into public.responsibilities
-    (slug, staff_id, project_id, description, job_kind, period_minutes)
-  values (${lit(`fixture-duty-fast-${run}`)}, ${lit(String(cos?.id))}::uuid, null,
+    (office_id, slug, staff_id, project_id, description, job_kind, period_minutes)
+  values (app.test_office(), ${lit(`fixture-duty-fast-${run}`)}, ${lit(String(cos?.id))}::uuid, null,
           'A duty that would fire every minute and produce a job every minute.',
           'duty.fixture', 1)
 `)
@@ -255,8 +254,8 @@ const owner = await one(`
 `)
 await db.execute(`
   insert into public.responsibilities
-    (slug, staff_id, project_id, description, job_kind, period_minutes)
-  values (${lit(`fixture-duty-owned-${run}`)}, ${lit(String(owner?.id))}::uuid, ${lit(projectId)}::uuid,
+    (office_id, slug, staff_id, project_id, description, job_kind, period_minutes)
+  values (${OFFICE}, ${lit(`fixture-duty-owned-${run}`)}, ${lit(String(owner?.id))}::uuid, ${lit(projectId)}::uuid,
           'A duty owned by a fixture specialist, used to prove the owner-active rule.',
           'duty.fixture', 60)
 `)
@@ -287,8 +286,8 @@ const ownedDueAfter = (
 const dutySlug = `fixture-duty-dispatch-${run}`
 await db.execute(`
   insert into public.responsibilities
-    (slug, staff_id, project_id, description, job_kind, period_minutes)
-  values (${lit(dutySlug)}, ${lit(String(cos?.id))}::uuid, ${lit(projectId)}::uuid,
+    (office_id, slug, staff_id, project_id, description, job_kind, period_minutes)
+  values (${OFFICE}, ${lit(dutySlug)}, ${lit(String(cos?.id))}::uuid, ${lit(projectId)}::uuid,
           'A duty used to prove the dispatcher fires it, stamps it, and refuses to fire it twice.',
           'duty.fixture', 60)
 `)
@@ -401,7 +400,7 @@ await db.execute(`delete from public.responsibilities where slug = ${lit(dutySlu
 // 3. Needs Me stays small
 // ===========================================================================
 
-const startingPressure = await one(`select * from app.needs_me_pressure(app.operator_office())`)
+const startingPressure = await one(`select * from app.needs_me_pressure(${OFFICE})`)
 const cap = Number(startingPressure?.cap)
 
 /**
@@ -417,10 +416,10 @@ const cap = Number(startingPressure?.cap)
 const mkBlocker = async (i: number, overdue: boolean, canContinue: boolean): Promise<void> => {
   await db.execute(`
     insert into public.blockers
-      (project_id, requested_action, why_needed, real_deadline, consequences_of_delay,
+      (office_id, project_id, requested_action, why_needed, real_deadline, consequences_of_delay,
        approval_options, originating_agent, work_can_continue, state, created_at)
     values
-      (${lit(projectId)}::uuid,
+      (${OFFICE}, ${lit(projectId)}::uuid,
        ${lit(`Fixture decision ${String(i)}: approve or decline the fixture option.`)},
        'Needed so that the Needs Me ordering and cap can be demonstrated.',
        ${overdue ? "app.now_utc() - interval '1 hour'" : "app.now_utc() + interval '2 days'"},
@@ -454,7 +453,7 @@ record(
 // silently truncated.
 for (let i = 4; i <= cap + 3; i++) await mkBlocker(i, false, true)
 
-const pressure = await one(`select * from app.needs_me_pressure(app.operator_office())`)
+const pressure = await one(`select * from app.needs_me_pressure(${OFFICE})`)
 record(
   'needs me',
   'when the list outgrows the cap, the overflow is reported rather than hidden',
@@ -466,7 +465,12 @@ record(
 // the view for this project and compared it to the global open count - two
 // different populations, so "10 of 12" looked like truncation evidence and was
 // arithmetic between unrelated numbers.
-const viewCount = await one(`select count(*)::int as n from public.needs_me`)
+// #403: the view spans every office and the pressure is one office's, so the view is counted for that office (through
+// its blockers), which keeps the two the same population this comment asks for.
+const viewCount = await one(`
+  select count(*)::int as n from public.needs_me n
+    join public.blockers b on b.blocker_id = n.blocker_id
+   where b.office_id = ${OFFICE}`)
 record(
   'needs me',
   'the view itself does NOT truncate - hiding items would hide the problem',
@@ -635,7 +639,7 @@ record(
 
 const attention = await db.execute(`
   select slug, open_blockers, live_jobs, stalled_jobs, has_brief, brief_is_stale
-  from app.project_attention(app.operator_office())
+  from app.project_attention(${OFFICE})
 `)
 record(
   'monitoring',
@@ -691,4 +695,5 @@ try {
 
 await release(db)
 
-if (failed.length > 0) process.exit(1)
+// Exit either way: the replica executor holds a pool open (#403).
+process.exit(failed.length > 0 ? 1 : 0)

@@ -106,6 +106,12 @@ const ID = (name: string) => `(select project_id from public.projects where slug
 /** The office that project is in: these functions take an office, and every row hung on a project takes its office (#403). */
 const OFFICE = (name: string) => `(select office_id from public.projects where slug = ${lit(name)})`
 /*
+  #403: who opens a session. The fixture lives in the test office, and since 1136 (#390) a door asks whether the actor
+  may act for that office: 'grant' is not the test office's person. The test office's own actor is a harness principal,
+  which may act on a fixture project and nothing real.
+*/
+const BY = `app.office_actor(${OFFICE(PROJECT)})`
+/*
   A scratch table, because a section often needs a writer's ANSWER and a
   reader's answer from the same transaction, and only the last select comes
   back.
@@ -126,9 +132,9 @@ section = 'the session'
     begin;
     ${SCRATCH}
     ${MAKE(PROJECT)}
-    ${KEEP('opened', `app.browser_session_open(${OFFICE(PROJECT)}, ${ID(PROJECT)}, 'Supplier.Example.COM', 'Read the supplier price list every Monday morning.', null, 'grant')`)}
-    ${KEEP('bad', `app.browser_session_open(${OFFICE(PROJECT)}, ${ID(PROJECT)}, 'not-a-site', 'Read the supplier price list every Monday morning.', null, 'grant')`)}
-    ${KEEP('thin', `app.browser_session_open(${OFFICE(PROJECT)}, ${ID(PROJECT)}, 'supplier.example.com', 'stuff', null, 'grant')`)}
+    ${KEEP('opened', `app.browser_session_open(${OFFICE(PROJECT)}, ${ID(PROJECT)}, 'Supplier.Example.COM', 'Read the supplier price list every Monday morning.', null, ${BY})`)}
+    ${KEEP('bad', `app.browser_session_open(${OFFICE(PROJECT)}, ${ID(PROJECT)}, 'not-a-site', 'Read the supplier price list every Monday morning.', null, ${BY})`)}
+    ${KEEP('thin', `app.browser_session_open(${OFFICE(PROJECT)}, ${ID(PROJECT)}, 'supplier.example.com', 'stuff', null, ${BY})`)}
     select ${GET('opened')} as opened, ${GET('bad')} as bad_site, ${GET('thin')} as thin,
            app.browser_sessions_for(${OFFICE(PROJECT)}, ${ID(PROJECT)}) as sessions;
     rollback;`)
@@ -176,9 +182,9 @@ section = 'establishing and forgetting'
     begin;
     ${SCRATCH}
     ${MAKE(PROJECT)}
-    ${KEEP('junk', `app.browser_session_establish(${OFFICE(PROJECT)}, ${ID(PROJECT)}, 'supplier.example.com', 'Read the trade price list every Monday.', 'paste me somewhere else', 'grant')`)}
-    ${KEEP('empty', `app.browser_session_establish(${OFFICE(PROJECT)}, ${ID(PROJECT)}, 'supplier.example.com', 'Read the trade price list every Monday.', '', 'grant')`)}
-    ${KEEP('made', `app.browser_session_establish(${OFFICE(PROJECT)}, ${ID(PROJECT)}, 'supplier.example.com', 'Read the trade price list every Monday.', ${lit(JAR)}, 'grant')`)}
+    ${KEEP('junk', `app.browser_session_establish(${OFFICE(PROJECT)}, ${ID(PROJECT)}, 'supplier.example.com', 'Read the trade price list every Monday.', 'paste me somewhere else', ${BY})`)}
+    ${KEEP('empty', `app.browser_session_establish(${OFFICE(PROJECT)}, ${ID(PROJECT)}, 'supplier.example.com', 'Read the trade price list every Monday.', '', ${BY})`)}
+    ${KEEP('made', `app.browser_session_establish(${OFFICE(PROJECT)}, ${ID(PROJECT)}, 'supplier.example.com', 'Read the trade price list every Monday.', ${lit(JAR)}, ${BY})`)}
     ${KEEP('live', `app.browser_sessions_for(${OFFICE(PROJECT)}, ${ID(PROJECT)})`)}
     ${KEEP(
       'held',
@@ -318,9 +324,9 @@ section = 'harness traffic is invisible'
     begin;
     ${MAKE(PROJECT)}
     ${MAKE(REAL)}
-    insert into public.browser_actions (project_id, verb, url, ok, ms)
-    values (${ID(PROJECT)}, 'read', 'https://x.example.com/fixture', true, 1000),
-           (${ID(REAL)}, 'read', 'https://x.example.com/real', true, 2000);
+    insert into public.browser_actions (office_id, project_id, verb, url, ok, ms)
+    values (${OFFICE(PROJECT)}, ${ID(PROJECT)}, 'read', 'https://x.example.com/fixture', true, 1000),
+           (${OFFICE(REAL)}, ${ID(REAL)}, 'read', 'https://x.example.com/real', true, 2000);
     select (select count(*)::int from public.browser_actions
              where project_id in (${ID(PROJECT)}, ${ID(REAL)})) as written,
            app.browser_lately(${OFFICE(PROJECT)}, ${ID(PROJECT)}, 10) as fixture_side,
@@ -411,9 +417,9 @@ section = 'stop is a column'
     begin;
     ${SCRATCH}
     ${MAKE(PROJECT)}
-    insert into public.jobs (project_id, correlation_id, idempotency_key, kind,
+    insert into public.jobs (office_id, project_id, correlation_id, idempotency_key, kind,
                              requested_by, state, intent_class)
-    values (${ID(PROJECT)}, gen_random_uuid(), ${lit(`verify:browser-${run}`)}, 'browser.gather',
+    values (${OFFICE(PROJECT)}, ${ID(PROJECT)}, gen_random_uuid(), ${lit(`verify:browser-${run}`)}, 'browser.gather',
             ${lit(`verify:browser-${run}`)}, 'running', 'direct_command');
     ${KEEP('before', `to_jsonb(app.stop_requested(${JOB}))`)}
     ${KEEP('asked', `app.request_stop(coalesce((select zz_o.office_id from public.jobs zz_o where zz_o.job_id = ${JOB}), app.test_office()), ${JOB}, 'grant')`)}
@@ -428,9 +434,9 @@ section = 'stop is a column'
   const done = await one(`
     begin;
     ${MAKE(PROJECT)}
-    insert into public.jobs (project_id, correlation_id, idempotency_key, kind,
+    insert into public.jobs (office_id, project_id, correlation_id, idempotency_key, kind,
                              requested_by, state, intent_class, finished_at)
-    values (${ID(PROJECT)}, gen_random_uuid(), ${lit(`verify:browser-done-${run}`)}, 'browser.gather',
+    values (${OFFICE(PROJECT)}, ${ID(PROJECT)}, gen_random_uuid(), ${lit(`verify:browser-done-${run}`)}, 'browser.gather',
             ${lit(`verify:browser-done-${run}`)}, 'complete', 'direct_command', app.now_utc());
     select app.request_stop(coalesce((select zz_o.office_id from public.jobs zz_o where zz_o.job_id = (select job_id from public.jobs
              where requested_by = ${lit(`verify:browser-done-${run}`)} limit 1)), app.test_office()), (select job_id from public.jobs
@@ -463,4 +469,5 @@ section = 'nothing was left behind'
 }
 
 console.log(`\n${String(pass)}/${String(pass + fail)} checks passed`)
-if (fail > 0) process.exit(1)
+// An open replica connection keeps the process alive, so the exit is explicit either way (#403).
+process.exit(fail > 0 ? 1 : 0)

@@ -40,20 +40,13 @@
  * the broken shape, and only then shown to hold.
  */
 
-import { ManagementApiExecutor, SqlExecutionError } from '../../src/db/executor.ts'
+import { SqlExecutionError } from '../../src/db/executor.ts'
 import type { NotionClient } from '../../src/notion/api.ts'
 import { registerAuthored, syncNotion, upsertDocument } from '../../src/notion/sync.ts'
 import { officeOfProject } from '../test-office.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -121,8 +114,8 @@ async function setUp(): Promise<void> {
   projectId = String(
     (
       await one(`
-        insert into public.projects (name, slug, status)
-        values ('Fixture corpus ${run}', ${lit(slug)}, 'paused')
+        insert into public.projects (office_id, name, slug, status)
+        values (app.test_office(), 'Fixture corpus ${run}', ${lit(slug)}, 'paused')
         returning project_id
       `)
     ).project_id,
@@ -182,9 +175,9 @@ try {
   */
   await db.execute(`
     insert into public.documents
-      (project_id, connector, external_parent_ref, external_ref, title, doc_type,
+      (office_id, project_id, connector, external_parent_ref, external_ref, title, doc_type,
        content, content_fingerprint, content_chars, fetched_at)
-    values (${lit(projectId)}::uuid, 'notion', 'database', ${lit(CONTAINER)}, 'Docs', 'database',
+    values (${officeSqlOf(projectId)}, ${lit(projectId)}::uuid, 'notion', 'database', ${lit(CONTAINER)}, 'Docs', 'database',
             '# Docs' || chr(10) || '- a row', repeat('a', 64), 14, app.now_utc())
   `)
   /*
@@ -319,13 +312,20 @@ try {
       await db.execute(sql)
       return '(accepted)'
     } catch (error) {
+      /*
+        #403: a refusal for a missing office is not the constraint under test. After 0860 the probe below omitted
+        office_id, so "a source must still say where it came from" was refused for that (23502) and passed vacuously.
+      */
+      if (error instanceof SqlExecutionError && /23502/.test(error.message)) {
+        return `refused for the wrong reason: ${error.message.slice(0, 80)}`
+      }
       return error instanceof SqlExecutionError ? 'refused' : `threw: ${(error as Error).message}`
     }
   }
   const insert = (origin: string, connector: string): string => `
     insert into public.documents
-      (project_id, connector, external_parent_ref, external_ref, title, doc_type, origin)
-    values (${lit(projectId)}::uuid, ${connector}, 'page',
+      (office_id, project_id, connector, external_parent_ref, external_ref, title, doc_type, origin)
+    values (${officeSqlOf(projectId)}, ${lit(projectId)}::uuid, ${connector}, 'page',
             ${lit(`${run}-c-${origin}`)}, 'probe', 'page', ${lit(origin)})`
 
   // Asked ONCE and the answer reused: the second call would collide on

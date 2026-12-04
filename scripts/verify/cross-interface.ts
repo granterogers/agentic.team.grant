@@ -22,21 +22,13 @@
  */
 
 import { toCanonicalCommand as telegramCommand } from '../../src/channels/telegram.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { toCanonicalCommand as slackCommand } from '../../src/slack/events.ts'
+import { suiteDb } from './suite-db.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const run = Date.now().toString(36)
 
-const supabase = process.env.SUPABASE_ACCESS_TOKEN
-if (supabase === undefined || supabase === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  supabase,
-)
+const db = await suiteDb()
 const one = async (sql: string): Promise<Record<string, unknown> | undefined> =>
   (await db.execute(sql)).rows[0] as Record<string, unknown> | undefined
 
@@ -102,8 +94,8 @@ const store = async (c: {
 }): Promise<Record<string, unknown> | undefined> =>
   one(`
     insert into public.inbound_commands
-      (origin_channel, origin_ref, actor, instruction, dedupe_key, received_at)
-    values (${lit(c.origin_channel)}, ${lit(c.origin_ref)}, ${lit(c.actor)},
+      (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, received_at)
+    values (app.test_office(), ${lit(c.origin_channel)}, ${lit(c.origin_ref)}, ${lit(c.actor)},
             ${lit(c.instruction)}, ${lit(c.dedupe_key)}, ${lit(c.received_at)}::timestamptz)
     returning command_id::text, origin_channel, origin_ref, actor, subject,
               instruction, callback_action, compensates_event_id
@@ -255,8 +247,8 @@ const beforeCount = Number(
 // looks like from the browser's side.
 const retried = await one(`
   insert into public.inbound_commands
-    (origin_channel, origin_ref, actor, instruction, dedupe_key, received_at)
-  values ('voice', ${lit(`sv${run}:t1`)}, 'grant', ${lit(INSTRUCTION)},
+    (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, received_at)
+  values (app.test_office(), 'voice', ${lit(`sv${run}:t1`)}, 'grant', ${lit(INSTRUCTION)},
           ${lit(`voice:turn:sv${run}.t1`)}, ${lit(AT.toISOString())}::timestamptz)
   on conflict (dedupe_key) do nothing
   returning command_id::text
@@ -292,4 +284,5 @@ await db.execute(
 )
 console.log('fixtures removed.')
 
-if (failed.length > 0) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(failed.length > 0 ? 1 : 0)

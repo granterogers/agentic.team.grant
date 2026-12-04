@@ -188,7 +188,14 @@ check(
 
 // -------------------------------------------------------------- the child ---
 
-if (child.id !== undefined) {
+/*
+  #403: the gather handler stores what it reads through the deployment's storage (projectRef), which is production.
+  On a replica the child is not run, and the suite says so rather than reach production.
+*/
+if (child.id !== undefined && (process.env.SUITE_REPLICA ?? '') !== '') {
+  console.log('  (the browser.gather child is not run on a replica: it writes to production storage)')
+}
+if (child.id !== undefined && (process.env.SUITE_REPLICA ?? '') === '') {
   let gather: Job | null = null
   for (let attempt = 0; attempt < 8 && gather === null; attempt += 1) {
     const got = await dequeue(db, WORKER, false, false, undefined, MINE)

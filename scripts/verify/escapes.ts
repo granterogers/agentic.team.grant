@@ -38,17 +38,9 @@ import {
   type SendResult,
   type Transport,
 } from '../../src/channels/delivery.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 const run = Math.random().toString(36).slice(2, 10)
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
@@ -96,8 +88,8 @@ const jobs: string[] = []
 async function inboundJob(actor: string, channel: 'telegram' | 'slack'): Promise<string> {
   const cmd = await one(`
     insert into public.inbound_commands
-      (origin_channel, origin_ref, actor, instruction, dedupe_key, subject)
-    values (${lit(channel)}, ${lit(`escapes-${run}-${actor}`)}, ${lit(actor)},
+      (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, subject)
+    values (app.test_office(), ${lit(channel)}, ${lit(`escapes-${run}-${actor}`)}, ${lit(actor)},
             ${lit(`Escape probe ${run}.`)}, ${lit(`${channel}:message:escapes-${run}-${actor}`)},
             ${lit(actor)})
     returning command_id::text as id, synthetic`)
@@ -242,8 +234,8 @@ check(
 const realCmd = await one(`
   set local application_name = 'PostgREST 14.5';
   insert into public.inbound_commands
-    (origin_channel, origin_ref, actor, instruction, dedupe_key, subject)
-  values ('telegram', ${lit(`escapes-${run}-real`)}, '1386648496',
+    (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, subject)
+  values (app.test_office(), 'telegram', ${lit(`escapes-${run}-real`)}, '1386648496',
           ${lit(`Positive control ${run}.`)},
           ${lit(`telegram:message:escapes-${run}-real`)}, 'grant')
   returning command_id::text as id, synthetic`)
@@ -263,8 +255,16 @@ check(
   transport) does not need it to run.
 */
 const realEnq = (
-  await one(`select app.enqueue_inbound(${lit(String(realCmd.id))}::uuid) as v;
-  update public.jobs set announce = false, not_before = app.now_utc() + interval '1 day'
+  /*
+    #403: one DO block, then the read. The enqueue's result came back from the statement BEFORE the hold only where
+    the transport returned that one; a session connection returns the last statement's rows.
+  */
+  await one(`do $hold$ begin
+    perform app.enqueue_inbound(${lit(String(realCmd.id))}::uuid);
+    update public.jobs set announce = false, not_before = app.now_utc() + interval '1 day'
+     where pinned_config ->> 'command_id' = ${lit(String(realCmd.id))};
+  end $hold$;
+  select jsonb_build_object('job_id', job_id) as v from public.jobs
    where pinned_config ->> 'command_id' = ${lit(String(realCmd.id))}`)
 ).v as { job_id?: string } | string
 const realJob = String(
@@ -378,3 +378,5 @@ if (failures > 0) {
   process.exit(1)
 }
 console.log('\nSynthetic work cannot cross a real external boundary.')
+// #403: an explicit exit; a replica session stays open and would hold the process.
+process.exit(0)

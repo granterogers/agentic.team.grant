@@ -40,17 +40,9 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 
 const checks: boolean[] = []
@@ -58,11 +50,28 @@ const check = (what: string, said: string, good: boolean): void => {
   checks.push(good)
   console.log(`  ${good ? 'ok  ' : 'FAIL'} ${what} — ${said}`)
 }
+/*
+  #403: the Management API answers with the last statement that returned rows; the replica's wire executor answers with
+  the last statement, which after a closing rollback is nothing. On the wire, a scenario runs up to its rollback (its
+  explicit begin keeps the transaction open), its answer is kept, and the rollback is sent on its own, failure or not.
+*/
+const ROLLBACK_AT_END = /rollback;\s*$/
+const inRollback = async (sql: string): Promise<Record<string, unknown>[]> => {
+  const wire = db.kind === 'postgres-wire' && ROLLBACK_AT_END.test(sql)
+  try {
+    return (await db.execute(wire ? sql.replace(ROLLBACK_AT_END, '') : sql)).rows as Record<
+      string,
+      unknown
+    >[]
+  } finally {
+    if (wire) await db.execute('rollback')
+  }
+}
 const one = async (sql: string): Promise<Record<string, unknown>> =>
-  ((await db.execute(sql)).rows as Record<string, unknown>[])[0] ?? {}
+  (await inRollback(sql))[0] ?? {}
 const refusedBy = async (sql: string): Promise<string> => {
   try {
-    await db.execute(sql)
+    await inRollback(sql)
     return ''
   } catch (error) {
     return (error as Error).message.replace(/\s+/g, ' ')
@@ -85,6 +94,18 @@ const run = Date.now().toString(36)
 */
 const WHO = `verify:decisions-${run}`
 const REAL = 'operations-director'
+/*
+  #403 / #390 (1136): a proposal is decided by a known principal, and a test principal decides only test traffic. So the
+  proposals below are made by a harness job of the test office (inside the rollback) and decided by the test office's
+  own person. 'operations-director' is nobody the office knows as a decider, and was refused before anything was read.
+*/
+const DECIDER = 'app.office_actor(app.test_office())'
+const PROPOSING_JOB = (tag: string): string => `
+    insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by)
+    values (app.test_office(), extensions.gen_random_uuid(), ${lit(`verify-decisions-${tag}-${run}`)},
+            'research', ${lit(`teamhq:verify-decisions-${run}`)});`
+const PROPOSING_JOB_ID = (tag: string): string =>
+  `(select job_id from public.jobs where idempotency_key = ${lit(`verify-decisions-${tag}-${run}`)})`
 
 console.log(`\nverify:decisions — ${run}`)
 
@@ -302,14 +323,15 @@ console.log('\nanswering a question and settling a proposal both write one down'
     -- kind and cost_note are NOT NULL: read from information_schema rather
     -- than guessed, after the first run was refused on the one that was missed.
     -- No backticks in this comment: it lives inside a template literal.
+    ${PROPOSING_JOB('need')}
     insert into public.proposals
-      (staff_slug, kind, title, remedy, argument, cost_note, needed, state)
-    values ('growth-director', 'missing_tool', ${lit(`Reading a page on the open web (${run})`)},
+      (office_id, staff_slug, kind, title, remedy, argument, cost_note, needed, state, delivered_by_job)
+    values (app.test_office(), 'growth-director', 'missing_tool', ${lit(`Reading a page on the open web (${run})`)},
             'web.search', 'Nine research jobs ended with a citation I could not read.',
-            'Free tier, 100 lookups a day', ${lit(`fixture-need-${run}`)}, 'open');
-    select app.decide_proposal(coalesce((select zz_o.office_id from public.proposals zz_o where zz_o.proposal_id = (select proposal_id from public.proposals where needed = ${lit(`fixture-need-${run}`)})), app.test_office()), 
+            'Free tier, 100 lookups a day', ${lit(`fixture-need-${run}`)}, 'open', ${PROPOSING_JOB_ID('need')});
+    select app.decide_proposal(coalesce((select zz_o.office_id from public.proposals zz_o where zz_o.proposal_id = (select proposal_id from public.proposals where needed = ${lit(`fixture-need-${run}`)})), app.test_office()),
       (select proposal_id from public.proposals where needed = ${lit(`fixture-need-${run}`)}),
-      'declined', 'Not until there is a free tier we can live inside.', ${lit(REAL)});
+      'declined', 'Not until there is a free tier we can live inside.', ${DECIDER});
     select chose, array_to_string(ruled_out, ' | ') as ruled_out, because
       from public.decisions
      where question like ${lit(`%Reading a page on the open web (${run})%`)};
@@ -338,16 +360,17 @@ console.log('\nanswering a question and settling a proposal both write one down'
     -- Inserted OPEN and then settled through the RPC, because
     -- proposals_decided_iff_settled refuses a declined row with no decider —
     -- and because settling it is what makes the reopen a REOPEN.
+    ${PROPOSING_JOB('reopen')}
     insert into public.proposals
-      (staff_slug, kind, title, remedy, argument, cost_note, needed, state)
-    values ('growth-director', 'missing_tool', ${lit(`Reopened (${run})`)}, 'web.search',
-            'x', 'none', ${lit(`fixture-reopen-${run}`)}, 'open');
-    select app.decide_proposal(coalesce((select zz_o.office_id from public.proposals zz_o where zz_o.proposal_id = (select proposal_id from public.proposals where needed = ${lit(`fixture-reopen-${run}`)})), app.test_office()), 
+      (office_id, staff_slug, kind, title, remedy, argument, cost_note, needed, state, delivered_by_job)
+    values (app.test_office(), 'growth-director', 'missing_tool', ${lit(`Reopened (${run})`)}, 'web.search',
+            'x', 'none', ${lit(`fixture-reopen-${run}`)}, 'open', ${PROPOSING_JOB_ID('reopen')});
+    select app.decide_proposal(coalesce((select zz_o.office_id from public.proposals zz_o where zz_o.proposal_id = (select proposal_id from public.proposals where needed = ${lit(`fixture-reopen-${run}`)})), app.test_office()),
       (select proposal_id from public.proposals where needed = ${lit(`fixture-reopen-${run}`)}),
-      'declined', 'Not now.', ${lit(REAL)});
-    select app.decide_proposal(coalesce((select zz_o.office_id from public.proposals zz_o where zz_o.proposal_id = (select proposal_id from public.proposals where needed = ${lit(`fixture-reopen-${run}`)})), app.test_office()), 
+      'declined', 'Not now.', ${DECIDER});
+    select app.decide_proposal(coalesce((select zz_o.office_id from public.proposals zz_o where zz_o.proposal_id = (select proposal_id from public.proposals where needed = ${lit(`fixture-reopen-${run}`)})), app.test_office()),
       (select proposal_id from public.proposals where needed = ${lit(`fixture-reopen-${run}`)}),
-      'open', null, ${lit(REAL)});
+      'open', null, ${DECIDER});
     -- ONE, from the decline. The reopen adds nothing.
     select count(*)::int as n from public.decisions
      where question like ${lit(`%Reopened (${run})%`)};
@@ -395,4 +418,5 @@ console.log('\nand harness traffic never reaches a prompt')
 
 const passed = checks.filter(Boolean).length
 console.log(`\n${String(passed)}/${String(checks.length)} checks passed`)
-if (passed !== checks.length) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(passed !== checks.length ? 1 : 0)

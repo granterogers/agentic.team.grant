@@ -31,7 +31,6 @@
 import { DeliveryService } from '../../src/channels/delivery.ts'
 import { combinedNotifier, pagerChannel } from '../../src/channels/notify.ts'
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { hold, release } from '../../src/jobs/quiet.ts'
 import type { HandlerOutput, Job } from '../../src/jobs/worker.ts'
 import { NotionClient } from '../../src/notion/api.ts'
@@ -44,6 +43,7 @@ import { TelegramClient } from '../../src/telegram/api.ts'
 import { TelegramPager } from '../../src/telegram/pager.ts'
 import { pagerBot } from '../../src/telegram/roster.ts'
 import { TelegramTransport } from '../../src/telegram/transport.ts'
+import { suiteDb } from './suite-db.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const run = Date.now().toString(36)
@@ -62,15 +62,7 @@ const notRun = (what: string): void =>
 // has to look like one. `C` plus the run stamp, uppercased and stripped.
 const CHAOS_CHANNEL = `C${run.toUpperCase().replace(/[^A-Z0-9]/g, '')}CHAOS`
 
-const supabase = process.env.SUPABASE_ACCESS_TOKEN
-if (supabase === undefined || supabase === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  supabase,
-)
+const db: SqlExecutor = await suiteDb()
 // Hold the office still, as `verify:jobs`, `verify:sync`, `verify:slack` and
 // `verify:worker` already do. This suite drives jobs THROUGH the state machine
 // by hand and then asks what recovery made of them, so a heartbeat sweeping the
@@ -86,6 +78,15 @@ await hold(db, 600)
 
 const one = async (sql: string): Promise<Record<string, unknown> | undefined> =>
   (await db.execute(sql)).rows[0] as Record<string, unknown> | undefined
+/*
+  #403: a "begin; ...; rollback;" whose middle statement fails never reaches its rollback. Over the Management API each
+  call is its own session and that does not matter; over the replica's one held connection the transaction stays open
+  and aborted, and every later statement answers 25P02. So a failed block ends its own transaction. Outside a
+  transaction a rollback is only a warning.
+*/
+const endAbandoned = async (): Promise<void> => {
+  await db.execute('rollback').catch(() => undefined)
+}
 
 const checks: { what: string; outcome: string; passed: boolean }[] = []
 const record = (what: string, outcome: string, passed: boolean): void => {
@@ -109,8 +110,8 @@ const brokenHttp = (async () =>
 
 const project = await one(`
   with created as (
-    insert into public.projects (slug, name, status)
-    values (${lit(`fixture-chaos-${run}`)}, ${lit(`Fixture: chaos ${run}`)}, 'active')
+    insert into public.projects (office_id, slug, name, status)
+    values (app.test_office(), ${lit(`fixture-chaos-${run}`)}, ${lit(`Fixture: chaos ${run}`)}, 'active')
     returning project_id
   ),
   attached as (
@@ -123,6 +124,8 @@ const project = await one(`
   select project_id::text as id from created
 `)
 const projectId = String(project?.id)
+// #403: the fixture project is the test office's; every job and document about it is written into that office.
+const OFFICE = `(select office_id from public.projects where project_id = ${lit(projectId)}::uuid)`
 
 const teamId = String(
   (
@@ -152,8 +155,8 @@ if (realSlackToken === '' || realPager === null) {
 // the fixture is real so that the third reason is the right one.
 const jobRow = await one(`
   insert into public.jobs
-    (correlation_id, project_id, idempotency_key, kind, requested_by, priority)
-  values (gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(`chaos-${run}`)},
+    (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority)
+  values (${OFFICE}, gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(`chaos-${run}`)},
           'chaos.probe', 'verify:chaos', 100)
   returning job_id::text as id, correlation_id::text as corr
 `)
@@ -509,9 +512,9 @@ if (!FLIP) {
 {
   const crashed = await one(`
     insert into public.jobs
-      (correlation_id, project_id, idempotency_key, kind, requested_by, priority,
+      (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority,
        state, leased_by, leased_until, started_at)
-    values (gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(`chaos-crash-${run}`)},
+    values (${OFFICE}, gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(`chaos-crash-${run}`)},
             'chaos.probe', 'verify:chaos', 100, 'queued', 'worker-that-died',
             app.now_utc() - interval '1 hour', app.now_utc() - interval '1 hour')
     returning job_id::text as id
@@ -596,18 +599,23 @@ if (!FLIP) {
 // nothing downstream can tell them apart on anything that matters.
 {
   const instruction = `Simultaneous probe ${run}`
+  /*
+    #403: both into the TEST office. The subject is resolved from the channel and the actor alone (subject_for), so the
+    office does not change what is asserted, and a suite's fabricated messages stay out of the person's own office (they
+    are deleted in teardown, not rolled back).
+  */
   const [slackStored, telegramStored] = await Promise.all([
     one(`
       insert into public.inbound_commands
-        (origin_channel, origin_ref, actor, instruction, dedupe_key)
-      values ('slack', ${lit(`C0BVD21Q9S5:sim-${run}`)}, 'U0BUNF6AALC',
+        (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key)
+      values (app.test_office(), 'slack', ${lit(`C0BVD21Q9S5:sim-${run}`)}, 'U0BUNF6AALC',
               ${lit(instruction)}, ${lit(`verify:chaos:sim-slack-${run}`)})
       returning subject, instruction
     `),
     one(`
       insert into public.inbound_commands
-        (origin_channel, origin_ref, actor, instruction, dedupe_key)
-      values ('telegram', ${lit(`1386648496:sim-${run}`)}, '1386648496',
+        (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key)
+      values (app.test_office(), 'telegram', ${lit(`1386648496:sim-${run}`)}, '1386648496',
               ${lit(instruction)}, ${lit(`verify:chaos:sim-telegram-${run}`)})
       returning subject, instruction
     `),
@@ -633,10 +641,10 @@ if (!FLIP) {
   let failedAs = 'nothing was refused'
   try {
     await db.execute(`
-      insert into public.projects (slug, name, status)
-        values (${lit(`fixture-chaos-rollback-${run}`)}, 'Rollback probe', 'active');
-      insert into public.projects (slug, name, status)
-        values (${lit(`fixture-chaos-rollback-${run}`)}, 'The same slug again', 'active');
+      insert into public.projects (office_id, slug, name, status)
+        values (app.test_office(), ${lit(`fixture-chaos-rollback-${run}`)}, 'Rollback probe', 'active');
+      insert into public.projects (office_id, slug, name, status)
+        values (app.test_office(), ${lit(`fixture-chaos-rollback-${run}`)}, 'The same slug again', 'active');
     `)
   } catch (error) {
     failedAs = (error as Error).message.match(/\b\d{5}\b/)?.[0] ?? 'unknown'
@@ -696,9 +704,9 @@ if (!FLIP) {
 {
   const kind = `verification.lease_${run}`
   await db.execute(`
-    insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by,
+    insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by,
                              state, announce)
-    values (gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(`chaos-lease-${run}`)}, ${lit(kind)},
+    values (${OFFICE}, gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(`chaos-lease-${run}`)}, ${lit(kind)},
             'verify:chaos', 'queued', false)`)
   const first = await one(
     `select job_id::text as id from app.dequeue_job(
@@ -792,6 +800,7 @@ if (!FLIP) {
       rollback;`)
   } catch (error) {
     refusedTwice = error instanceof Error ? error.message : String(error)
+    await endAbandoned()
   }
   /*
     The outcome prints the REAL message.
@@ -829,11 +838,12 @@ if (!FLIP) {
     try {
       await db.execute(`
         begin;
-        insert into public.documents (project_id, title, content, connector, origin, produced_by)
-        values (${lit(projectId)}::uuid, ${values}, 'none', 'made', 'verify:chaos');
+        insert into public.documents (office_id, project_id, title, content, connector, origin, produced_by)
+        values (${OFFICE}, ${lit(projectId)}::uuid, ${values}, 'none', 'made', 'verify:chaos');
         rollback;`)
     } catch (error) {
       said = error instanceof Error ? error.message : String(error)
+      await endAbandoned()
     }
     /*
       Reported rather than asserted either way, deliberately.
@@ -865,15 +875,16 @@ if (!FLIP) {
   try {
     await db.execute(`
       begin;
-      insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by,
+      insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by,
                                state, announce, started_at, finished_at)
-      values (gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(`chaos-stale-${run}`)},
+      values (${OFFICE}, gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(`chaos-stale-${run}`)},
               ${lit(`verification.stale_${run}`)}, 'verify:chaos', 'complete', false, app.now_utc(), app.now_utc());
       update public.jobs set state = 'notifying'
        where kind = ${lit(`verification.stale_${run}`)};
       rollback;`)
   } catch (error) {
     illegal = error instanceof Error ? error.message : String(error)
+    await endAbandoned()
   }
   record(
     'a terminal job cannot be moved back into flight, however stale the caller',
@@ -919,4 +930,5 @@ console.log('fixtures removed.')
 
 await release(db)
 
-if (failed.length > 0) process.exit(1)
+// Exit either way: the replica executor holds a pool open (#403).
+process.exit(failed.length > 0 ? 1 : 0)

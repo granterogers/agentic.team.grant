@@ -36,17 +36,9 @@
  *   check.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -138,16 +130,24 @@ console.log('\na poor record demotes, per kind')
   for the wrong reason. #45's rule, asked about the column the reader actually
   filters. They exist for the length of one transaction.
 */
+/*
+  #403: the rollback is the block's own (raise, catch, keep the answers), not a begin and rollback around it. A
+  multi-statement call answers with its LAST statement's rows, and over a direct connection that was the rollback, so
+  every reading came back empty. The temp table is made outside the block, so the answers survive it.
+*/
 const arc = await one(`
-  begin;
-  create temp table _r (k text primary key, v text);
+  create temp table if not exists _r (k text primary key, v text);
+  delete from _r;
   do $$
   declare
+    v_ans     jsonb;
     v_project uuid;
+    v_office  uuid;
     v_job     uuid;
     v_i       integer;
   begin
-    select project_id into v_project
+    -- #403: every row below is written into the borrowed project's office, inside the rollback.
+    select project_id, office_id into v_project, v_office
       from public.projects where status = 'active' and not is_fixture limit 1;
 
     /*
@@ -168,22 +168,22 @@ const arc = await one(`
       rather than per (model, kind), one of these two would be wrong.
     */
     for v_i in 1..10 loop
-      insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by)
-      values (extensions.gen_random_uuid(), v_project,
+      insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by)
+      values (v_office, extensions.gen_random_uuid(), v_project,
               ${lit(`rq-${run}-a-`)} || v_i::text, 'research', 'grant')
       returning job_id into v_job;
-      insert into public.inference_usage (provider, model_id, job_id, correlation_id, outcome, prompt_tokens, completion_tokens, cost_usd, provenance)
-      values ('openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'ok', 1, 1, 0, 'calculated'),
-             ('openrouter', ${lit(POOR)}, v_job, extensions.gen_random_uuid(),
+      insert into public.inference_usage (office_id, provider, model_id, job_id, correlation_id, outcome, prompt_tokens, completion_tokens, cost_usd, provenance)
+      values (app.job_office(v_job), 'openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'ok', 1, 1, 0, 'calculated'),
+             (app.job_office(v_job), 'openrouter', ${lit(POOR)}, v_job, extensions.gen_random_uuid(),
               case when v_i <= 2 then 'ok' else 'empty_completion' end, 1, 1, 0, 'calculated');
       update public.jobs set kind = ${lit(KIND_A)} where job_id = v_job;
 
-      insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by)
-      values (extensions.gen_random_uuid(), v_project,
+      insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by)
+      values (v_office, extensions.gen_random_uuid(), v_project,
               ${lit(`rq-${run}-b-`)} || v_i::text, 'research', 'grant')
       returning job_id into v_job;
-      insert into public.inference_usage (provider, model_id, job_id, correlation_id, outcome, prompt_tokens, completion_tokens, cost_usd, provenance)
-      values ('openrouter', ${lit(POOR)}, v_job, extensions.gen_random_uuid(), 'ok', 1, 1, 0, 'calculated');
+      insert into public.inference_usage (office_id, provider, model_id, job_id, correlation_id, outcome, prompt_tokens, completion_tokens, cost_usd, provenance)
+      values (app.job_office(v_job), 'openrouter', ${lit(POOR)}, v_job, extensions.gen_random_uuid(), 'ok', 1, 1, 0, 'calculated');
       update public.jobs set kind = ${lit(KIND_B)} where job_id = v_job;
     end loop;
 
@@ -213,13 +213,13 @@ const arc = await one(`
       mutated the other.
     */
     for v_i in 1..10 loop
-      insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by)
-      values (extensions.gen_random_uuid(), v_project,
+      insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by)
+      values (v_office, extensions.gen_random_uuid(), v_project,
               ${lit(`rq-${run}-c-`)} || v_i::text, 'research', 'grant')
       returning job_id into v_job;
       update public.jobs set kind = ${lit(KIND_C)} where job_id = v_job;
-      insert into public.inference_usage (provider, model_id, job_id, correlation_id, outcome, prompt_tokens, completion_tokens, cost_usd, provenance, occurred_at)
-      values ('openrouter', ${lit(POOR)}, v_job, extensions.gen_random_uuid(),
+      insert into public.inference_usage (office_id, provider, model_id, job_id, correlation_id, outcome, prompt_tokens, completion_tokens, cost_usd, provenance, occurred_at)
+      values (app.job_office(v_job), 'openrouter', ${lit(POOR)}, v_job, extensions.gen_random_uuid(),
               case when v_i <= 2 then 'ok' else 'empty_completion' end, 1, 1, 0, 'calculated',
               app.now_utc() - interval '73 hours');
     end loop;
@@ -229,18 +229,22 @@ const arc = await one(`
        where o.model_id = ${lit(POOR)};
 
     -- And a harness job's calls must never reach the record at all.
-    insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by)
-    values (extensions.gen_random_uuid(), v_project,
+    insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by)
+    values (v_office, extensions.gen_random_uuid(), v_project,
             ${lit(`rq-${run}-h`)}, ${lit(KIND_B)}, ${lit(`teamhq:verify-${run}`)})
     returning job_id into v_job;
     insert into _r values ('harness_is_harness',
       (select app.harness_job(v_job)::text));
-    insert into public.inference_usage (provider, model_id, job_id, correlation_id, outcome, prompt_tokens, completion_tokens, cost_usd, provenance)
-    select 'openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'empty_completion', 1, 1, 0, 'calculated'
+    insert into public.inference_usage (office_id, provider, model_id, job_id, correlation_id, outcome, prompt_tokens, completion_tokens, cost_usd, provenance)
+    select app.job_office(v_job), 'openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'empty_completion', 1, 1, 0, 'calculated'
       from generate_series(1, 40);
     insert into _r values ('harness_counted',
       coalesce((select tried::text from public.model_record
                  where model_id = ${lit(GOOD)} and kind = ${lit(KIND_B)}), '0'));
+    select jsonb_object_agg(k, v) into v_ans from _r;
+    raise exception 'rolling back' using errcode = 'RS001';
+  exception when sqlstate 'RS001' then
+    insert into _r select key, value from jsonb_each_text(coalesce(v_ans, '{}'::jsonb));
   end $$;
   select
     (select v from _r where k = 'a_' || ${lit(GOOD)})   as a_good,
@@ -252,7 +256,6 @@ const arc = await one(`
     (select v from _r where k = 'pos_' || ${lit(PAID)}) as pos_paid,
     (select v from _r where k = 'harness_is_harness')   as harness_is_harness,
     (select v from _r where k = 'harness_counted')      as harness_counted;
-  rollback;
 `)
 
 check(
@@ -321,28 +324,29 @@ check(
 console.log('\nan outage is not incompetence')
 
 const faults = await one(`
-  begin;
-  create temp table _r (k text primary key, v text);
+  create temp table if not exists _r (k text primary key, v text);
+  delete from _r;
   do $$
-  declare v_project uuid; v_job uuid; v_i integer;
+  declare v_ans jsonb; v_project uuid; v_office uuid; v_job uuid; v_i integer;
   begin
-    select project_id into v_project
+    -- #403: every row below is written into the borrowed project's office, inside the rollback.
+    select project_id, office_id into v_project, v_office
       from public.projects where status = 'active' and not is_fixture limit 1;
     insert into public.provider_models (provider, model_id, status, pricing_prompt, pricing_completion, priority, last_probed_at, last_success_at)
     values ('openrouter', ${lit(GOOD)}, 'usable', '0', '0', 10, app.now_utc(), app.now_utc());
     for v_i in 1..12 loop
-      insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by)
-      values (extensions.gen_random_uuid(), v_project,
+      insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by)
+      values (v_office, extensions.gen_random_uuid(), v_project,
               ${lit(`rq-${run}-f-`)} || v_i::text, 'research', 'grant')
       returning job_id into v_job;
       update public.jobs set kind = ${lit(KIND_A)} where job_id = v_job;
       -- One real success, and four different provider faults around it.
-      insert into public.inference_usage (provider, model_id, job_id, correlation_id, outcome, prompt_tokens, completion_tokens, cost_usd, provenance)
-      values ('openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'ok', 1, 1, 0, 'calculated'),
-             ('openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'rate_limited', 0, 0, 0, 'calculated'),
-             ('openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'provider_error', 0, 0, 0, 'calculated'),
-             ('openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'transport_error', 0, 0, 0, 'calculated'),
-             ('openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'unavailable', 0, 0, 0, 'calculated');
+      insert into public.inference_usage (office_id, provider, model_id, job_id, correlation_id, outcome, prompt_tokens, completion_tokens, cost_usd, provenance)
+      values (app.job_office(v_job), 'openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'ok', 1, 1, 0, 'calculated'),
+             (app.job_office(v_job), 'openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'rate_limited', 0, 0, 0, 'calculated'),
+             (app.job_office(v_job), 'openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'provider_error', 0, 0, 0, 'calculated'),
+             (app.job_office(v_job), 'openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'transport_error', 0, 0, 0, 'calculated'),
+             (app.job_office(v_job), 'openrouter', ${lit(GOOD)}, v_job, extensions.gen_random_uuid(), 'unavailable', 0, 0, 0, 'calculated');
     end loop;
     insert into _r
       select 'r', tried::text || ' tried, ' || round(rate*100)::text || '%'
@@ -350,10 +354,13 @@ const faults = await one(`
     insert into _r
       select 's', standing from app.model_order(${lit(KIND_A)}, 30, 10, 0.50, 24)
        where model_id = ${lit(GOOD)};
+    select jsonb_object_agg(k, v) into v_ans from _r;
+    raise exception 'rolling back' using errcode = 'RS001';
+  exception when sqlstate 'RS001' then
+    insert into _r select key, value from jsonb_each_text(coalesce(v_ans, '{}'::jsonb));
   end $$;
   select (select v from _r where k = 'r') as record,
          (select v from _r where k = 's') as standing;
-  rollback;
 `)
 check(
   'forty-eight provider faults around twelve successes read as twelve for twelve',

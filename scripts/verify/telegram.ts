@@ -27,7 +27,7 @@
 
 import { DeliveryService } from '../../src/channels/delivery.ts'
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor, SqlExecutionError } from '../../src/db/executor.ts'
+import { SqlExecutionError } from '../../src/db/executor.ts'
 import type { HandlerOutput, Job } from '../../src/jobs/worker.ts'
 import { ACTIONS } from '../../src/slack/blocks.ts'
 import { TelegramClient } from '../../src/telegram/api.ts'
@@ -36,22 +36,24 @@ import { TelegramPager } from '../../src/telegram/pager.ts'
 import { botForStaff, pagerBot, roster } from '../../src/telegram/roster.ts'
 import { TelegramTransport } from '../../src/telegram/transport.ts'
 import { testOrigins } from './lib/test-origin.ts'
+import { suiteDb } from './suite-db.ts'
 
-const supabaseToken = process.env.SUPABASE_ACCESS_TOKEN
 const botToken = process.env.TELEGRAM_CHIEF_BOT_TOKEN
-if (supabaseToken === undefined || supabaseToken === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
 if (botToken === undefined || botToken === '') {
   console.error('TELEGRAM_CHIEF_BOT_TOKEN is not set — this suite talks to the real bot')
   process.exit(2)
 }
+if ((process.env.SUITE_REPLICA ?? '') !== '') {
+  /*
+    #403: a replica cannot stand in here. The suite posts signed updates to the DEPLOYED telegram-webhook, which writes
+    into production's database whatever this process is connected to, and talks to the real bot. Refused rather than
+    half-run against two databases at once.
+  */
+  console.error('verify:telegram drives the deployed webhook and the real bot; it cannot run on a replica')
+  process.exit(2)
+}
 
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  supabaseToken,
-)
+const db: SqlExecutor = await suiteDb()
 const telegram = new TelegramClient(botToken)
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
@@ -539,8 +541,8 @@ const pager = new TelegramPager(db, telegram, { botId: BOT_ID, subject: 'fixture
 // stored is a fixture that proves the delivery path was never reached.
 const fixtureProject = await one<{ id: string }>(`
   with created as (
-    insert into public.projects (slug, name)
-    values (${lit(`fixture-telegram-${stamp}`)}, 'Telegram pager verification fixture')
+    insert into public.projects (office_id, slug, name)
+    values (app.test_office(), ${lit(`fixture-telegram-${stamp}`)}, 'Telegram pager verification fixture')
     returning project_id
   ),
   attached as (
@@ -554,8 +556,9 @@ const fixtureProject = await one<{ id: string }>(`
 `)
 const fixtureJob = await one<{ id: string; correlation_id: string }>(`
   insert into public.jobs
-    (correlation_id, project_id, idempotency_key, kind, requested_by, priority)
-  values (gen_random_uuid(), ${lit(String(fixtureProject?.id))}::uuid,
+    (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority)
+  values ((select office_id from public.projects where project_id = ${lit(String(fixtureProject?.id))}::uuid),
+          gen_random_uuid(), ${lit(String(fixtureProject?.id))}::uuid,
           ${lit(`verify-tg-${stamp}`)}, 'research.conclusion', 'verify:telegram', 100)
   returning job_id::text as id, correlation_id::text as correlation_id
 `)
@@ -661,13 +664,14 @@ const asApp = async (sql: string): Promise<string> => {
   }
 }
 const directWrite = await asApp(`
-  insert into public.telegram_chats (chat_id, chat_type, bot_id)
-  values ('-100000000009', 'private', ${lit(BOT_ID)})
+  insert into public.telegram_chats (office_id, chat_id, chat_type, bot_id)
+  values (app.test_office(), '-100000000009', 'private', ${lit(BOT_ID)})
 `)
 record(
   'the app role cannot invent a chat to page — a row here is evidence a human spoke',
   directWrite.slice(0, 110),
-  directWrite.includes('permission denied'),
+  // #403: the TABLE's refusal, not a refusal of the office lookup the row now names.
+  directWrite.includes('permission denied for table telegram_chats'),
 )
 const canLookUp = await asApp(
   `select app.telegram_chat_for(app.test_office(), 'grant', ${lit(BOT_ID)})`,

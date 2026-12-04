@@ -10,7 +10,7 @@
  * so two overlapping answers could BOTH perform what answering promises.
  *
  * This drives that for real. The fixture is harness traffic end to end: a
- * job whose kind no handler serves, cancelled before anything can take it,
+ * job whose kind no handler serves, paused before anything can take it,
  * requested by a verify- name, with a blocker whose on_answer starts a probe
  * kind. Answer one holds its transaction open for five seconds; answer two
  * starts a second later on another connection. Count the children.
@@ -49,8 +49,13 @@ const made = await one(`
   returning blocker_id::text as b, job_id::text as j`)
 const blocker = String(made.b)
 const job = String(made.j)
+/*
+  #403: PAUSED, not cancelled. Since the called-off rule in app.hq_answer_blocker, answering a cancelled job's question
+  records the answer and starts nothing, so a cancelled fixture showed 0 children whatever the race did. Paused keeps
+  every worker off it just the same; the sweep cancels it.
+*/
 await db.execute(
-  `update public.jobs set state = 'cancelled', state_reason = 'verify:approval-race fixture' where job_id = ${lit(job)}::uuid`,
+  `update public.jobs set state = 'paused', state_reason = 'verify:approval-race fixture' where job_id = ${lit(job)}::uuid`,
 )
 
 const answer = (hold: number, on = db) =>
@@ -73,7 +78,9 @@ try {
              and kind = 'verify.approval_race_child') as children`).catch(() => ({ children: -1 }))
   // Sweep: cancel what was started, before any worker can take it.
   await db.execute(`update public.jobs set state = 'cancelled', state_reason = 'verify:approval-race sweep'
-                     where parent_job_id = ${lit(job)}::uuid and state = 'queued'`)
+                     where parent_job_id = ${lit(job)}::uuid and state = 'queued';
+                    update public.jobs set state = 'cancelled', state_reason = 'verify:approval-race sweep'
+                     where job_id = ${lit(job)}::uuid and state = 'paused'`)
   console.log(`  answers: ${outcome.join(' | ')}`)
   const ok = Number(counted.children) === 1
   console.log(

@@ -543,4 +543,5 @@ const failed = rows.filter((r) => !r.passed)
 console.log(`\n${rows.length - failed.length}/${rows.length} checks passed`)
 await release(db)
 
-if (failed.length > 0) process.exit(1)
+// Exit explicitly: over the wire protocol (SUITE_REPLICA) the open connection would otherwise keep the process alive.
+process.exit(failed.length > 0 ? 1 : 0)

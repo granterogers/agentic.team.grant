@@ -28,7 +28,6 @@
 import { processCallbacks } from '../../src/channels/callbacks.ts'
 import { combinedNotifier, pagerChannel, resultContext } from '../../src/channels/notify.ts'
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { hold, release } from '../../src/jobs/quiet.ts'
 import type { Handler, HandlerOutput, Job } from '../../src/jobs/worker.ts'
 import { dequeue, recoverStalled, runJob } from '../../src/jobs/worker.ts'
@@ -43,22 +42,15 @@ import { TelegramClient } from '../../src/telegram/api.ts'
 import { CALLBACK_ACTIONS } from '../../src/telegram/message.ts'
 import { TelegramPager } from '../../src/telegram/pager.ts'
 import { testOrigins } from './lib/test-origin.ts'
+import { suiteDb } from './suite-db.ts'
 
-const supabaseToken = process.env.SUPABASE_ACCESS_TOKEN
 const botToken = process.env.SLACK_BOT_TOKEN
-if (supabaseToken === undefined || supabaseToken === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
 if (botToken === undefined || botToken === '') {
   console.error('SLACK_BOT_TOKEN is not set — this suite talks to the real workspace')
   process.exit(2)
 }
 
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  supabaseToken,
-)
+const db: SqlExecutor = await suiteDb()
 
 // Hold the queue for the duration. Since 0121 a pass runs every minute, and a
 // suite that drives the queue itself is now racing a live worker — see 0129
@@ -146,9 +138,16 @@ const auth = (await slack.call('auth.test')).body
 const TEAM_ID = String(auth.team_id)
 const BOT_USER = String(auth.user_id)
 
+/*
+  #403: the workspace is the operator's, as the real install is; an existing row keeps its own office (office_id is
+  write-once and not in the update below). The fixture project then takes the WORKSPACE's office, not the test
+  office's: a channel map may only join a project and a workspace of one office (app.p2_edge_slack_channel_map), and
+  this suite provisions real channels in the real workspace. The project is a fixture by its slug and is archived in
+  teardown.
+*/
 await db.execute(`
-  insert into public.slack_workspaces (team_id, team_name, bot_user_id, app_id)
-  values (${lit(TEAM_ID)}, ${lit(String(auth.team ?? 'unknown'))}, ${lit(BOT_USER)},
+  insert into public.slack_workspaces (office_id, team_id, team_name, bot_user_id, app_id)
+  values (app.operator_office(), ${lit(TEAM_ID)}, ${lit(String(auth.team ?? 'unknown'))}, ${lit(BOT_USER)},
           ${lit(process.env.SLACK_APP_ID ?? 'A0BUFRVSSLD')})
   on conflict (team_id) do update
     set bot_user_id = excluded.bot_user_id, installed = true,
@@ -157,8 +156,9 @@ await db.execute(`
 
 const project = await one<{ id: string }>(`
   with created as (
-    insert into public.projects (slug, name)
-    values (${lit(PROJECT_SLUG)}, ${lit(PROJECT_NAME)})
+    insert into public.projects (office_id, slug, name)
+    values ((select office_id from public.slack_workspaces where team_id = ${lit(TEAM_ID)}),
+            ${lit(PROJECT_SLUG)}, ${lit(PROJECT_NAME)})
     returning project_id
   ),
   attached as (
@@ -172,6 +172,8 @@ const project = await one<{ id: string }>(`
 `)
 const PROJECT_ID = String(project?.id)
 const CORRELATION = PROJECT_ID
+// #403: every row about the fixture project is written into its office.
+const PROJECT_OFFICE = `(select office_id from public.projects where project_id = ${lit(PROJECT_ID)}::uuid)`
 
 const staffRow = await one<{
   id: string
@@ -609,8 +611,8 @@ const E2E_CORRELATION = String(
 )
 const e2eJob = await one<{ id: string }>(`
   insert into public.jobs
-    (correlation_id, project_id, idempotency_key, kind, requested_by, priority)
-  values (${lit(E2E_CORRELATION)}::uuid, ${lit(PROJECT_ID)}::uuid,
+    (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority)
+  values (${PROJECT_OFFICE}, ${lit(E2E_CORRELATION)}::uuid, ${lit(PROJECT_ID)}::uuid,
           ${lit(`slack-e2e-${stamp}`)}, 'research.conclusion', 'verify:slack', 100)
   returning job_id::text as id
 `)
@@ -621,8 +623,8 @@ const E2E_JOB = String(e2eJob?.id)
 // is a specific, checkable thread rather than "the channel".
 const command = await one<{ id: string }>(`
   insert into public.inbound_commands
-    (origin_channel, origin_ref, actor, instruction, dedupe_key, job_id, processed_at)
-  values ('slack', ${lit(`${CHANNEL}:${String(first.messageTs)}`)}, 'grant',
+    (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, job_id, processed_at)
+  values (app.job_office(${lit(E2E_JOB)}::uuid), 'slack', ${lit(`${CHANNEL}:${String(first.messageTs)}`)}, 'grant',
           'What did the three suppliers quote?',
           ${lit(`slack:message:${stamp}e2e`)}, ${lit(E2E_JOB)}::uuid, app.now_utc())
   returning command_id::text as id
@@ -669,8 +671,8 @@ await db.execute(`
   delete from public.notification_preferences
    where subject = 'grant' and project_id = ${lit(PROJECT_ID)}::uuid;
   insert into public.notification_preferences
-    (subject, project_id, muted_channels, min_severity, blockers_always)
-  values ('grant', ${lit(PROJECT_ID)}::uuid, '{}'::text[], 'trivial', true)
+    (office_id, subject, project_id, muted_channels, min_severity, blockers_always)
+  values (${PROJECT_OFFICE}, 'grant', ${lit(PROJECT_ID)}::uuid, '{}'::text[], 'trivial', true)
 `)
 
 // Both channels, through the one notifier the worker calls. Running the pager
@@ -787,8 +789,8 @@ record(
 // a layer below the one that changed.
 const topLevelJob = await one<{ id: string }>(`
   insert into public.jobs
-    (correlation_id, project_id, idempotency_key, kind, requested_by, priority)
-  values (extensions.gen_random_uuid(), ${lit(PROJECT_ID)}::uuid,
+    (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority)
+  values (${PROJECT_OFFICE}, extensions.gen_random_uuid(), ${lit(PROJECT_ID)}::uuid,
           ${lit(`slack-toplevel-${stamp}`)}, 'research.conclusion', 'verify:slack', 100)
   returning job_id::text as id, correlation_id::text as corr
 `)
@@ -799,8 +801,8 @@ const topLevel = await one<{ id: string; corr: string }>(`
 const ASKED_AT = '1789252035.147200'
 const topCommand = await one<{ id: string }>(`
   insert into public.inbound_commands
-    (origin_channel, origin_ref, actor, instruction, dedupe_key, job_id, processed_at)
-  values ('slack', ${lit(`${CHANNEL}:${ASKED_AT}`)}, 'grant',
+    (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, job_id, processed_at)
+  values (app.job_office(${lit(String(topLevel?.id))}::uuid), 'slack', ${lit(`${CHANNEL}:${ASKED_AT}`)}, 'grant',
           'Give me one sentence on whether we should switch supplier.',
           ${lit(`slack:message:${stamp}top`)}, ${lit(String(topLevel?.id))}::uuid, app.now_utc())
   returning command_id::text as id
@@ -908,8 +910,8 @@ record(
 // here would be checking a layer below the one that changed.
 const dutyJob = await one<{ id: string; corr: string }>(`
   insert into public.jobs
-    (correlation_id, project_id, idempotency_key, kind, requested_by, priority, state)
-  values (extensions.gen_random_uuid(), ${lit(PROJECT_ID)}::uuid,
+    (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority, state)
+  values (${PROJECT_OFFICE}, extensions.gen_random_uuid(), ${lit(PROJECT_ID)}::uuid,
           ${lit(`slack-duty-${stamp}`)}, 'drive.watch', 'verify:slack', 100, 'queued')
   returning job_id::text as id, correlation_id::text as corr
 `)
@@ -1022,13 +1024,13 @@ record(
 await db.execute(`
   delete from public.notification_preferences
    where subject = 'grant' and project_id = ${lit(PROJECT_ID)}::uuid;
-  insert into public.notification_preferences (subject, project_id, muted_channels)
-  values ('grant', ${lit(PROJECT_ID)}::uuid, array['slack'])
+  insert into public.notification_preferences (office_id, subject, project_id, muted_channels)
+  values (${PROJECT_OFFICE}, 'grant', ${lit(PROJECT_ID)}::uuid, array['slack'])
 `)
 const mutedJob = await one<{ id: string }>(`
   insert into public.jobs
-    (correlation_id, project_id, idempotency_key, kind, requested_by, priority)
-  values (${lit(E2E_CORRELATION)}::uuid, ${lit(PROJECT_ID)}::uuid,
+    (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority)
+  values (${PROJECT_OFFICE}, ${lit(E2E_CORRELATION)}::uuid, ${lit(PROJECT_ID)}::uuid,
           ${lit(`slack-e2e-muted-${stamp}`)}, 'research.conclusion', 'verify:slack', 100)
   returning job_id::text as id
 `)
@@ -1269,8 +1271,8 @@ record(
 // Undo with a live offer. The offer is created the way the system creates them.
 await db.execute(`
   insert into public.undoable_actions
-    (correlation_id, kind, description, reversal, status, undo_deadline)
-  values (${lit(CORRELATION)}::uuid, 'slack.post',
+    (office_id, correlation_id, kind, description, reversal, status, undo_deadline)
+  values (${PROJECT_OFFICE}, ${lit(CORRELATION)}::uuid, 'slack.post',
           'A fixture action offered for undo by verify:slack.',
           ${lit(JSON.stringify({ channel: CHANNEL, ts: PRESS_TS }))}::jsonb,
           'available', app.now_utc() + interval '1 hour')
@@ -1662,9 +1664,9 @@ for (const row of health.rows) console.log(`  ${JSON.stringify(row)}`)
     try {
       await db.execute(`
       insert into public.inbound_commands
-        (origin_channel, origin_ref, actor, instruction, dedupe_key,
+        (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key,
          callback_action, received_at)
-      values ('slack', 'CVOCAB:1.0', 'UVOCAB', '', ${lit(key)},
+      values (app.test_office(), 'slack', 'CVOCAB:1.0', 'UVOCAB', '', ${lit(key)},
               ${lit(action)}, app.now_utc())
     `)
       await db.execute(`delete from public.inbound_commands where dedupe_key = ${lit(key)}`)
@@ -1939,4 +1941,5 @@ for (const a of afterwards) console.log(`${a.ok ? '✅' : '❌'} ${a.what} — $
 console.log(
   `${String(afterwards.filter((a) => a.ok).length)}/${String(afterwards.length)} retirement checks passed`,
 )
-if (failed.length > 0 || afterwards.some((a) => !a.ok)) process.exit(1)
+// Exit either way: the replica executor holds a pool open (#403).
+process.exit(failed.length > 0 || afterwards.some((a) => !a.ok) ? 1 : 0)

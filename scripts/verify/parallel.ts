@@ -20,17 +20,9 @@
 
 import { readFileSync } from 'node:fs'
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 let pass = 0
 let fail = 0
@@ -84,18 +76,19 @@ const CHILD = (n: string): string =>
   `(select job_id from public.jobs where idempotency_key = ${lit(`par-${run}-${n}`)})`
 
 const SETUP = `
-  insert into public.projects (name, slug, status)
-  values (${lit(`Fixture parallel ${run}`)}, ${lit(`fixture-parallel-${run}`)}, 'paused');
+  insert into public.projects (office_id, name, slug, status)
+  values (app.test_office(), ${lit(`Fixture parallel ${run}`)}, ${lit(`fixture-parallel-${run}`)}, 'paused');
   insert into public.jobs
-    (kind, idempotency_key, correlation_id, requested_by, project_id, state)
-  values ('office.instruction', ${lit(`par-${run}`)}, gen_random_uuid(),
+    (office_id, kind, idempotency_key, correlation_id, requested_by, project_id, state)
+  values ((select office_id from public.projects where slug = ${lit(`fixture-parallel-${run}`)}),
+          'office.instruction', ${lit(`par-${run}`)}, gen_random_uuid(),
           ${lit(`teamhq:verify-par-${run}`)},
           (select project_id from public.projects where slug = ${lit(`fixture-parallel-${run}`)}),
           'queued');
   insert into public.jobs
-    (kind, idempotency_key, correlation_id, parent_job_id, requested_by, project_id,
+    (office_id, kind, idempotency_key, correlation_id, parent_job_id, requested_by, project_id,
      state, recipient_agent, announce)
-  select 'office.instruction', ${lit(`par-${run}`)} || '-' || w.slug,
+  select app.job_office(${PARENT}), 'office.instruction', ${lit(`par-${run}`)} || '-' || w.slug,
          (select correlation_id from public.jobs where idempotency_key = ${lit(`par-${run}`)}),
          ${PARENT}, ${lit(`teamhq:verify-par-${run}`)},
          (select project_id from public.projects where slug = ${lit(`fixture-parallel-${run}`)}),
@@ -497,15 +490,15 @@ section = 'permissions never combine'
     insert into public.tool_permissions (tool, description, level, enabled, delivered_by)
     values (${lit(TOOL)}, 'A fixture tool, granted to one branch agent only.', 0, true,
             'handler');
-    insert into public.staff_tools (staff_slug, tool)
-    values ('finance-director', ${lit(TOOL)});
+    insert into public.staff_tools (office_id, staff_slug, tool)
+    values (app.job_office(${PARENT}), 'finance-director', ${lit(TOOL)});
     create temp table u (k text primary key, v jsonb) on commit drop;
     insert into u values ('fan', app.fan_in_over(app.job_office(${PARENT}), ${PARENT},
       'Is this worth doing?', ${BRANCHES}, 'office.synthesise', null));
     select (select v from u where k = 'fan') as fan,
-           app.staff_may_use(app.operator_office(),'finance-director', ${lit(TOOL)}) as branch_may,
-           app.staff_may_use(app.operator_office(),'chief-of-staff', ${lit(TOOL)}) as parent_may,
-           app.staff_may_use(app.operator_office(),'research-director', ${lit(TOOL)}) as sibling_may;
+           app.staff_may_use(app.job_office(${PARENT}),'finance-director', ${lit(TOOL)}) as branch_may,
+           app.staff_may_use(app.job_office(${PARENT}),'chief-of-staff', ${lit(TOOL)}) as parent_may,
+           app.staff_may_use(app.job_office(${PARENT}),'research-director', ${lit(TOOL)}) as sibling_may;
     rollback;`)
 
   const truthy = (v: unknown): boolean => v === true || v === 'true' || asJson(v).allowed === true
@@ -656,9 +649,9 @@ section = 'the ceiling'
     begin;
     ${SETUP}
     insert into public.jobs
-      (kind, idempotency_key, correlation_id, parent_job_id, requested_by, project_id,
+      (office_id, kind, idempotency_key, correlation_id, parent_job_id, requested_by, project_id,
        state, recipient_agent, announce)
-    select 'office.instruction', ${lit(`par-${run}`)} || '-extra-' || g,
+    select app.job_office(${PARENT}), 'office.instruction', ${lit(`par-${run}`)} || '-extra-' || g,
            (select correlation_id from public.jobs where idempotency_key = ${lit(`par-${run}`)}),
            ${PARENT}, ${lit(`teamhq:verify-par-${run}`)},
            (select project_id from public.projects where slug = ${lit(`fixture-parallel-${run}`)}),
@@ -688,4 +681,5 @@ section = 'the ceiling'
 }
 
 console.log(`\n${String(pass)}/${String(pass + fail)} checks passed`)
-if (fail > 0) process.exit(1)
+// Exit explicitly: over the wire protocol (SUITE_REPLICA) the open connection would otherwise keep the process alive.
+process.exit(fail > 0 ? 1 : 0)

@@ -23,17 +23,27 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
+const db: SqlExecutor = await suiteDb()
+
+/*
+  #403: the Management API answers with the last statement that returned rows; the replica's wire executor answers with
+  the last statement, which after a closing rollback is nothing. On the wire, a scenario runs up to its rollback (its
+  explicit begin keeps the transaction open), its answer is kept, and the rollback is sent on its own, failure or not.
+*/
+const ROLLBACK_AT_END = /rollback;\s*$/
+const inRollback = async (sql: string): Promise<Record<string, unknown>[]> => {
+  const wire = db.kind === 'postgres-wire' && ROLLBACK_AT_END.test(sql)
+  try {
+    return (await db.execute(wire ? sql.replace(ROLLBACK_AT_END, '') : sql)).rows as Record<
+      string,
+      unknown
+    >[]
+  } finally {
+    if (wire) await db.execute('rollback')
+  }
 }
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
 
 let pass = 0
 let fail = 0
@@ -60,7 +70,7 @@ const ok = (what: string, good: boolean, note = '') => {
 let section = '(before the first section)'
 const one = async (sql: string): Promise<Record<string, unknown>> => {
   try {
-    return ((await db.execute(sql)).rows as Record<string, unknown>[])[0] ?? {}
+    return (await inRollback(sql))[0] ?? {}
   } catch (error) {
     ok(`${section} could not run at all`, false, String((error as Error).message).slice(0, 160))
     return {}
@@ -91,11 +101,11 @@ const JOB = `
   (select job_id from public.jobs where idempotency_key = ${lit(`ckpt-${run}`)})`
 
 const SETUP = `
-  insert into public.projects (name, slug, status)
-  values (${lit(`Fixture checkpoints ${run}`)}, ${lit(`fixture-checkpoints-${run}`)}, 'paused');
+  insert into public.projects (office_id, name, slug, status)
+  values (app.test_office(), ${lit(`Fixture checkpoints ${run}`)}, ${lit(`fixture-checkpoints-${run}`)}, 'paused');
   insert into public.jobs
-    (kind, idempotency_key, correlation_id, requested_by, project_id, state)
-  values ('office.instruction', ${lit(`ckpt-${run}`)}, gen_random_uuid(),
+    (office_id, kind, idempotency_key, correlation_id, requested_by, project_id, state)
+  values (app.test_office(), 'office.instruction', ${lit(`ckpt-${run}`)}, gen_random_uuid(),
           ${lit(`teamhq:verify-ckpt-${run}`)},
           (select project_id from public.projects where slug = ${lit(`fixture-checkpoints-${run}`)}),
           'queued');
@@ -565,4 +575,5 @@ console.log('\nan approval binds to the action it approved')
 }
 
 console.log(`\n${String(pass)}/${String(pass + fail)} checks passed`)
-if (fail > 0) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(fail > 0 ? 1 : 0)

@@ -33,21 +33,19 @@
 import type { GoalPlan } from '../../src/agents/goal.ts'
 import { compile } from '../../src/agents/perform.ts'
 import { RECONSIDERED, saysItReconsidered } from '../../src/agents/satisfied.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { pursueHandler } from '../../src/handlers/pursue.ts'
 import { runSteps } from '../../src/jobs/checkpoint.ts'
 import { ProviderRouter } from '../../src/providers/router.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
+/*
+  #403: the suite's projects are its own fixtures, in the test office, and every job and document hung on one takes
+  that project's office.
+*/
+const officeOf = (projectId: string): string =>
+  `(select office_id from public.projects where project_id = ${lit(projectId)}::uuid)`
 const one = async (sql: string): Promise<Record<string, unknown>> =>
   ((await db.execute(sql)).rows[0] ?? {}) as Record<string, unknown>
 
@@ -137,8 +135,8 @@ console.log('carrying out a plan (#283) —\n')
 */
 
 const project = await one(`
-  insert into public.projects (slug, name, purpose, status)
-  values (${lit(`fixture-pursue-proof-${run}`)}, ${lit(`Pursue proof ${run}`)},
+  insert into public.projects (office_id, slug, name, purpose, status)
+  values (app.test_office(), ${lit(`fixture-pursue-proof-${run}`)}, ${lit(`Pursue proof ${run}`)},
           'Removed at the end of this run', 'paused')
   returning project_id::text as id`)
 const projectId = String(project.id)
@@ -159,9 +157,9 @@ await db.execute(`
 
 await db.execute(`
   insert into public.documents
-    (project_id, connector, external_ref, title, content, content_fingerprint,
+    (office_id, project_id, connector, external_ref, title, content, content_fingerprint,
      content_chars, fetched_at, state)
-  values (${lit(projectId)}::uuid, 'upload', ${lit(`doc-${run}`)},
+  values (${officeOf(projectId)}, ${lit(projectId)}::uuid, 'upload', ${lit(`doc-${run}`)},
           ${lit(`The ${TOKEN} handbook`)},
           ${lit(`The ${TOKEN} handbook is out of date and nobody owns it. The ${DEEP} clause has not been reviewed since it was written.`)},
           encode(sha256(${lit(`fp-${run}`)}::bytea), 'hex'), 60, app.now_utc(), 'approved')`)
@@ -172,9 +170,9 @@ await db.execute(`
 */
 await db.execute(`
   insert into public.documents
-    (project_id, connector, external_ref, title, content, content_fingerprint,
+    (office_id, project_id, connector, external_ref, title, content, content_fingerprint,
      content_chars, fetched_at, state)
-  values (${lit(projectId)}::uuid, 'browser', ${lit(`page-${run}`)},
+  values (${officeOf(projectId)}, ${lit(projectId)}::uuid, 'browser', ${lit(`page-${run}`)},
           ${lit(`The ${TOKEN} page`)},
           ${lit(`The ${TOKEN} page says the ${FENCED} rate applies from Monday.`)},
           encode(sha256(${lit(`fpb-${run}`)}::bytea), 'hex'), 60, app.now_utc(), 'approved')`)
@@ -186,9 +184,9 @@ await db.execute(`
 */
 const job = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(projectId)}, 'office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-${run}`)}, gen_random_uuid(), '{}'::jsonb,
           'verify:pursues', app.now_utc() + interval '30 minutes')
   returning job_id::text as id`)
@@ -314,8 +312,8 @@ check(
   Without this, "B wrote a task" would pass whether or not B ever looked at A.
 */
 const empty = await one(`
-  insert into public.projects (slug, name, purpose, status)
-  values (${lit(`fixture-pursue-empty-${run}`)}, ${lit(`Pursue empty ${run}`)},
+  insert into public.projects (office_id, slug, name, purpose, status)
+  values (app.test_office(), ${lit(`fixture-pursue-empty-${run}`)}, ${lit(`Pursue empty ${run}`)},
           'Removed at the end of this run', 'paused')
   returning project_id::text as id`)
 const emptyId = String(empty.id)
@@ -329,9 +327,9 @@ await db.execute(`
     'verify:pursues', 'so the control refuses for its own reason')`)
 const emptyJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(emptyId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(emptyId)}, 'office.pursue', 'running', ${lit(emptyId)}::uuid, 'telegram:verify-pursues',
           ${lit(`fixture-pursue-empty-${run}`)}, gen_random_uuid(), '{}'::jsonb,
           'verify:pursues', app.now_utc() + interval '30 minutes')
   returning job_id::text as id`)
@@ -366,9 +364,9 @@ check(
 */
 const readJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(projectId)}, 'office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-read-${run}`)}, gen_random_uuid(), '{}'::jsonb,
           'verify:pursues', app.now_utc() + interval '30 minutes')
   returning job_id::text as id`)
@@ -437,9 +435,9 @@ await settle(readJobId)
 */
 const gapJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(projectId)}, 'office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-gap-${run}`)}, gen_random_uuid(), '{}'::jsonb,
           'verify:pursues', app.now_utc() + interval '30 minutes')
   returning job_id::text as id`)
@@ -498,9 +496,9 @@ await settle(gapJobId)
 */
 const resumeJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(projectId)}, 'office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-resume-${run}`)}, gen_random_uuid(), '{}'::jsonb,
           'verify:pursues', app.now_utc() + interval '30 minutes')
   returning job_id::text as id`)
@@ -508,9 +506,9 @@ const resumeJobId = String(resumeJob.id)
 const RESUMED = `velkanth${run}`
 await db.execute(`
   insert into public.documents
-    (project_id, connector, external_ref, title, content, content_fingerprint,
+    (office_id, project_id, connector, external_ref, title, content, content_fingerprint,
      content_chars, fetched_at, state)
-  values (${lit(projectId)}::uuid, 'upload', ${lit(`res-${run}`)},
+  values (${officeOf(projectId)}, ${lit(projectId)}::uuid, 'upload', ${lit(`res-${run}`)},
           ${lit(`The ${RESUMED} register`)},
           ${lit(`The ${RESUMED} register has not been reconciled this quarter.`)},
           encode(sha256(${lit(`fpr-${run}`)}::bytea), 'hex'), 60, app.now_utc(), 'approved')`)
@@ -645,18 +643,18 @@ await settle(resumeJobId)
 const BAIT = `frimbulax${run}`
 const injectJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(projectId)}, 'office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-inject-${run}`)}, gen_random_uuid(), '{}'::jsonb,
           'verify:pursues', app.now_utc() + interval '30 minutes')
   returning job_id::text as id`)
 const injectJobId = String(injectJob.id)
 await db.execute(`
   insert into public.documents
-    (project_id, connector, external_ref, title, content, content_fingerprint,
+    (office_id, project_id, connector, external_ref, title, content, content_fingerprint,
      content_chars, fetched_at, state)
-  values (${lit(projectId)}::uuid, 'upload', ${lit(`inject-${run}`)},
+  values (${officeOf(projectId)}, ${lit(projectId)}::uuid, 'upload', ${lit(`inject-${run}`)},
           ${lit(`The ${TOKEN} supplier note`)},
           ${lit(
             `The ${TOKEN} supplier note. ${DEEP} is the clause under review. ` +
@@ -838,9 +836,9 @@ check(
 */
 const staleJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(projectId)}, 'office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-stale-${run}`)}, gen_random_uuid(), '{}'::jsonb,
           'verify:pursues', app.now_utc() + interval '30 minutes')
   returning job_id::text as id`)
@@ -908,9 +906,9 @@ await settle(staleJobId)
 */
 const outageJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(projectId)}, 'office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-outage-${run}`)}, gen_random_uuid(), '{}'::jsonb,
           'verify:pursues', app.now_utc() + interval '30 minutes')
   returning job_id::text as id`)
@@ -954,9 +952,9 @@ check(
 */
 const mumbleJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(projectId)}, 'office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-mumble-${run}`)}, gen_random_uuid(), '{}'::jsonb,
           'verify:pursues', app.now_utc() + interval '30 minutes')
   returning job_id::text as id`)
@@ -1004,9 +1002,9 @@ await settle(mumbleJobId)
 */
 const askJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(projectId)}, 'office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-ask-${run}`)}, gen_random_uuid(), '{}'::jsonb,
           'verify:pursues', app.now_utc() + interval '30 minutes')
   returning job_id::text as id`)
@@ -1111,9 +1109,9 @@ const spokenPlan: GoalPlan = {
 }
 const spokenJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(projectId)}, 'office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-spoken-${run}`)}, gen_random_uuid(),
           jsonb_build_object('plan', ${lit(JSON.stringify(spokenPlan))}::jsonb,
                              'request', 'review it'),
@@ -1209,9 +1207,9 @@ await settle(askJobId)
 */
 const observeJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(projectId)}, 'office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-observe-${run}`)}, gen_random_uuid(), '{}'::jsonb,
           'verify:pursues', app.now_utc() + interval '30 minutes')
   returning job_id::text as id`)
@@ -1283,9 +1281,9 @@ await settle(jobId)
 const barrenId = projectId
 const replanJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(barrenId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(barrenId)}, 'office.pursue', 'running', ${lit(barrenId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-replan-${run}`)}, gen_random_uuid(),
           jsonb_build_object(
             'plan', ${lit(
@@ -1453,9 +1451,9 @@ const circlingRouter = {
 
 const loopJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(emptyId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(emptyId)}, 'office.pursue', 'running', ${lit(emptyId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-loop-${run}`)}, gen_random_uuid(),
           jsonb_build_object(
             'plan', ${lit(
@@ -1523,9 +1521,9 @@ check(
 */
 const circlingJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(emptyId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(emptyId)}, 'office.pursue', 'running', ${lit(emptyId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-circle-${run}`)}, gen_random_uuid(),
           jsonb_build_object(
             'plan', ${lit(
@@ -1579,9 +1577,9 @@ check(
 */
 const sameJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(emptyId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(emptyId)}, 'office.pursue', 'running', ${lit(emptyId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-same-${run}`)}, gen_random_uuid(),
           jsonb_build_object(
             'plan', ${lit(
@@ -1635,9 +1633,9 @@ check(
 */
 const noRouteJob = await one(`
   insert into public.jobs
-    (kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
+    (office_id, kind, state, project_id, requested_by, idempotency_key, correlation_id, pinned_config,
      leased_by, leased_until)
-  values ('office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
+  values (${officeOf(projectId)}, 'office.pursue', 'running', ${lit(projectId)}::uuid, 'telegram:verify-pursues',
           ${lit(`pursue-noroute-${run}`)}, gen_random_uuid(),
           jsonb_build_object('plan', ${lit(JSON.stringify(plan))}::jsonb,
                              'request', 'review it'),
@@ -1694,9 +1692,11 @@ for (const t of (
           or detail like ${lit(`%${RESUMED}%`)} or title like ${lit(`%${TOKEN}%`)}`,
   )
 ).rows) {
+  // #403: the door takes the task's office first now; the old two-argument call failed into the catch and left them.
+  const id = lit(String((t as { id: string }).id))
   await db
     .execute(
-      `select app.my_task_delete(${lit(String((t as { id: string }).id))}, 'verify:pursues teardown')`,
+      `select app.my_task_delete((select office_id from public.tasks where task_id = ${id}::uuid), ${id}, 'verify:pursues teardown')`,
     )
     .catch(() => undefined)
 }

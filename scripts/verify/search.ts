@@ -28,17 +28,9 @@
  * there — in a function that worked and could not be reached.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -65,24 +57,43 @@ console.log(`\nverify:search — ${run}\n`)
 let docId = ''
 let projectId = ''
 const alsoMade: string[] = []
+const madeProjects: string[] = []
 
 try {
-  projectId = String(
-    (
-      await one(`
-        select project_id::text as id from public.projects
-         where status = 'active' and not is_fixture order by slug limit 1
+  /*
+    #403: the suite's own two projects, in the test office it searches as. It used to write its probes into the
+    first real project of ANY office and search as the test office; since 0860 a document is in its project's office
+    and the search reads one office, so that could only find nothing, and the probes sat in a person's project.
+    Archived at teardown.
+  */
+  const fixtureProject = async (tag: string): Promise<string> =>
+    String(
+      (
+        await one(`
+        with p as (
+          insert into public.projects (office_id, slug, name, status)
+          values (app.test_office(), ${lit(`fixture-search-${tag}-${run}`)}, ${lit(`Search probe ${tag} ${run}`)}, 'active')
+          returning project_id
+        ), a as (
+          insert into public.project_attachments (project_id, connector, external_ref, display_name, role)
+          select project_id, 'upload', ${lit(`fixture-search-${tag}-${run}`)}, 'Search probe uploads', 'source' from p
+          returning project_id
+        )
+        select project_id::text as id from a
       `)
-    ).id,
-  )
+      ).id ?? '',
+    )
+  projectId = await fixtureProject('home')
+  madeProjects.push(projectId)
+  const OFFICE = `(select office_id from public.projects where project_id = ${lit(projectId)}::uuid)`
 
   docId = String(
     (
       await one(`
         insert into public.documents
-          (project_id, connector, external_ref, title, doc_type, content,
+          (office_id, project_id, connector, external_ref, title, doc_type, content,
            content_fingerprint, content_chars, fetched_at, origin)
-        values (${lit(projectId)}::uuid, 'upload', ${lit(`probe-search-${run}`)},
+        values (${OFFICE}, ${lit(projectId)}::uuid, 'upload', ${lit(`probe-search-${run}`)},
                 ${lit(TITLE)}, 'note',
                 ${lit(`A paragraph about nothing much, which happens to mention ${BURIED} in the middle of it, and then carries on.`)},
                 encode(extensions.digest(${lit(BURIED)}, 'sha256'), 'hex'),
@@ -123,9 +134,9 @@ try {
   */
   const inTitle = await one(`
     insert into public.documents
-      (project_id, connector, external_ref, title, doc_type, content,
+      (office_id, project_id, connector, external_ref, title, doc_type, content,
        content_fingerprint, content_chars, fetched_at, origin)
-    values (${lit(projectId)}::uuid, 'upload', ${lit(`probe-search-${run}-t`)},
+    values (${OFFICE}, ${lit(projectId)}::uuid, 'upload', ${lit(`probe-search-${run}-t`)},
             ${lit(`${BURIED} in the title`)}, 'note', 'A body about something else entirely.',
             encode(extensions.digest(${lit(`${BURIED}t`)}, 'sha256'), 'hex'),
             60, app.now_utc(), 'source')
@@ -161,15 +172,9 @@ try {
   // =========================================================================
   console.log('\nscoped, and widenable')
 
-  const elsewhere = String(
-    (
-      await one(`
-        select project_id::text as id from public.projects
-         where status = 'active' and not is_fixture and project_id <> ${lit(projectId)}::uuid
-         order by slug limit 1
-      `)
-    ).id ?? '',
-  )
+  // #403: the other project is the suite's own too, in the same office, so the scoping is the only difference.
+  const elsewhere = await fixtureProject('elsewhere')
+  madeProjects.push(elsewhere)
   if (elsewhere !== '') {
     const wrong = await all(
       `select * from public.studio_search(app.test_office(), ${lit(BURIED)}, ${lit(elsewhere)}::uuid, 12)`,
@@ -235,13 +240,17 @@ try {
     a terminal and sometimes into an Issue.
   */
   const base = `https://${process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'}.supabase.co/functions/v1/hq-api`
-  const hqToken = String(
-    (
-      await one(
-        `select decrypted_secret as v from vault.decrypted_secrets where name = 'hq.api_token'`,
-      )
-    ).v ?? '',
-  )
+  // #403: never on a replica. The endpoint is the deployed hq-api, which reads production, not this database.
+  const hqToken =
+    (process.env.SUITE_REPLICA ?? '') !== ''
+      ? ''
+      : String(
+          (
+            await one(
+              `select decrypted_secret as v from vault.decrypted_secrets where name = 'hq.api_token'`,
+            )
+          ).v ?? '',
+        )
   if (hqToken !== '') {
     const url = `${base}?section=search&q=${encodeURIComponent(BURIED)}`
     const r = await fetch(url, { headers: { Authorization: `Bearer ${hqToken}` } })
@@ -285,9 +294,9 @@ try {
     (
       await one(`
         insert into public.documents
-          (project_id, connector, external_ref, title, doc_type, content,
+          (office_id, project_id, connector, external_ref, title, doc_type, content,
            content_fingerprint, content_chars, fetched_at, origin, tags, produced_by)
-        values (${lit(projectId)}::uuid, 'upload', ${lit(`probe-search-tag-${run}`)},
+        values (${OFFICE}, ${lit(projectId)}::uuid, 'upload', ${lit(`probe-search-tag-${run}`)},
                 ${lit(`Probe tagged subject ${run}`)}, 'note',
                 ${lit(`Another paragraph mentioning ${BURIED} once, tagged and attributed.`)},
                 encode(extensions.digest(${lit(`${BURIED}tag`)}, 'sha256'), 'hex'),
@@ -466,6 +475,11 @@ try {
   console.log('\nteardown')
   for (const id of [docId, ...alsoMade].filter((x) => x !== '')) {
     await db.execute(`delete from public.documents where document_id = ${lit(id)}::uuid`)
+  }
+  for (const id of madeProjects.filter((x) => x !== '')) {
+    await db.execute(
+      `update public.projects set status = 'archived' where project_id = ${lit(id)}::uuid`,
+    )
   }
   const left = Number(
     (

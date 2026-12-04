@@ -34,17 +34,14 @@ import {
   verifyRosterMatchesDatabase,
 } from '../../src/agents/router.ts'
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor, SqlExecutionError } from '../../src/db/executor.ts'
+import { SqlExecutionError } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+/*
+  #403: every subject here is the harness's own, so it lives in the test office (the office every resolver below is
+  asked about), and every row hung on one takes its office.
+*/
+const db: SqlExecutor = await suiteDb()
 
 const run = Date.now().toString(36)
 interface Check {
@@ -115,8 +112,8 @@ const rosterBefore = (
 
 const project = await one(`
   with created as (
-    insert into public.projects (slug, name, status)
-    values (${lit(`fixture-agents-${run}`)}, 'Fixture: agent engine', 'active')
+    insert into public.projects (office_id, slug, name, status)
+    values (app.test_office(), ${lit(`fixture-agents-${run}`)}, 'Fixture: agent engine', 'active')
     returning project_id
   ),
   attached as (
@@ -129,13 +126,14 @@ const project = await one(`
   select project_id::text as id from created
 `)
 const projectId = String(project?.id)
+const PROJECT_OFFICE = `(select office_id from public.projects where project_id = ${lit(projectId)}::uuid)`
 
 const mkJob = async (key: string, parent?: string): Promise<string> => {
   const row = await one(`
     insert into public.jobs
-      (correlation_id, project_id, idempotency_key, kind, requested_by, parent_job_id)
+      (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, parent_job_id)
     values
-      (gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(key)}, 'research', 'verify:agents',
+      (${PROJECT_OFFICE}, gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(key)}, 'research', 'verify:agents',
        ${parent === undefined ? 'null' : `${lit(parent)}::uuid`})
     returning job_id::text as id
   `)
@@ -315,8 +313,8 @@ const corr = await one(
 )
 await db.execute(`
   insert into public.inference_usage
-    (provider, model_id, job_id, correlation_id, outcome, provenance)
-  values ('openrouter', 'fixture/free-model', ${lit(detJob)}::uuid,
+    (office_id, provider, model_id, job_id, correlation_id, outcome, provenance)
+  values (app.job_office(${lit(detJob)}::uuid), 'openrouter', 'fixture/free-model', ${lit(detJob)}::uuid,
           ${lit(String(corr?.c))}::uuid, 'ok', 'calculated')
 `)
 const afterInference = await mustRefuse(`
@@ -550,8 +548,8 @@ record(
 )
 
 const runaway = await mustRefuse(`
-  insert into public.jobs (correlation_id, project_id, idempotency_key, kind, requested_by, parent_job_id)
-  values (gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(`fixture-depth-4-${run}`)},
+  insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, parent_job_id)
+  values (${PROJECT_OFFICE}, gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(`fixture-depth-4-${run}`)},
           'research', 'verify:agents', ${lit(parent)}::uuid)
 `)
 record(
@@ -975,8 +973,8 @@ const realProject = async (slug: string, name: string): Promise<string> =>
     (
       await one(`
         with created as (
-          insert into public.projects (slug, name, status)
-          values (${lit(slug)}, ${lit(name)}, 'active')
+          insert into public.projects (office_id, slug, name, status)
+          values (app.test_office(), ${lit(slug)}, ${lit(name)}, 'active')
           returning project_id
         ),
         attached as (
@@ -1005,8 +1003,8 @@ record(
 )
 
 await db.execute(`
-  insert into public.project_switches (scope_kind, scope_ref, project_id, switched_by, reason)
-  values ('telegram_chat', ${lit(scopeRef)}, ${lit(switchFrom)}::uuid, 'verify:agents',
+  insert into public.project_switches (office_id, scope_kind, scope_ref, project_id, switched_by, reason)
+  values (app.test_office(), 'telegram_chat', ${lit(scopeRef)}, ${lit(switchFrom)}::uuid, 'verify:agents',
           'Switching to a real project to demonstrate scoped context.')
 `)
 const afterSwitch = await one(
@@ -1022,8 +1020,8 @@ record(
 // The latest switch wins, and the earlier one is still on the record - which
 // is the reason this is a log and not a mutable row.
 await db.execute(`
-  insert into public.project_switches (scope_kind, scope_ref, project_id, switched_by, reason)
-  values ('telegram_chat', ${lit(scopeRef)}, ${lit(otherId)}::uuid, 'verify:agents',
+  insert into public.project_switches (office_id, scope_kind, scope_ref, project_id, switched_by, reason)
+  values (app.test_office(), 'telegram_chat', ${lit(scopeRef)}, ${lit(otherId)}::uuid, 'verify:agents',
           'Switching again, to show that the latest wins and the first survives.')
 `)
 const latest = await one(
@@ -1041,8 +1039,8 @@ record(
 
 // Un-scoping is an event, not a deletion.
 await db.execute(`
-  insert into public.project_switches (scope_kind, scope_ref, project_id, switched_by, reason)
-  values ('telegram_chat', ${lit(scopeRef)}, null, 'verify:agents',
+  insert into public.project_switches (office_id, scope_kind, scope_ref, project_id, switched_by, reason)
+  values (app.test_office(), 'telegram_chat', ${lit(scopeRef)}, null, 'verify:agents',
           'Explicitly clearing the project context for this scope.')
 `)
 const cleared = await one(
@@ -1087,10 +1085,10 @@ record(
 */
 const harnessFixture = await realProject(`fixture-switch-${run}`, 'Fixture: a harness that died')
 await db.execute(`
-  insert into public.project_switches (scope_kind, scope_ref, project_id, switched_by, reason)
-  values ('telegram_chat', ${lit(scopeRef)}, ${lit(switchFrom)}::uuid, 'verify:agents',
+  insert into public.project_switches (office_id, scope_kind, scope_ref, project_id, switched_by, reason)
+  values (app.test_office(), 'telegram_chat', ${lit(scopeRef)}, ${lit(switchFrom)}::uuid, 'verify:agents',
           'Back to a real project, so the guard below has something to fall back TO.'),
-         ('telegram_chat', ${lit(scopeRef)}, ${lit(harnessFixture)}::uuid, 'verify:agents',
+         (app.test_office(), 'telegram_chat', ${lit(scopeRef)}, ${lit(harnessFixture)}::uuid, 'verify:agents',
           'A harness switching the scope to its own fixture, and then dying.')
 `)
 const guarded = await one(
@@ -1140,9 +1138,9 @@ let wrongWinner = 0
 for (let i = 0; i < ORDER_ROUNDS; i += 1) {
   const ref = `order-proof-${run}-${String(i)}`
   await db.execute(`
-    insert into public.project_switches (scope_kind, scope_ref, project_id, switched_by, reason)
-    values ('telegram_chat', ${lit(ref)}, ${lit(switchFrom)}::uuid, 'verify:agents', 'first'),
-           ('telegram_chat', ${lit(ref)}, ${lit(otherId)}::uuid, 'verify:agents',
+    insert into public.project_switches (office_id, scope_kind, scope_ref, project_id, switched_by, reason)
+    values (app.test_office(), 'telegram_chat', ${lit(ref)}, ${lit(switchFrom)}::uuid, 'verify:agents', 'first'),
+           (app.test_office(), 'telegram_chat', ${lit(ref)}, ${lit(otherId)}::uuid, 'verify:agents',
             'second, and the one that counts')
   `)
   const seen = await one(
@@ -1173,8 +1171,8 @@ record(
 // A permanent channel mapping outranks a switch made in that channel.
 const chan = `C${run.toUpperCase()}`
 await db.execute(`
-  insert into public.slack_workspaces (team_id, team_name, bot_user_id)
-  values (${lit(`T${run.toUpperCase()}`)}, 'Fixture workspace', ${lit(`U${run.toUpperCase()}`)})
+  insert into public.slack_workspaces (office_id, team_id, team_name, bot_user_id)
+  values (${PROJECT_OFFICE}, ${lit(`T${run.toUpperCase()}`)}, 'Fixture workspace', ${lit(`U${run.toUpperCase()}`)})
   on conflict (team_id) do nothing
 `)
 await db.execute(`
@@ -1182,8 +1180,8 @@ await db.execute(`
   values (${lit(`T${run.toUpperCase()}`)}, ${lit(chan)}, 'fixture-channel', ${lit(projectId)}::uuid, true)
 `)
 await db.execute(`
-  insert into public.project_switches (scope_kind, scope_ref, project_id, switched_by, reason)
-  values ('slack_channel', ${lit(chan)}, ${lit(otherId)}::uuid, 'verify:agents',
+  insert into public.project_switches (office_id, scope_kind, scope_ref, project_id, switched_by, reason)
+  values (app.test_office(), 'slack_channel', ${lit(chan)}, ${lit(otherId)}::uuid, 'verify:agents',
           'A passing switch inside a channel that is permanently mapped elsewhere.')
 `)
 const mapped = await one(
@@ -1201,8 +1199,8 @@ await db.execute(`
   update public.projects set status = 'archived' where project_id = ${lit(otherId)}::uuid
 `)
 const intoArchived = await mustRefuse(`
-  insert into public.project_switches (scope_kind, scope_ref, project_id, switched_by, reason)
-  values ('telegram_chat', ${lit(scopeRef)}, ${lit(otherId)}::uuid, 'verify:agents',
+  insert into public.project_switches (office_id, scope_kind, scope_ref, project_id, switched_by, reason)
+  values (app.test_office(), 'telegram_chat', ${lit(scopeRef)}, ${lit(otherId)}::uuid, 'verify:agents',
           'Attempting to switch into an archived project.')
 `)
 record(
@@ -1316,4 +1314,5 @@ try {
   )
 }
 
-if (failed.length > 0) process.exit(1)
+// An open replica connection keeps the process alive, so the exit is explicit either way (#403).
+process.exit(failed.length > 0 ? 1 : 0)
