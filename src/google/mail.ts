@@ -39,7 +39,6 @@
  * liability that grows every hour whether or not anyone reads it.
  */
 import type { SqlExecutor } from '../db/executor.ts'
-import { soleOffice } from '../db/office.ts'
 import type { OfficeId } from '../office/context.ts'
 import { count } from '../text/plain.ts'
 import { type GoogleAccess, type GoogleProblem, googleAccess, recordGoogleHealth } from './auth.ts'
@@ -100,14 +99,14 @@ export async function refreshMail(
     readonly max?: number
     readonly fetchImpl?: typeof fetch
     /**
-     * The office this refresh caches mail for: the claimed job's. Absent, the deployment's only person office (a
-     * single-office deployment's legacy callers); with two real offices that is `no_office`, never a guess.
+     * The office this refresh caches mail for: the claimed job's. Required (#423): there is no "the only office"
+     * fallback, so a caller that forgets it is a type error, not a guess.
      */
-    readonly officeId?: OfficeId
-  } = {},
+    readonly officeId: OfficeId
+  },
 ): Promise<MailOutcome> {
   const fetchImpl = options.fetchImpl ?? fetch
-  const office = options.officeId ?? (await soleOffice(db))
+  const office = options.officeId
   const hours = options.hours ?? 48
   const max = Math.max(1, Math.min(100, options.max ?? 50))
 

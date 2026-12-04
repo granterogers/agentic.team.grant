@@ -2,7 +2,7 @@
  * Migration runner.
  *
  * Applies pending migrations in order, one file per request, recording each in
- * `app.schema_migrations`. Transport-agnostic: it takes a `SqlExecutor`, so the
+ * `app.schema_migrations` in that same request (#446). Transport-agnostic: it takes a `SqlExecutor`, so the
  * same files apply over HTTPS from a build session or over the Postgres wire
  * protocol from CI (ADR-0007).
  *
@@ -53,6 +53,26 @@ function literal(value: string): string {
 }
 
 /** Read what the database believes it has applied. */
+/**
+ * The ledger row for one file. With `durationMs` null the duration is measured by the database itself, from the start of
+ * the request it is sent in, which is how the row can travel inside the same request as the file (#446).
+ */
+function ledgerRow(
+  file: MigrationFile,
+  hash: (content: string) => string,
+  durationMs: number | null,
+): string {
+  const duration =
+    durationMs === null
+      ? `(extract(epoch from clock_timestamp() - statement_timestamp()) * 1000)::integer`
+      : String(durationMs)
+  return `insert into app.schema_migrations (name, checksum, duration_ms)
+       values (${literal(file.name)}, ${literal(hash(file.sql))}, ${duration})
+       on conflict (name) do update
+         set checksum = excluded.checksum,
+             duration_ms = excluded.duration_ms`
+}
+
 export async function readApplied(executor: SqlExecutor): Promise<AppliedMigration[]> {
   const { rows } = await executor.execute(
     `select name, checksum from app.schema_migrations order by name`,
@@ -127,7 +147,13 @@ export async function runMigrations(
     readonly knownHistory?: RecordedChecksums
   } = {},
 ): Promise<RunResult> {
-  const apply = options.apply ?? ((f: MigrationFile, e: SqlExecutor) => e.execute(f.sql))
+  // The default applier sends the file and its ledger row as ONE request (#446), so there is no moment between them for a
+  // dying process to leave a file applied and unrecorded. A caller's own `apply` (the fresh replay, which may split a file
+  // into statements) cannot carry the row, and records it in a request of its own afterwards, as before.
+  const together = options.apply === undefined
+  const apply =
+    options.apply ??
+    ((f: MigrationFile, e: SqlExecutor) => e.execute(`${f.sql}\n;\n${ledgerRow(f, hash, null)}`))
   const { applied, findings } = await integrityFindings(files, executor, hash, options.knownHistory)
 
   // Never apply anything CI would reject. Running the same checks here means a
@@ -182,18 +208,9 @@ export async function runMigrations(
     }
     const durationMs = Date.now() - started
 
-    // Record separately from the migration itself. The migration is atomic on
-    // its own (verified: a failure inside one leaves nothing behind), so the
-    // worst case here is a recorded-but-unrecorded gap if the process dies
-    // between the two — which the checksum reconciliation below detects rather
-    // than silently reapplying DDL.
-    await executor.execute(
-      `insert into app.schema_migrations (name, checksum, duration_ms)
-       values (${literal(file.name)}, ${literal(hash(file.sql))}, ${durationMs})
-       on conflict (name) do update
-         set checksum = excluded.checksum,
-             duration_ms = excluded.duration_ms`,
-    )
+    // A caller-supplied applier records the row separately; if the process dies between the two, the next run applies the
+    // file again, which is why the default does not work this way (#446).
+    if (!together) await executor.execute(ledgerRow(file, hash, durationMs))
 
     outcomes.push({ name: file.name, durationMs })
     log(`  applied in ${durationMs}ms`)

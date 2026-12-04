@@ -40,6 +40,7 @@
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { withdrawRunQuestions } from './run-questions.ts'
 
 const token = process.env.SUPABASE_ACCESS_TOKEN
 if (token === undefined || token === '') {
@@ -524,6 +525,14 @@ await db
      where (job_id = ${lit(parent)}::uuid or parent_job_id = ${lit(parent)}::uuid)
        and state in ('queued', 'retrying', 'paused')`)
   .catch(() => undefined)
+
+// #372: a cancelled job does not close the question its pursuit raised; withdraw them and remove their to-dos.
+const questions = await withdrawRunQuestions(db, [parent], 'verify:collaborates')
+ok(
+  'no open question or to-do of this run is left',
+  questions.left === 0,
+  `withdrew ${String(questions.withdrawn)}, removed ${String(questions.removed)} to-do(s), ${String(questions.left)} left`,
+)
 
 console.log(`\n${String(pass)}/${String(pass + fail)} checks passed`)
 if (fail > 0) process.exit(1)

@@ -33,9 +33,12 @@
  * attach it to if the order were reversed.
  */
 
+import { mayAct, recordRefusal } from '../agents/approval.ts'
+import { LINK_LABEL } from '../agents/links.ts'
 import { stoppedPartWay } from '../agents/pause-words.ts'
 import type { Step } from '../agents/plan.ts'
 import type { SqlExecutor } from '../db/executor.ts'
+import { raiseBlocker } from '../inference/record.ts'
 import { type Outcome, runSteps } from '../jobs/checkpoint.ts'
 
 const EXTERNAL_STEPS: ReadonlySet<string> = new Set([
@@ -49,6 +52,16 @@ import { callerArgs } from '../jobs/fence.ts'
 import type { Handler, HandlerOutput, Job } from '../jobs/worker.ts'
 import { NotebookActions } from '../notebook/actions.ts'
 import { checkApproval, mayStart, refusedApproval } from './approval-gate.ts'
+import {
+  ATTACH_NO,
+  ATTACH_YES,
+  type AttachTarget,
+  attachAction,
+  attachEffect,
+  attachFingerprint,
+  attachScope,
+  attachWriteTool,
+} from './attach-gate.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 
@@ -240,6 +253,88 @@ export function planHandler(db: SqlExecutor): Handler {
 
             switch (step.kind) {
               case 'attach': {
+                /*
+                  A WRITE-CAPABLE ATTACHMENT IS ASKED ABOUT AT THE MOMENT OF DOING (#393).
+
+                  A notebook attached here is where the office writes from then on, so the step asks the one boundary
+                  about exactly this attach - {project, connector, ref} - the way every plan step does: an answer he
+                  already gave to it decides, a No stands, and an `ask` pauses the plan on a question that names the
+                  target, which his answer resumes. The plan's own approval is about the plan as it was written; a
+                  plan carried out later, or on a turn nobody asked for, asks about the attach itself. A Notion page
+                  attached as a source is only read and is attached as before.
+                */
+                const connector = step.link.kind === 'notion' ? 'notion' : 'notebooklm'
+                const role = step.link.kind === 'notebooklm' ? 'home' : 'source'
+                const tool = attachWriteTool(connector, role)
+                if (tool !== null) {
+                  const named = (
+                    await db.execute(`
+                      select name from public.projects
+                       where office_id = app.job_office(${lit(job.jobId)}::uuid)
+                         and project_id = ${lit(acc.projectId)}::uuid
+                    `)
+                  ).rows[0] as { name?: string } | undefined
+                  const target: AttachTarget = {
+                    projectId: acc.projectId,
+                    projectName: String(named?.name ?? (acc.projectName || 'this project')),
+                    connector,
+                    ref: step.link.ref,
+                    role,
+                    label: `the ${LINK_LABEL[step.link.kind]} ${step.link.url}`,
+                  }
+                  const fp = await attachFingerprint(target, tool)
+                  const attachDecision = await mayAct(db, {
+                    projectId: acc.projectId,
+                    tool,
+                    jobAskedFor: job.jobId,
+                    job: job.jobId,
+                    audience: 'office',
+                    fingerprint: fp,
+                    scope: attachScope(target),
+                  })
+                  if (attachDecision.verdict === 'refuse') {
+                    if (!attachDecision.declined) {
+                      await recordRefusal(db, {
+                        jobId: job.jobId,
+                        tool,
+                        because: attachDecision.because,
+                        noticedBy: 'chief-of-staff',
+                      })
+                    }
+                    acc.said.push(
+                      `did not attach ${target.label}: ${attachDecision.because.trim().replace(/[.\s]+$/, '')}`,
+                    )
+                    break
+                  }
+                  if (attachDecision.verdict === 'ask') {
+                    const ask = attachEffect(target, tool)
+                    await raiseBlocker(db, {
+                      jobId: job.jobId,
+                      projectId: acc.projectId,
+                      requestedAction: `${ask.summary}\n\n${ask.detail ?? ''}`.trim(),
+                      whyNeeded: attachDecision.because,
+                      consequencesOfDelay: 'The rest of the plan waits until you answer.',
+                      approvalOptions: [ATTACH_YES, ATTACH_NO],
+                      declineOption: ATTACH_NO,
+                      actionFingerprint: fp,
+                      originatingAgent: 'chief-of-staff',
+                      workCanContinue: false,
+                    })
+                    return {
+                      pause: {
+                        reason: 'awaiting_approval',
+                        detail: `${tool}: attaching it is what lets me write there later, so it waits for your answer.`,
+                        resumeWhen: 'Answer the question about it and I will carry on from here.',
+                        // A clock cannot answer a question (see perform.ts).
+                        resumable: false,
+                        binds: {
+                          ...attachAction(target, tool),
+                          why: `attach ${target.label} to “${target.projectName}”`,
+                        },
+                      },
+                    }
+                  }
+                }
                 const { rows } = await db.execute(`
                   select app.hq_attach(
                     app.job_office(${lit(job.jobId)}::uuid),

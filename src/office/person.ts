@@ -37,6 +37,8 @@ export type Person = {
   readonly possessive: string
   /** True only for a person office with a usable name. */
   readonly named: boolean
+  /** True for the public Sample (office kind `sample`): a made-up demonstration office (#425). */
+  readonly demo: boolean
 }
 
 const NEUTRAL_NAME = 'the person you work for'
@@ -64,10 +66,26 @@ const tidy = (raw: unknown): string =>
 export const personFrom = (kind: unknown, name: unknown): Person => {
   const clean = tidy(name)
   if (kind !== 'person' || clean === '') {
-    return { name: NEUTRAL_NAME, possessive: `${NEUTRAL_NAME}'s`, named: false }
+    return {
+      name: NEUTRAL_NAME,
+      possessive: `${NEUTRAL_NAME}'s`,
+      named: false,
+      demo: kind === 'sample',
+    }
   }
-  return { name: clean, possessive: `${clean}'s`, named: true }
+  return { name: clean, possessive: `${clean}'s`, named: true, demo: false }
 }
+
+/**
+ * The sentence a prompt carries when the office is the public Sample (#425), and nothing otherwise. The Sample's own
+ * lessons say the same in more detail; this puts it in the office's identity, where every reply starts.
+ */
+export const demoNote = (): string =>
+  currentPerson().demo
+    ? 'This is a demonstration office: the person, the business, the projects and the papers in it are made up so ' +
+      'that visitors can try the team. If asked, say plainly that it is a sample, and never present it as a real ' +
+      'business. '
+    : ''
 
 export const NOBODY: Person = personFrom(null, null)
 

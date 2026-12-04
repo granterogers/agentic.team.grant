@@ -327,6 +327,60 @@ describe('recorded checksums', () => {
   })
 })
 
+describe('#446 — a file and its ledger row travel in one request', () => {
+  /*
+    A database whose requests are atomic, and a process that dies at request N. A file "took effect" when a request
+    carrying its SQL succeeded; it is "recorded" when a request carrying its ledger row succeeded. Whatever request the
+    process dies on, the two sets must agree, or the next run applies a file a second time (five of the 1023-1035 files
+    fail on a second application).
+  */
+  class DyingDatabase extends FakeExecutor {
+    readonly took: string[] = []
+    private sent = 0
+    constructor(private readonly dieAt: number) {
+      super({})
+    }
+    override async execute(sql: string): Promise<SqlResult> {
+      this.sent += 1
+      if (this.sent === this.dieAt) throw new Error('process died')
+      const result = await super.execute(sql)
+      for (const m of sql.matchAll(/create table (t_\w+)/g)) this.took.push(`${m[1]}.sql`)
+      return result
+    }
+  }
+  const files = ['0001_a', '0002_b', '0003_c'].map((n) => file(`${n}.sql`, `create table t_${n}()`))
+  const toFile = (t: string) => t.replace(/^t_/, '')
+
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])(
+    'dying at request %i leaves nothing applied and unrecorded',
+    async (n) => {
+      const db = new DyingDatabase(n)
+      await runMigrations(files, db, hash).catch(() => undefined)
+      expect(db.took.map(toFile).sort()).toEqual(db.appliedNames)
+    },
+  )
+
+  it('the request that applies a file also carries its ledger row', async () => {
+    const db = new FakeExecutor({})
+    await runMigrations([file('0001_a.sql', 'create table t_a()')], db, hash)
+    const carrying = db.statements.filter((s) => s.includes('create table t_a()'))
+    expect(carrying).toHaveLength(1)
+    expect(carrying[0]).toContain('insert into app.schema_migrations')
+    expect(
+      db.statements.filter((s) => s.includes('insert into app.schema_migrations')),
+    ).toHaveLength(1)
+  })
+
+  it('CONTROL: a caller-supplied applier still has its row recorded, after it', async () => {
+    const db = new FakeExecutor({})
+    const result = await runMigrations([file('0001_a.sql')], db, hash, () => {}, {
+      apply: async (f, e) => e.execute(f.sql),
+    })
+    expect(result.applied.map((a) => a.name)).toEqual(['0001_a.sql'])
+    expect(db.appliedNames).toEqual(['0001_a.sql'])
+  })
+})
+
 describe('integrityFindings reads what migrate would refuse on, applying nothing (#326)', () => {
   it('finds a migration the database applied that this checkout does not have', async () => {
     const executor = new FakeExecutor({

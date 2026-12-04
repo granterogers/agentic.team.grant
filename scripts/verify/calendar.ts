@@ -15,6 +15,8 @@
 
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { refreshCalendar } from '../../src/google/calendar.ts'
+import type { OfficeId } from '../../src/office/context.ts'
+import { testOffice } from '../test-office.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const run = Date.now().toString(36)
@@ -30,6 +32,8 @@ const db = new ManagementApiExecutor(
 )
 const one = async (sql: string): Promise<Record<string, unknown> | undefined> =>
   (await db.execute(sql)).rows[0] as Record<string, unknown> | undefined
+// #423: the reader no longer falls back to "the only office"; this suite's rows are the TEST office's.
+const OFFICE = (await testOffice(db)).officeId as OfficeId
 
 const checks: { what: string; outcome: string; passed: boolean }[] = []
 const record = (what: string, outcome: string, passed: boolean): void => {
@@ -176,6 +180,7 @@ try {
   )
   let asked = false
   const offOutcome = await refreshCalendar(db, {
+    officeId: OFFICE,
     fetchImpl: (async () => {
       asked = true
       return new Response('{}')
@@ -218,7 +223,7 @@ try {
       })
     }) as unknown as typeof fetch
 
-  const noCredential = await refreshCalendar(db, { fetchImpl: fakeGoogle([]) })
+  const noCredential = await refreshCalendar(db, { officeId: OFFICE, fetchImpl: fakeGoogle([]) })
   const connected = noCredential.ok
   if (!connected) {
     record(
@@ -250,7 +255,10 @@ try {
       end: { date: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10) },
     }
 
-    const first = await refreshCalendar(db, { fetchImpl: fakeGoogle([TIMED, ALLDAY]) })
+    const first = await refreshCalendar(db, {
+      officeId: OFFICE,
+      fetchImpl: fakeGoogle([TIMED, ALLDAY]),
+    })
     record('it stores what Google returned', first.note, first.ok && first.stored === 2)
 
     const timed = await one(`
@@ -277,7 +285,10 @@ try {
     )
 
     // Idempotence: the same pass twice stores the same two events, not four.
-    const again = await refreshCalendar(db, { fetchImpl: fakeGoogle([TIMED, ALLDAY]) })
+    const again = await refreshCalendar(db, {
+      officeId: OFFICE,
+      fetchImpl: fakeGoogle([TIMED, ALLDAY]),
+    })
     const count = await one(
       `select count(*)::int as n from public.calendar_events where calendar_id = ${lit(CAL)}`,
     )
@@ -290,7 +301,7 @@ try {
     // The disappearance sweep: an event deleted in Google stops coming back,
     // and a diary that keeps meetings nobody is having is worse than an empty
     // one.
-    const swept = await refreshCalendar(db, { fetchImpl: fakeGoogle([ALLDAY]) })
+    const swept = await refreshCalendar(db, { officeId: OFFICE, fetchImpl: fakeGoogle([ALLDAY]) })
     const left = await one(
       `select count(*)::int as n from public.calendar_events where calendar_id = ${lit(CAL)}`,
     )

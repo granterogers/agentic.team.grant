@@ -41,6 +41,7 @@
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { withdrawRunQuestions } from './run-questions.ts'
 
 const token = process.env.SUPABASE_ACCESS_TOKEN
 if (token === undefined || token === '') {
@@ -388,6 +389,13 @@ const left = await one(`
           or parent_job_id in (${lit(chainJob)}::uuid, ${lit(listJob)}::uuid))
      and state not in ('complete', 'cancelled', 'failed')`)
 ok('no job of this run is still open', Number(left.n) === 0, `${String(left.n)} open`)
+// #372: a cancelled job does not close the question its pursuit raised; withdraw them and remove their to-dos.
+const questions = await withdrawRunQuestions(db, [chainJob, listJob], 'verify:sequence')
+ok(
+  'no open question or to-do of this run is left',
+  questions.left === 0,
+  `withdrew ${String(questions.withdrawn)}, removed ${String(questions.removed)} to-do(s), ${String(questions.left)} left`,
+)
 ok(
   'and its project is a fixture, so nothing it left is in a view Grant reads',
   Boolean(

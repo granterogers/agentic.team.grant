@@ -15,6 +15,8 @@
 
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { parseFrom, refreshMail } from '../../src/google/mail.ts'
+import type { OfficeId } from '../../src/office/context.ts'
+import { testOffice } from '../test-office.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const run = Date.now().toString(36)
@@ -30,6 +32,8 @@ const db = new ManagementApiExecutor(
 )
 const one = async (sql: string): Promise<Record<string, unknown> | undefined> =>
   (await db.execute(sql)).rows[0] as Record<string, unknown> | undefined
+// #423: the reader no longer falls back to "the only office"; this suite's rows are the TEST office's.
+const OFFICE = (await testOffice(db)).officeId as OfficeId
 
 const checks: { what: string; outcome: string; passed: boolean }[] = []
 const record = (what: string, outcome: string, passed: boolean): void => {
@@ -172,6 +176,7 @@ try {
   )
   let asked = false
   const off = await refreshMail(db, {
+    officeId: OFFICE,
     fetchImpl: (async () => {
       asked = true
       return new Response('{}')
@@ -191,6 +196,7 @@ try {
 
   // --- no scope -------------------------------------------------------------
   const noScope = await refreshMail(db, {
+    officeId: OFFICE,
     fetchImpl: (async (input: string | URL | Request) => {
       if (String(input).includes('oauth2.googleapis.com/token')) {
         return new Response(
@@ -220,7 +226,7 @@ try {
     }),
     message(2, { from: 'noreply@example.invalid', subject: 'Your receipt' }),
   ]
-  const first = await refreshMail(db, { fetchImpl: fakeGoogle(two) })
+  const first = await refreshMail(db, { officeId: OFFICE, fetchImpl: fakeGoogle(two) })
   record(
     'messages are cached',
     `ok=${String(first.ok)} stored=${String(first.stored)} note=${first.note}`,
@@ -319,7 +325,7 @@ try {
   record('CONTROL: a proper body with its time is accepted', String(accepted), accepted)
 
   // --- upsert and sweep ------------------------------------------------------
-  const again = await refreshMail(db, { fetchImpl: fakeGoogle(two) })
+  const again = await refreshMail(db, { officeId: OFFICE, fetchImpl: fakeGoogle(two) })
   const count = await db.execute(
     `select 1 from public.mail_messages where message_id like ${lit(`fixture-mail-${run}-%`)}`,
   )
@@ -330,6 +336,7 @@ try {
   )
 
   const oneLeft = await refreshMail(db, {
+    officeId: OFFICE,
     fetchImpl: fakeGoogle([two[0] as Record<string, unknown>]),
   })
   const vanished = (await one(

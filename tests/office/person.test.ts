@@ -16,6 +16,7 @@ import { provenanceNote } from '../../src/agents/provenance.ts'
 import { metadataProblems } from '../../src/agents/quality.ts'
 import {
   currentPerson,
+  demoNote,
   forThePerson,
   NOBODY,
   personFrom,
@@ -130,6 +131,25 @@ describe('the person an office is for', () => {
     expect(await personOfJob(db([]), job)).toBe(NOBODY)
     expect(await personOfJob(db(new Error('no_office')), job)).toBe(NOBODY)
     expect(await personOfJob(db([]), "x'; drop table jobs; --")).toBe(NOBODY)
+  })
+})
+
+describe('#425 — the public Sample says in its identity that it is a demonstration', () => {
+  const SAMPLE = personFrom('sample', 'Jordan Reyes')
+  it('a sample office is neutral by name and marked as a demonstration', () => {
+    expect(SAMPLE).toMatchObject({ named: false, demo: true })
+    expect(SAMPLE.name).not.toContain('Jordan')
+  })
+  it('its prompts carry the demonstration sentence', () => {
+    expect(withPerson(SAMPLE, () => demoNote())).toMatch(/demonstration office/)
+  })
+  it.each([
+    ['a person office', GRANT],
+    ['the test office', personFrom('test', 'TEST office')],
+    ['no office at all', NOBODY],
+  ])('CONTROL: %s carries no such sentence', (_label, person) => {
+    expect(person.demo).toBe(false)
+    expect(withPerson(person, () => demoNote())).toBe('')
   })
 })
 

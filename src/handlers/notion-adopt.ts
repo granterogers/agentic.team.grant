@@ -28,6 +28,15 @@ import type { Handler, HandlerOutput, Job } from '../jobs/worker.ts'
 import { NotionClient } from '../notion/api.ts'
 import { listDataSources, schemaOf } from '../notion/structure.ts'
 import { count } from '../text/plain.ts'
+import { governEffect } from './approval-gate.ts'
+import {
+  ATTACH_NO,
+  ATTACH_YES,
+  type AttachTarget,
+  attachEffect,
+  attachWriteTool,
+  heldClause,
+} from './attach-gate.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 
@@ -100,6 +109,11 @@ export function notionAdoptHandler(deps: NotionAdoptDeps): Handler {
       const attached: string[] = []
       const unclear: string[] = []
       const absent: string[] = []
+      /** Matched, and not attached: the boundary asked first or said no (#393). One clause each. */
+      const held: string[] = []
+      const heldTitles: string[] = []
+      let asked = false
+      const projectName = String(setup.project_name ?? 'this project')
 
       for (const want of WANTED) {
         const matches = shared.filter((s) =>
@@ -117,6 +131,34 @@ export function notionAdoptHandler(deps: NotionAdoptDeps): Handler {
         }
         const only = matches[0]
         if (only === undefined) continue
+        /*
+          A HOME DATABASE IS WHERE THE OFFICE WRITES, SO ATTACHING ONE IS ASKED ABOUT (#393).
+
+          `office.notion_import` writes into exactly the `home` databases a project is attached to, so this insert is a
+          decision about future reach, and it goes through the one boundary with the fingerprint {project, connector,
+          ref}. A person's own "wire this up" proceeds; adopt run by anything else asks, naming the database, and the
+          yes starts this same kind again as a child, which finds the answer on its parent. A No stands.
+        */
+        const target: AttachTarget = {
+          projectId: job.projectId,
+          projectName,
+          connector: 'notion',
+          ref: only.id,
+          role: 'home',
+          label: `the Notion database “${only.title}”`,
+        }
+        const tool = attachWriteTool(target.connector, target.role) ?? 'notion.write'
+        const decision = await governEffect(db, job, {
+          ...attachEffect(target, tool),
+          agent: 'operations-director',
+          onYes: { yes: ATTACH_YES, no: ATTACH_NO },
+        })
+        if (!decision.ok) {
+          held.push(heldClause(target, decision))
+          heldTitles.push(only.title)
+          if (decision.blocker !== null && !decision.quiet) asked = true
+          continue
+        }
         await db.execute(`
           insert into public.project_attachments
             (project_id, connector, external_ref, display_name, role, artifact_kind, ref_kind)
@@ -161,7 +203,7 @@ export function notionAdoptHandler(deps: NotionAdoptDeps): Handler {
         described.push(`${title} — ${options.join('; ') || 'no status field'}`)
       }
 
-      const project = String(setup.project_name ?? 'this project')
+      const project = projectName
       const parts: string[] = []
       if (attached.length > 0) {
         parts.push(
@@ -169,6 +211,9 @@ export function notionAdoptHandler(deps: NotionAdoptDeps): Handler {
             `${attached.join(', ')}.`,
         )
         parts.push(described.join('\n'))
+      }
+      for (const clause of held) {
+        parts.push(`${clause}.`)
       }
       if (unclear.length > 0) {
         parts.push(
@@ -200,7 +245,8 @@ export function notionAdoptHandler(deps: NotionAdoptDeps): Handler {
         on it the reason is that it has not been shared, which is the sentence
         that follows.
       */
-      const placed = new Set(attached)
+      // A database waiting on his answer is not "everything else": it is named above with its question.
+      const placed = new Set([...attached, ...heldTitles])
       const rest = shared.filter((s) => !placed.has(s.title))
       if (rest.length > 0) {
         parts.push(
@@ -213,7 +259,7 @@ export function notionAdoptHandler(deps: NotionAdoptDeps): Handler {
       return {
         ...base,
         body: parts.join('\n\n'),
-        announce: attached.length > 0 || unclear.length > 0,
+        announce: attached.length > 0 || unclear.length > 0 || asked,
       } satisfies HandlerOutput
     },
   }

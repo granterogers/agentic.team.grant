@@ -41,7 +41,7 @@
  */
 
 import type { SqlExecutor } from '../db/executor.ts'
-import { currentPerson } from '../office/person.ts'
+import { currentPerson, demoNote } from '../office/person.ts'
 import type { ProviderRouter } from '../providers/router.ts'
 import { scrub } from './scrub.ts'
 
@@ -120,7 +120,8 @@ export async function say(
     (who.responsibilities === null ? '' : `Your remit: ${who.responsibilities} `) +
     (who.style === null ? '' : `How you talk: ${who.style} `) +
     `You are writing to ${currentPerson().name}, who runs the place. They are a colleague you know ` +
-    'well, not a customer, and they are your boss.\n\n' +
+    'well, not a customer, and they are your boss. ' +
+    `${demoNote()}\n\n` +
     'You are REPORTING, not instructing. Tell them what happened. Do not open ' +
     'with an imperative — "Make the decision now", "Approve the request", ' +
     '"Review that" are all wrong, because you do not give them orders and ' +

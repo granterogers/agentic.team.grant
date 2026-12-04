@@ -1,4 +1,31 @@
-> ## 2026-12-04 (latest, later) - READING FIXES, LIVE MIGRATION CHECK, STALE SUITES RETIRED (0.156.0)
+> ## 2026-12-04 (latest, evening) - WRITE TARGETS GATED, LEDGER IN ONE REQUEST, GOOGLE FALLBACKS GONE (0.157.0)
+>
+> Committed, NOT deployed: the worker changes wait for a deploy Grant approves, and migration 1134 is pending.
+>
+> - **#393 (worker):** attaching a place the office will write to (a NotebookLM notebook, a Notion `home` database) goes
+>   through `app.authorize_effect` at all three doors: a pasted link, `office.notion_adopt` and the plan's `attach` step.
+>   Fingerprint {tool, project, connector, ref}, the same at every door, so a No given at one stands at the others. The
+>   question names the target. A person's own turn still proceeds (0423); a duty, untrusted origin or child job asks.
+>   Read-only attachment (Notion `source`) is unchanged. `src/handlers/attach-gate.ts`;
+>   `tests/handlers/write-target-attach-393.test.ts` (15, sabotage turns 6 red). #389 (standing write permission after
+>   an adopt yes) is still his call.
+> - **#446:** the migration runner sends a file and its ledger row in ONE request (duration measured by the database),
+>   so a dying process can no longer leave a file applied and unrecorded. Unit property test over every death point
+>   (old shape red at 3 of 8) and a real-Postgres check (6/6, old shape shown red).
+> - **#423:** the mail and calendar readers require the job's office (no "the only office" fallback); migration
+>   **1134** makes `app.google_home_office()` the named operator only. `google-office-binding` 20/20 (new check red
+>   without 1134). `verify:mail`/`verify:calendar` name the TEST office.
+> - **#425 (worker):** a `sample` office's prompts say it is a demonstration office (`demoNote` in `office/person.ts`).
+> - **#372:** `verify:collaborates` and `verify:sequence` withdraw their run's open questions and delete their to-dos in
+>   teardown, and assert nothing is left (`scripts/verify/run-questions.ts`, replica check 7/7; the suites themselves
+>   were not run: production plus model spend).
+> - **Live (P4 acceptance office):** the personal writer now reads "What is on my list & add a to-do to ring the venue"
+>   as "Ring the venue" (fixed after the live check showed "What is & ring the venue"; awaits the deploy). One live team
+>   answer (#440/#441): no "I have not done this yet", lead reply before the synthesis, no source dump; the lead's own
+>   turn took 3 minutes.
+> - Gates: critical 75/75, extended 111/111, unit 8030.
+>
+> ## 2026-12-04 (later) - READING FIXES, LIVE MIGRATION CHECK, STALE SUITES RETIRED (0.156.0)
 >
 > - **Reading (worker):** "&" is "and" to every reader (#301, `spoken` in `clauses.ts`); a question with a task request
 >   attached files the task (#293); "jot down that I need to…" and a "to to" stutter no longer reach a title (#303);

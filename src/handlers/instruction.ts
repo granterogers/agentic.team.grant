@@ -250,7 +250,7 @@ import {
 } from '../knowledge/retrieval.ts'
 import { NotebookActions } from '../notebook/actions.ts'
 import { makeNotebookForProject } from '../notebook/make-for-project.ts'
-import { currentPerson } from '../office/person.ts'
+import { currentPerson, demoNote } from '../office/person.ts'
 import { EnvelopeCeilingError, envelopeDecision } from '../providers/envelope.ts'
 import type { CompletionRequest, ProviderRouter } from '../providers/router.ts'
 import { TelegramClient } from '../telegram/api.ts'
@@ -265,6 +265,15 @@ import {
   transcribeTelegramVoice,
   VoiceNoteError,
 } from '../voice/inbound.ts'
+import { governEffect } from './approval-gate.ts'
+import {
+  ATTACH_NO,
+  ATTACH_YES,
+  type AttachTarget,
+  attachEffect,
+  attachWriteTool,
+  heldClause,
+} from './attach-gate.ts'
 import { allowance, describe, officeOfJob } from './meter.ts'
 import { keepStyle } from './style-keep.ts'
 
@@ -799,6 +808,8 @@ interface Payload {
   readonly handed_off_because?: string
   /** The slug of the agent who handed it on. Written by #233's path too. */
   readonly handed_off_by?: string
+  /** Set only by his yes to an attach question (#393): the one target to attach. Never authority by itself. */
+  readonly attach?: Partial<AttachRequest>
 }
 
 /**
@@ -1903,8 +1914,10 @@ async function whichProject(
  * Returns null when the message has no links, or when it is asking ABOUT one
  * rather than asking for something to be done with it — both of which hand
  * control back to the prose path.
+ *
+ * Exported for #393's tests: the attach boundary is driven against a stub policy without a model or a queue.
  */
-async function handleLinks(
+export async function handleLinks(
   db: SqlExecutor,
   job: Job,
   request: LinkRequest,
@@ -1920,7 +1933,52 @@ async function handleLinks(
   // the sources in that message should go to, and doing it in the other order
   // would refuse the sources for want of the notebook that arrived with them.
   const places = request.links.filter((l) => l.kind === 'notebooklm' || l.kind === 'notion')
+  let notebookWaits = false
   for (const link of places) {
+    /*
+      A PASTED LINK IS NOT, BY ITSELF, A YES TO WRITING THERE (#393).
+
+      Attaching a notebook is what lets the office write into it from then on, so a write-capable attachment goes through
+      the one boundary with the fingerprint {project, connector, ref}. His own turn proceeds, as any write he asked for
+      does; a turn the policy does not read as his asks, naming the notebook, and his yes starts a child of this job that
+      attaches it (`attachAfterYes`). A No stands. A Notion page is attached as a source the office only reads, and is
+      attached as before.
+    */
+    const connector = link.kind === 'notebooklm' ? 'notebooklm' : 'notion'
+    const role = link.kind === 'notebooklm' ? 'home' : 'source'
+    const tool = attachWriteTool(connector, role)
+    if (tool !== null) {
+      const target: AttachTarget = {
+        projectId: project.project_id,
+        projectName: project.name,
+        connector,
+        ref: link.ref,
+        role,
+        label: `the ${LINK_LABEL[link.kind]} ${link.url}`,
+      }
+      const gate = await governEffect(db, job, {
+        ...attachEffect(target, tool),
+        agent: 'chief-of-staff',
+        onYes: {
+          yes: ATTACH_YES,
+          no: ATTACH_NO,
+          payload: {
+            attach: {
+              project_id: project.project_id,
+              connector,
+              ref: link.ref,
+              role,
+              url: link.url,
+            } satisfies AttachRequest,
+          },
+        },
+      })
+      if (!gate.ok) {
+        said.push(heldClause(target, gate))
+        if (connector === 'notebooklm') notebookWaits = true
+        continue
+      }
+    }
     const { rows } = await db.execute(`
       select app.hq_attach(
         app.job_office(${lit(job.jobId)}::uuid),
@@ -1953,7 +2011,13 @@ async function handleLinks(
          and a.connector = 'notebooklm' and a.enabled
        limit 1
     `)
-    if (rows.length === 0) {
+    if (rows.length === 0 && notebookWaits) {
+      // The notebook in this same message is waiting on his answer: the sources have nowhere to go until it is attached.
+      said.push(
+        `could not add ${String(content.length)} source(s) yet: the notebook for “${project.name}” is ` +
+          'waiting on your answer. Send them again once it is attached',
+      )
+    } else if (rows.length === 0) {
       said.push(
         `could not add ${String(content.length)} source(s): “${project.name}” has no notebook ` +
           'attached. Send me its NotebookLM link and I will hang it on first.',
@@ -1971,6 +2035,88 @@ async function handleLinks(
       ? (said[0] as string)
       : `${said.slice(0, -1).join('; ')}; and ${String(said.at(-1))}`
   return `${list.charAt(0).toUpperCase()}${list.slice(1)}.`
+}
+
+/**
+ * What his yes to a pasted link's attach question starts (#393): a child of the asking job carrying the target.
+ *
+ * The payload says WHAT to attach and is never read as authority: the attach happens only when the boundary, asked about
+ * exactly this {project, connector, ref}, finds his yes on the parent job (`governEffect`), so a payload that names
+ * anything else matches no answer and attaches nothing.
+ */
+interface AttachRequest {
+  readonly project_id: string
+  readonly connector: string
+  readonly ref: string
+  readonly role: string
+  readonly url: string
+}
+
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** The child his yes started: attach the one target it names, if the boundary finds the yes, and say which. Exported for #393's tests. */
+export async function attachAfterYes(
+  db: SqlExecutor,
+  job: Job,
+  asked: Partial<AttachRequest>,
+): Promise<HandlerOutput> {
+  const output = async (body: string): Promise<HandlerOutput> => ({
+    body,
+    confidence: 'high',
+    evidence: 'verified',
+    sources: [`job:${job.jobId}`],
+    contradictions: null,
+    path: await howComposed(db, job.jobId),
+    model: null,
+  })
+  const projectId = String(asked.project_id ?? '')
+  const connector = String(asked.connector ?? '')
+  const ref = String(asked.ref ?? '').trim()
+  const role = String(asked.role ?? '')
+  const tool = attachWriteTool(connector, role)
+  if (!UUID_SHAPE.test(projectId) || ref === '' || tool === null) {
+    return await output('Nothing was attached: what the answer pointed at could not be read.')
+  }
+  const { rows } = await db.execute(`
+    select slug, name from public.projects
+     where office_id = app.job_office(${lit(job.jobId)}::uuid) and project_id = ${lit(projectId)}::uuid
+  `)
+  const project = rows[0] as { slug?: string; name?: string } | undefined
+  if (project?.slug === undefined) {
+    return await output('Nothing was attached: that project is no longer here.')
+  }
+  const kind = connector === 'notebooklm' ? 'notebooklm' : 'notion'
+  const target: AttachTarget = {
+    projectId,
+    projectName: String(project.name ?? project.slug),
+    connector,
+    ref,
+    role,
+    label: `the ${LINK_LABEL[kind]} ${String(asked.url ?? ref)}`,
+  }
+  // No `onYes`: this child never raises a question of its own. Without his yes on the parent it attaches nothing.
+  const gate = await governEffect(db, job, {
+    ...attachEffect(target, tool),
+    agent: 'chief-of-staff',
+  })
+  if (!gate.ok) return await output(`${heldClause(target, gate)}.`)
+  const attached = await db.execute(`
+    select app.hq_attach(
+      app.job_office(${lit(job.jobId)}::uuid),
+      ${lit(project.slug)},
+      ${lit(connector)},
+      ${lit(ref)},
+      ${lit(role)},
+      ${connector === 'notebooklm' ? "'artifact'" : 'null'},
+      ${lit(target.projectName)}
+    ) as r
+  `)
+  const r = (attached.rows[0] as { r?: { error?: string } } | undefined)?.r ?? {}
+  return await output(
+    r.error === undefined
+      ? `Attached ${target.label} to “${target.projectName}”, as you said.`
+      : `I could not attach ${target.label}: ${r.error}`,
+  )
 }
 
 /** One source, as its own job, because Google takes minutes over a video. */
@@ -2514,6 +2660,10 @@ export function instructionHandler(outer: InstructionDeps): Handler {
       const { rows } = await deps.db.execute(payloadSql)
       const payload = ((rows[0] as { pinned_config?: Payload } | undefined)?.pinned_config ??
         {}) as Payload
+      // His yes to a pasted link's attach question (#393): attach that one target, and nothing else of a turn.
+      if (payload.attach !== undefined && String(payload.instruction ?? '').trim() === '') {
+        return await attachAfterYes(deps.db, job, payload.attach)
+      }
       let instruction = String(payload.instruction ?? '').trim()
       /*
         The transcript, quoted, when this arrived as a voice note.
@@ -6944,7 +7094,9 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                     ? ''
                     : `On this project specifically, ${currentPerson().name} has told you: ${localBrief} `) +
                   `You are replying to ${currentPerson().name}, who runs the place, in a private chat. ` +
-                  'They are a colleague you know well, not a customer.\n\n' +
+                  'They are a colleague you know well, not a customer. ' +
+                  // #425: the public Sample says what it is, in its identity rather than only in lessons.
+                  `${demoNote()}\n\n` +
                   /*
                       Say which constraint you set aside (#231).
 

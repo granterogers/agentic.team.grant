@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { callsItOff } from '../../src/agents/calloff.ts'
 import { clauses, spoken } from '../../src/agents/clauses.ts'
 import { classifyIntent } from '../../src/agents/intent.ts'
+import { personalTaskRequest } from '../../src/agents/mine.ts'
 import { asksForChange } from '../../src/agents/request.ts'
 import { taskRequest, taskTitle } from '../../src/agents/tasks.ts'
 
@@ -44,6 +45,26 @@ describe('#303 — the framing and a stutter are not the title', () => {
     ['stick something down to to ring Kevin about the quote', 'ring Kevin about the quote'],
   ])('%s', (said, want) => {
     expect(taskTitle(said)).toBe(want)
+  })
+})
+
+describe('live check, 4 December — the personal writer reads a question beside a request', () => {
+  it.each([
+    ['What is on my list & add a to-do to ring the venue', 'Ring the venue'],
+    ['What is on my list and add a to-do to ring the venue', 'Ring the venue'],
+    ['What is on my list? Add a to-do to ring the venue.', 'Ring the venue'],
+    ['put it on my list to call the bank', 'Call the bank'],
+  ])('%s -> %s', (said, want) => {
+    expect(personalTaskRequest(said)?.title).toBe(want)
+  })
+  it.each([
+    ['remind me to call Kevin and Priya', 'Call Kevin and Priya'],
+    ['stick chasing the invoice on my list', 'Chasing the invoice'],
+  ])('CONTROL: %s -> %s', (said, want) => {
+    expect(personalTaskRequest(said)?.title).toBe(want)
+  })
+  it('CONTROL: a question alone files nothing', () => {
+    expect(personalTaskRequest('what is on my list')).toBeNull()
   })
 })
 

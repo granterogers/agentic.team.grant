@@ -46,6 +46,7 @@
  * purpose and every widening below is argued for.
  */
 
+import { split } from './clauses.ts'
 import { calendarDateIn, namesAnOwner } from './due.ts'
 import { withoutOpeningAffirmation } from './intent.ts'
 import { mentionsWithoutAsking } from './not-a-request.ts'
@@ -517,6 +518,15 @@ const stripFraming = (said: string): string =>
       the verb and the phrase is the only version that cannot reach a title it
       was not called about.
     */
+    /*
+      A placeholder in the X slot points forward at the work: "put IT on my list TO call the bank" is "call the bank",
+      not "It to call the bank" (found beside the live check of 4 December). Only a pronoun or placeholder, and only
+      when a link word follows, so a real X ("stick chasing the invoice on my list") is untouched.
+    */
+    .replace(
+      /\b(?:set\s+aside|put|add|stick|chuck|bung|note|shove)\s+(?:it|this|that|something|one)\s+on\s+my\s+(?:to-?do(?:\s+list)?|list|plate)\s+(?:to|for|about)\s+/i,
+      ' ',
+    )
     .replace(
       /\b(?:set\s+aside|put|add|stick|chuck|bung|note|shove)\s+(?:the\s+)?(.{2,100}?)\s+on\s+my\s+(?:to-?do(?:\s+list)?|list|plate)\b/i,
       (_m, kept: string) => ` ${String(kept)} `,
@@ -639,21 +649,41 @@ const REMIND_ME_A_QUESTION = /\bremind\s+me\s+(?:again\s+)?(?:why|what|who|wheth
 
 /** The sentences that carry a personal-task request frame, when the message has other sentences too; else null. */
 const requestSentences = (said: string): string | null => {
-  const sentences = sentencesOf(said)
-  if (sentences.length < 2) return null
-  const carriers = sentences.filter(
-    (x) =>
-      (REMIND_ME.test(x) && !REMIND_SOMEBODY_ELSE.test(x)) ||
+  const carries = (x: string): boolean =>
+    // A question is never the request frame (live check, 4 December): "WHAT IS ON MY LIST & add a to-do to ring the
+    // venue" matched ON_MY_LIST in its question half and filed "What is & ring the venue".
+    !OPENS_A_QUESTION.test(x) &&
+    ((REMIND_ME.test(x) && !REMIND_SOMEBODY_ELSE.test(x)) ||
       isMust(x) ||
       ADD_COLON.test(x) ||
       ((MAKE_A_TASK.test(x) ||
         MAKE_AN_ITEM_TO.test(x) ||
         MAKE_SURE_I.test(x) ||
         ON_MY_LIST.test(x)) &&
-        !A_TASK_FOR_SOMEBODY_ELSE.test(x)),
-  )
+        !A_TASK_FOR_SOMEBODY_ELSE.test(x)))
+  const sentences = sentencesOf(said)
+  if (sentences.length < 2) {
+    /*
+      Two requests in one sentence, the first a question (#293 on this writer). The request runs from the first clause
+      after the question that carries a frame, joined by a plain coordinator (not "and then"), to the end, so "remind
+      me to call Kevin and Priya" is never cut: it opens with no question.
+    */
+    const parts = split(said)
+    if (parts.length < 2 || !OPENS_A_QUESTION.test(parts[0]?.text ?? '')) return null
+    const at = parts.findIndex((c, i) => i > 0 && !/\bthen\b/.test(c.joinedBy) && carries(c.text))
+    if (at < 0) return null
+    return parts
+      .slice(at)
+      .map((c, i) =>
+        i === 0 ? c.text : `${c.joinedBy === ',' ? ',' : ` ${c.joinedBy}`} ${c.text}`,
+      )
+      .join('')
+  }
+  const carriers = sentences.filter(carries)
   return carriers.length === 0 || carriers.length === sentences.length ? null : carriers.join(' ')
 }
+/** A clause that opens with a question word asks; it does not ask for a to-do. */
+const OPENS_A_QUESTION = /^\s*(?:what|which|who|whom|whose|when|where|why|how)\b/i
 
 export function personalTaskRequest(
   text: string,

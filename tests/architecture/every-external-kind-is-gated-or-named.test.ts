@@ -18,9 +18,9 @@ import { REACH } from '../../src/jobs/containment.ts'
   impossible for a kind to stay on the list after it has been gated.
 */
 
+// `office.notion_adopt` left this list with #393: the home database it attaches is where the office writes, so the
+// attach goes through `governEffect` with the fingerprint {project, connector, ref}.
 const UNGATED: Record<string, string> = {
-  'office.notion_adopt':
-    'reads the workspace and records an attachment in our own database; a Notion write it is not, and it mints a connection only for a person (0641)',
   'office.notion_sync':
     "reads shared Notion pages into our documents; it writes nothing to Notion (the destination gate is on 'office.notion_import')",
   'google.revoke':
@@ -101,6 +101,8 @@ describe('every external kind is gated or named', () => {
         'office.rename_channels',
         'office.notion_import',
         'office.slack_rotate',
+        // #393: attaching a home database is asked about.
+        'office.notion_adopt',
       ]),
     )
   })

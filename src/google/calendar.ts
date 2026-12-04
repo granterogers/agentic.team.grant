@@ -23,7 +23,6 @@
  */
 
 import type { SqlExecutor } from '../db/executor.ts'
-import { soleOffice } from '../db/office.ts'
 import type { OfficeId } from '../office/context.ts'
 import { count } from '../text/plain.ts'
 import { type GoogleAccess, type GoogleProblem, googleAccess, recordGoogleHealth } from './auth.ts'
@@ -76,15 +75,15 @@ export async function refreshCalendar(
     readonly days?: number
     readonly fetchImpl?: typeof fetch
     /**
-     * The office this refresh caches the diary for: the claimed job's. Absent, the deployment's only person office
-     * (a single-office deployment's legacy callers); with two real offices that is `no_office`, never a guess.
+     * The office this refresh caches the diary for: the claimed job's. Required (#423): there is no "the only
+     * office" fallback, so a caller that forgets it is a type error, not a guess.
      */
-    readonly officeId?: OfficeId
-  } = {},
+    readonly officeId: OfficeId
+  },
 ): Promise<CalendarOutcome> {
   const fetchImpl = options.fetchImpl ?? fetch
   const days = options.days ?? 14
-  const office = options.officeId ?? (await soleOffice(db))
+  const office = options.officeId
 
   const enabled = (
     await db.execute(`

@@ -177,6 +177,13 @@ export const mayWrite = async (
  */
 export interface EffectAsk {
   readonly tool: string
+  /**
+   * The project the effect is in, when it is not the job's own (#393: a pasted link names the project it is for, and an
+   * inbound job's project is whichever was most recently active). It decides whose dial is read, the fingerprint and the
+   * question's project. Absent means the job's own project, as before. The office is still the job's: a project of
+   * another office reads to the policy as one that does not exist.
+   */
+  readonly projectId?: string | null | undefined
   /** Identifies THIS effect. Part of the fingerprint, so an answer to one is not an answer to the next. */
   readonly material: unknown
   /** The destination, for a tool authorised per destination. */
@@ -217,9 +224,10 @@ export const governEffect = async (
   e: EffectAsk,
   raise: typeof raiseBlocker = raiseBlocker,
 ): Promise<EffectDecision> => {
-  const fp = await fingerprint({ tool: e.tool, project: job.projectId, material: e.material })
+  const projectId = e.projectId === undefined ? job.projectId : e.projectId
+  const fp = await fingerprint({ tool: e.tool, project: projectId, material: e.material })
   const base = {
-    projectId: job.projectId,
+    projectId,
     tool: e.tool,
     audience: 'office' as const,
     fingerprint: fp,
@@ -290,7 +298,7 @@ export const governEffect = async (
     return { ok: false, said: own.because, blocker: open.id, quiet: true }
   }
   const blocker = await raise(db, {
-    projectId: job.projectId ?? undefined,
+    projectId: projectId ?? undefined,
     jobId: job.jobId,
     requestedAction: e.detail === undefined ? e.summary : `${e.summary}\n\n${e.detail}`,
     whyNeeded: own.because,

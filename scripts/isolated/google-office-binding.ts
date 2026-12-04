@@ -14,8 +14,9 @@
  *   4. a forged office (a real job id of one office, another office's id) is refused;
  *   5. an office that does not exist, or a null office, reads nothing rather than the deployment's;
  *   6. a second office with its OWN stored token is served only that token, never Grant's;
- *   7. CONTROL: the old sole-person behaviour is detectable - with a single person office the home office is that
- *      person, with two it is NOT guessed, and the proof goes red if the home office is ever "whoever is first".
+ *   7. CONTROL: with two person offices and no operator the home office is NOT guessed, and the proof goes red if the
+ *      home office is ever "whoever is first";
+ *   8. #423: with no operator and exactly ONE person office it is still not guessed (the sole-person branch is gone).
  *
  * Everything is rolled back.
  */
@@ -235,6 +236,25 @@ try {
     'and nobody else is served the bare token by default',
     orphan.v !== GRANTS,
     orphan.ok ? "served nothing of Grant's" : `refused: ${orphan.why.slice(0, 80)}`,
+  )
+
+  // 8. #423: not even ONE person office is guessed. With no operator and every other person office stood down, the old
+  // coalesce(operator, sole person) named the one left; the home office is now the named operator or nobody.
+  await db.execute(
+    `update public.offices set state = 'disabled', disabled_at = now() where kind = 'person' and state = 'active' and office_id <> ${lit(second)}::uuid`,
+  )
+  const alone = Number(
+    (
+      await one(
+        `select count(*)::int as n from public.offices where kind = 'person' and state = 'active'`,
+      )
+    ).n,
+  )
+  const homeAlone = (await one(`select app.google_home_office()::text as o`)).o
+  check(
+    '#423: with no operator and exactly one person office, the home office is still NOT guessed',
+    alone === 1 && homeAlone === null,
+    `${String(alone)} person office, home=${String(homeAlone)}`,
   )
 } catch (e) {
   console.log(`FAIL aborted - ${(e as Error).message}`)
