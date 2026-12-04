@@ -1,171 +1,359 @@
-<p align="center">
-  <img src="docs/readme/banner.svg" alt="Team HQ: a calm team of AI colleagues inside your projects" width="100%">
-</p>
-
-<h1 align="center">Team HQ</h1>
+<a href="https://ai-team-hq.vercel.app"><img src="docs/readme/hero.png" alt="Team HQ: a team of AI colleagues, inside the work. A project board with to-dos, a Card Table, documents and a schedule, with the team's chat beside it, on desktop and phone." width="100%"></a>
 
 <p align="center">
-  <b>A working team of AI colleagues, built into the projects they work on.</b><br>
-  Every to-do, document, contact, decision and calendar entry lives in one place. The team reads it, works from it, asks before it changes anything that matters, and tells you plainly what it did.
-</p>
-
-<p align="center">
-  <a href="https://ai-team-hq.vercel.app"><b>Open the live app</b></a> ·
-  <a href="docs/HANDOFF.md">Start here (for builders)</a> ·
-  <a href="docs/known-problems.md">Known problems</a> ·
-  <a href="docs/adr/">Decision records</a>
+  <a href="https://ai-team-hq.vercel.app"><b>Open the live app →</b></a>
+  &nbsp;·&nbsp; <a href="#see-it-in-30-seconds">Watch the tour</a>
+  &nbsp;·&nbsp; <a href="#how-it-works">How it works</a>
+  &nbsp;·&nbsp; <a href="#built-to-be-trusted">Built to be trusted</a>
+  &nbsp;·&nbsp; <a href="#run-it-yourself">Run it yourself</a>
 </p>
 
 <p align="center">
-  <img alt="version 0.115.0" src="https://img.shields.io/badge/version-0.115.0-F95411?style=flat-square">
-  <img alt="7,687 unit tests passing" src="https://img.shields.io/badge/unit_tests-7%2C687_passing-333345?style=flat-square">
-  <img alt="869 database migrations recorded" src="https://img.shields.io/badge/migrations-869_recorded-333345?style=flat-square">
-  <img alt="84 decision records" src="https://img.shields.io/badge/decision_records-84-333345?style=flat-square">
-  <img alt="no build step" src="https://img.shields.io/badge/frontend-no_build_step-A3A2C1?style=flat-square">
+  <img alt="version 0.162.0" src="https://img.shields.io/badge/version-0.162.0-1F5F4B?style=for-the-badge&labelColor=191813">
+  <img alt="8,074 unit tests passing" src="https://img.shields.io/badge/unit_tests-8%2C074_passing-5FBF96?style=for-the-badge&labelColor=191813">
+  <img alt="885 migrations, every one in the ledger" src="https://img.shields.io/badge/migrations-885_in_the_ledger-5FBF96?style=for-the-badge&labelColor=191813">
+  <br>
+  <img alt="90 decision records" src="https://img.shields.io/badge/decision_records-90-A5A091?style=flat-square&labelColor=191813">
+  <img alt="183 isolated database proofs" src="https://img.shields.io/badge/isolated_proofs-183-A5A091?style=flat-square&labelColor=191813">
+  <img alt="frontend: no build step" src="https://img.shields.io/badge/frontend-no_build_step-A5A091?style=flat-square&labelColor=191813">
+  <img alt="Node 22 or newer" src="https://img.shields.io/badge/node-%E2%89%A522-A5A091?style=flat-square&labelColor=191813">
+  <img alt="Postgres on Supabase" src="https://img.shields.io/badge/postgres-supabase-A5A091?style=flat-square&labelColor=191813">
 </p>
 
 ---
 
-## Why it exists
+**Team HQ gives every project one workspace and a team of AI colleagues who work inside it.** The to-dos, documents, people, calendar and decisions all live in one place. The team reads from that place, does the routine follow-up, **asks before anything leaves the office**, and tells you plainly what it did and what it could not do.
 
-Work is scattered. The to-do is in one tool, the document in another, the calendar in a third, and the decision you made last month is in a thread nobody can find. A lot of the day goes on carrying information from one place to the next.
+It is not a chatbot bolted onto a task list. The database is the system: every rule about who may do what is enforced there, every change is in a ledger, and every surface (the web app, the phone, Slack, Telegram, voice) is a window onto the same records.
 
-Team HQ puts the work in one place and gives it a team:
+<br>
 
-- **Every project is a single workspace.** To-dos, a Card Table with four states, documents, contacts, the schedule, and the latest activity sit on one board you can arrange.
-- **The team is built to answer from your records.** Ask what is overdue, who is blocked, what the documents say, or what to focus on. It reads the project's own tasks and documents. Its answers are still being checked, and the honest status below says where they fall short.
-- **It asks before it acts.** Anything that goes outside the office, such as an email to a supplier, is shown as a draft and waits for your yes. Nothing is sent on its own.
-- **Decisions queue in one list.** What is waiting for you is counted once, in one place, and matches everywhere it appears.
-- **It is honest about what it cannot do.** A booking it cannot make, a payment it cannot send, an account it cannot connect: it says so, and tells you where you do it yourself.
+## See it in 30 seconds
 
-The efficiency case is simple. Less time moving information between tools, fewer questions that need someone to go and look, and a team that carries the routine follow-up while you decide the things that need you.
+<p align="center">
+  <img src="docs/readme/tour.gif" alt="A walkthrough: choosing a project, the project board with to-dos, the Card Table, contacts, documents and the schedule, opening Chat with Team beside it, then My Tasks" width="100%">
+</p>
+<p align="center"><sub>Recorded from the <b>Sample Office</b>, which holds fictional test data. Nothing in any image here is a real person's or a real company's.</sub></p>
 
----
+<br>
 
-## See it
+## Three promises
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/readme/shots/project-desktop-light.png" alt="A project board in light theme: to-dos, a four-column Card Table, contacts, documents and the schedule"><br><sub><b>A project on one board.</b> To-dos with overdue dates, a Card Table in four states, contacts, documents and the schedule.</sub></td>
-    <td width="50%"><img src="docs/readme/shots/project-desktop-dark.png" alt="The same project board in dark theme"><br><sub><b>Light and dark, both designed.</b> Every state has a word as well as a colour.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/readme/shots/chat-with-team.png" alt="The Chat with Team panel open beside a project board"><br><sub><b>Chat with the team, beside the work.</b> Ask about the project you are looking at; the answer appears in the thread.</sub></td>
-    <td width="50%"><img src="docs/readme/shots/layouts-popover.png" alt="The arrange menu with Layouts, presets and saved layouts"><br><sub><b>Arrange it your way.</b> Presets, saved layouts, Tidy, Reset view and Fit, from one button.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/readme/shots/my-tasks.png" alt="My Tasks: your own list with due dates and overdue items"><br><sub><b>Your own list.</b> My Tasks gathers your to-dos across every project, with due dates and what is overdue.</sub></td>
-    <td width="50%"><img src="docs/readme/shots/services.png" alt="Settings, Services: each connection and its status"><br><sub><b>Every connection, in one place.</b> Services shows what the team can reach and whether each one is working.</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center"><img src="docs/readme/shots/project-phone.png" alt="The project page on a phone, with bottom navigation for Chat, Home, My Tasks, Activity and Search" width="320"><br><sub><b>Built for the phone too.</b> The same board, with bottom navigation, at 390 pixels wide.</sub></td>
+    <td width="33%" valign="top">
+      <h3>🛡️ It asks before it acts</h3>
+      Anything that reaches outside the office (an email to a supplier, a booking, a payment, a new connection) is shown as a draft and <b>waits for your yes</b>. You choose how much it does on its own, from <i>Watch only</i> to <i>Act</i>.
+    </td>
+    <td width="33%" valign="top">
+      <h3>📚 It answers from your records</h3>
+      Ask what is overdue, who is blocked, or what a document says. The team reads the project's own tasks and files, names the question it is answering, and says when it does not have what it needs rather than guessing.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🧭 One list of what needs you</h3>
+      Every question waiting for your decision is counted <b>once</b>, in one place, and shows the same number everywhere it appears: the top bar, the activity feed, the phone and the chat.
+    </td>
   </tr>
 </table>
 
-> The screenshots show the **Sample Office**, which holds fictional test data. Nothing in them is a real person's or a real company's.
+<br>
 
----
+## The tour
+
+<table>
+  <tr>
+    <td width="58%"><img src="docs/readme/shots/project-desktop-light.png" alt="A project board in light theme: to-dos with overdue dates, a four-column Card Table, contacts, documents and files, the latest activity and a month calendar"></td>
+    <td width="42%" valign="middle">
+      <h3>Every project, on one board</h3>
+      To-dos with owners and due dates. A <b>Card Table</b> in four states you can rename or hide. Contacts, documents and files, the schedule and the latest activity, side by side.
+      <br><br>
+      Drag and resize the modules, <b>Tidy</b>, <b>Fit</b>, or save a named layout and bring it back from the Layouts menu.
+    </td>
+  </tr>
+  <tr>
+    <td width="42%" valign="middle">
+      <h3>A team with names and remits</h3>
+      A chief of staff and seven directors (finance, research, quality and risk, operations, communications, growth and strategy), each with a remit, a communication style, and only the tools they have been given.
+      <br><br>
+      Bring in a specialist for one piece of work and they leave when it is finished.
+    </td>
+    <td width="58%"><img src="docs/readme/shots/team.png" alt="Settings, Team: eight colleagues: Claire, Chief of Staff; Daniel, Finance and Data Director; Emma, Research Director; Grace, Quality and Risk Director; Marcus, Operations Director; Oliver, Communications and Creative Director; Ruby, Growth and Marketing Director; Tom, Strategy Director"></td>
+  </tr>
+  <tr>
+    <td width="58%" align="center"><img src="docs/readme/shots/chat-answer.png" alt="The chat panel: asked which tasks are blocked, the chief of staff lists two blocked tasks and what each waits for; asked to review a venue contract, she says she does not have it and asks for it to be uploaded" width="62%"></td>
+    <td width="42%" valign="middle">
+      <h3>Chat beside the work</h3>
+      Open <b>Chat with Team</b> on any project and ask in plain words. The answer comes from that project's records, in the thread that asked, with who answered.
+      <br><br>
+      When it does not have something, it says so and asks for it, as here: no contract on file, so no recommendation.
+    </td>
+  </tr>
+  <tr>
+    <td width="42%" valign="middle">
+      <h3>You set how much it does alone</h3>
+      Four levels, from <b>Watch only</b> to <b>Act</b>. The things it does by itself are listed with a switch each. A question you have answered with "don't ask me again" is listed so you can take it back.
+      <br><br>
+      Deleting, spending and changing a key always wait for a person.
+    </td>
+    <td width="58%"><img src="docs/readme/shots/autonomy.png" alt="Settings, Autonomy and approvals: four levels (Watch only, Ask me first, Act then show me, Act), switches for the things the team does by itself, and the list of questions you have turned off"></td>
+  </tr>
+  <tr>
+    <td width="58%"><img src="docs/readme/shots/search.png" alt="Search for 'instructor': thirteen results across tasks, a document and a contact, filterable by kind and by project"></td>
+    <td width="42%" valign="middle">
+      <h3>Search everything</h3>
+      Tasks, documents, people, sources, the team's outputs, notes, events and chats, across every project or one, with the match highlighted. It also finds what happened on a given day.
+    </td>
+  </tr>
+  <tr>
+    <td width="42%" valign="middle">
+      <h3>Your own list</h3>
+      <b>My Tasks</b> is yours: separate from what any project has committed to and from what the team is running. Due dates, what is overdue, and what is done.
+    </td>
+    <td width="58%"><img src="docs/readme/shots/my-tasks-light.png" alt="My Tasks: a form to add a to-do with a due date, and a list of personal to-dos marked overdue"></td>
+  </tr>
+</table>
+
+<br>
+
+<p align="center"><img src="docs/readme/phones.png" alt="Four phone screens: choosing a project, a project board in dark and in light, and My Tasks, each with bottom navigation for Chat, Home, My Tasks, Activity and Search" width="100%"></p>
+<p align="center"><b>Built for the phone, not shrunk onto it.</b> The same board at 390 pixels, with bottom navigation, 44-pixel touch targets and inputs that never make iOS zoom.</p>
+
+<br>
+
+<details>
+<summary><b>Light and dark, both designed</b> (click to open)</summary>
+<br>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/readme/shots/home-light.png" alt="Choose a project, light theme"></td>
+    <td width="50%"><img src="docs/readme/shots/home-dark.png" alt="Choose a project, dark theme"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/shots/chat-with-team-light.png" alt="Project board with Chat with Team open, light theme"></td>
+    <td width="50%"><img src="docs/readme/shots/project-desktop-dark.png" alt="Project board, dark theme"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/shots/services.png" alt="Settings, Services: Google, NotebookLM, direct upload, MCP client, Notion, signed-in browser and Vikunja, each with its status"></td>
+    <td width="50%"><img src="docs/readme/shots/activity.png" alt="Activity: what needs you, what is running, and what the team did, by day"></td>
+  </tr>
+</table>
+Every state has a word as well as a colour, so nothing depends on telling green from red.
+</details>
+
+<br>
 
 ## What is in it
 
 | | |
 |---|---|
-| **Projects** | A workspace per project: to-dos, a Card Table with four states you can rename or hide, documents and files, contacts, a schedule and the latest activity. |
-| **The team** | A chief of staff and specialist colleagues, each with a remit and a communication style. They answer in the thread that asked and show who answered. |
-| **Chat** | One conversation per project, with history. Answers are released only once the team has the facts it needs. |
-| **My Tasks** | Your own list across every project: due dates, overdue items, and what is coming up. |
-| **Decisions and approvals** | Anything that needs your yes is in one list, counted once, shown the same everywhere. |
-| **Arrangement** | Drag, resize, Tidy, Reset view, Fit, presets and named layouts. A saved layout can be brought back from the Layouts menu. |
-| **Connections** | Services shows Google (Gmail, Drive and Calendar), Notion, Vikunja, MCP clients, the signed-in browser and direct upload, each with its status. |
-| **Messaging** | Slack and Telegram adapters. They translate messages in and out; they do not decide anything. |
-| **Voice** | Speak to the team and hear answers back. Degrades to text when no voice credential is set. |
-| **Undo and audit** | Changes are recorded in a ledger. Undo and the record of who did what are part of the design, not an afterthought. |
+| 🗂️ **Projects** | A workspace per project: to-dos, a Card Table, documents and files, contacts, a schedule and the latest activity, on a board you arrange. |
+| 👥 **The team** | A chief of staff and specialist directors, each with a remit, a style and only the tools they have been granted. |
+| 💬 **Chat** | One conversation per project, with history, beside the work. Answers are released only once the team has the facts it needs. |
+| ✅ **Decisions and approvals** | Everything waiting for your yes, in one list, counted once. Standing permissions you can see and withdraw. |
+| 🔎 **Search** | Across tasks, documents, people, sources, outputs, notes, events and chats; by project, by kind, by day. |
+| 📝 **My Tasks** | Your own list across every project. |
+| 🔌 **Connections** | Google (Gmail, Drive, Calendar), NotebookLM, Notion, Vikunja, MCP clients, a signed-in browser and direct upload, each with a live status. |
+| 📨 **Messaging** | Slack and Telegram. The adapters translate messages in and out; they never decide anything. |
+| 🎙️ **Voice** | Talk to the team and hear it answer. Falls back to text when no voice credential is set. |
+| ↩️ **Undo and audit** | Changes go through a ledger. Undo, and the record of who did what and why, are part of the design. |
 
----
+<br>
 
-## How it fits together
+## How it works
 
-![How Team HQ fits together: surfaces send work into one database; adapters only translate; a worker runs the team and writes results back](docs/readme/architecture.svg)
+```mermaid
+flowchart LR
+    subgraph Surfaces["Where you work"]
+        W["Web app<br/>(no build step)"]
+        P["Phone"]
+        S["Slack"]
+        T["Telegram"]
+        V["Voice"]
+    end
+    subgraph Edge["Gateways (translate only)"]
+        G["hq-api"]
+        A["Channel adapters"]
+    end
+    subgraph Core["The system"]
+        DB[("Postgres<br/>rules · ledger · offices")]
+        WK["Worker<br/>runs the team"]
+    end
+    M["Models"]
+    W & P & V --> G
+    S & T --> A
+    G --> DB
+    A --> DB
+    DB <--> WK
+    WK --> M
+    WK -->|"anything outside the office"| Q{{"Waits for your yes"}}
+```
 
-**The database is the system.** Projects, tasks, documents, decisions, approvals and the ledger live in Postgres. The surfaces, the gateways and the worker are all replaceable parts that read from and write to it. The database refuses changes that break the rules, rather than trusting each caller to check.
+**The database is the system.** Projects, tasks, documents, decisions, approvals and the ledger live in Postgres. The web app, the gateways and the worker are replaceable parts that read from it and write to it. The database refuses a change that breaks a rule rather than trusting each caller to check.
+
+<details>
+<summary><b>What happens when you ask a question</b></summary>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor You
+    participant App as Web app
+    participant API as hq-api
+    participant DB as Postgres
+    participant W as Worker
+    You->>App: "Which tasks are blocked?"
+    App->>API: the message, with your session
+    API->>DB: record the command (your office, your name)
+    DB-->>W: a job is due
+    W->>DB: read the project's tasks and documents
+    W->>W: answer, inside the answer format
+    W->>DB: write the reply to the ledger
+    DB-->>App: the reply, in the thread that asked
+    Note over W,DB: Anything that would leave the office<br/>becomes a question for you instead
+```
+</details>
 
 Three rules hold the design together:
 
-1. **Adapters translate and never decide.** A Slack or Telegram message becomes a command. What that command means is decided in one place.
-2. **Replies are released only inside the answer format.** A reply is shown only when it is wrapped in the answer format the router checks for. Working-out outside it is discarded, not shown.
+1. **Adapters translate and never decide.** A Slack or Telegram message becomes a command. What it means is decided in one place.
+2. **A reply is released only inside the answer format.** Working-out outside it is discarded, not shown.
 3. **Anything that changes the outside world waits for a person.** Sending, paying, booking and connecting accounts are never done silently.
 
----
+<br>
+
+## Built to be trusted
+
+The parts of an AI team that matter most are the ones you cannot see. This repository puts more work into those than into anything else.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>🏢 Every office is sealed</h4>
+      Each person's office is a boundary enforced in the database. A door that decides asks <b>who</b> decided and whether that person owns <b>this</b> office, and is refused otherwise (<a href="docs/adr/0082-a-door-that-decides-asks-who-decided.md">ADR-0082</a>). Proved for every deciding door on a local replica, with a person from another office as the attacker.
+    </td>
+    <td width="50%" valign="top">
+      <h4>🔒 Production is off by default</h4>
+      Holding production credentials is not permission to use them. Every script that can reach production imports a gate first, and refuses unless a person switched on read or write access for that one command. A test fails if a gate import is removed.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>🧪 Every check is shown able to fail</h4>
+      A green check proves nothing until it has gone red. The proofs break the product function on a throwaway clone, confirm the check catches it, then put it back. <b>183</b> isolated proofs run against a marked local replica that refuses to start anywhere else.
+    </td>
+    <td width="50%" valign="top">
+      <h4>🧾 Nothing ships without a source</h4>
+      A deploy or a migration needs a clean tree and a pushed commit. Every deploy and every migration is recorded in one machine-checked file, held against the migration ledger, so what is live is always known.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>🗝️ Secrets stay in the vault</h4>
+      API keys live in the Supabase Vault, never in the repository or a flat environment variable. A secret scan runs before every push.
+    </td>
+    <td width="50%" valign="top">
+      <h4>📐 Decisions are written down</h4>
+      <b>90</b> decision records explain why the system is the way it is, so a later change cannot quietly undo a choice that was made for a reason.
+    </td>
+  </tr>
+</table>
+
+<br>
 
 ## Measured, not claimed
 
-These numbers come from the repository itself at version 0.115.0.
+Counted from the repository at version 0.162.0, 4 December 2026.
 
 | What | Count |
-|---|---|
-| TypeScript source files in `src/` | 317 (about 97,000 lines) |
-| Browser modules in `web/studio/` | 79 (about 51,000 lines), no build step |
-| Database migrations, all recorded in the ledger | 869 |
-| Test files | 511 |
-| Unit tests passing | 7,687 (21 skipped) |
-| Decision records in `docs/adr/` | 84 |
-| npm scripts (checks, verifications, deploys) | 528 |
+|---|---:|
+| TypeScript source files in `src/` | **328** (about 100,800 lines) |
+| Browser modules in `web/studio/`, no build step | **78** (about 51,700 lines) |
+| Database migrations, every one recorded in the ledger | **885** |
+| Unit and regression tests passing | **8,074** in 549 files |
+| Isolated database proofs (`scripts/isolated/`) | **183** |
+| End-to-end verification suites (`scripts/verify/`) | **343** |
+| Edge functions (gateway, worker, voice, Slack, Telegram, MCP, sign-in) | **10** |
+| Decision records in `docs/adr/` | **90** |
+| Issues closed | **409** |
 
-`npm run verify` runs the core gate: lint, typecheck, the migration ledger, the full unit suite and a secret scan.
-
----
+<br>
 
 ## Honest status
 
-Team HQ is in active use and improving quickly. It is not finished, and the known problems are written down rather than hidden.
+Team HQ is in daily use and improving quickly. It is not finished, and what is wrong is written down rather than hidden.
 
 | Area | State |
 |---|---|
-| Projects, to-dos, Card Table, documents, contacts, schedule | Working |
-| Chat with the team, per project | Working; answer accuracy is the main open problem |
-| Asking before sending | Checked: a draft is shown and waits for your yes |
-| Refusing what it cannot do (bookings, payments, account connections) | Being tested in the co-work suite; not yet confirmed |
-| Arrangement, presets, Tidy, Fit | Working; a narrow window keeps a legibility floor, so some modules scroll |
-| Answers about overdue or blocked work | **Known problem.** The team has, in testing, sometimes said nothing is overdue or blocked when the records show otherwise. Tracked in [`docs/known-problems.md`](docs/known-problems.md) |
-| Voice | Built; text fallback |
-| Google, Notion, Slack, Telegram connections | Available per office; each one shows its own status in Services |
+| Projects, to-dos, Card Table, documents, contacts, schedule | 🟢 Working |
+| Asking before sending | 🟢 A draft is shown and waits for your yes |
+| Offices sealed from one another | 🟢 Enforced in the database and proved on a replica |
+| Phone layout | 🟢 Checked live at 390 and 768 pixels |
+| Chat with the team | 🟠 Working. Answer quality is the main area of work; answers about overdue and blocked work were corrected in 0.117 |
+| Reply speed | 🟠 Pickup is 0.6 s; the model call is what remains, and a faster host is being priced |
+| Voice | 🟠 Built, with a text fallback. Real-microphone acceptance is still manual |
+| Google, Notion, Slack and Telegram | 🟠 Available per office; each shows its own status in Services |
 
-If you find a case where the team's answer does not match the project, that is exactly the kind of report that moves this forward.
+The full list, with the evidence for each line, is in [`docs/known-problems.md`](docs/known-problems.md). If the team's answer ever disagrees with the project, that is exactly the report that moves this forward: [open an issue](https://github.com/granterogers/agentic.team.grant/issues/new).
 
----
+<br>
 
-## Run it
+## Built with
 
-You need Node 22 or newer and a Supabase project for your own data.
+| Layer | What |
+|---|---|
+| Interface | Hand-written HTML, CSS and JavaScript modules. No framework and no bundler, on purpose ([ADR-0002](docs/adr/), [ADR-0011](docs/adr/)) |
+| Hosting | Vercel for the page; Supabase Edge Functions (Deno) for the gateway, the worker and the adapters |
+| Data | Postgres on Supabase: row rules, the ledger, the vault, and the offices |
+| Worker | TypeScript on Node 22, running the team's jobs |
+| Tests | Vitest for units; Playwright in real Chromium at desktop and phone sizes; isolated Postgres replicas for the database proofs |
+| Cost | About £0 a month: free tiers throughout, with any paid dependency named alongside a free alternative |
+
+<br>
+
+## Run it yourself
+
+You need Node 22 or newer and, for your own data, a Supabase project.
 
 ```bash
 git clone https://github.com/granterogers/agentic.team.grant
 cd agentic.team.grant
 npm ci
-
-npm test            # the unit suite (7,687 tests)
-npm run verify      # lint, typecheck, migration ledger, tests, secret scan
 ```
 
-The studio is plain files in `web/studio/` with no build step. Serve that folder with any static server. Signing in and the data need a Supabase project; see [`docs/new-environment.md`](docs/new-environment.md) for the variables and the first commands.
+```bash
+npm test          # the unit suite
+```
 
-Deploys and production checks are behind explicit flags, so a command cannot touch production by accident. The rules are in [`docs/production-access-guard.md`](docs/production-access-guard.md).
+```bash
+npm run verify    # lint, typecheck, migration ledger, tests and a secret scan
+```
 
----
+The web app is plain files in `web/studio/`. Serve that folder with any static server. Signing in and the data need a Supabase project; [`docs/new-environment.md`](docs/new-environment.md) lists the variables and the first commands.
+
+Deploys and production checks are behind explicit flags, so no command can touch production by accident. The rules are in [`docs/production-access-guard.md`](docs/production-access-guard.md).
+
+<br>
 
 ## Read more
 
 | If you want to | Read |
 |---|---|
 | Understand the design | [`docs/architecture.md`](docs/architecture.md) and [`AI_TEAM_HQ_MASTER_SPEC.md`](AI_TEAM_HQ_MASTER_SPEC.md) |
-| See the decisions and why they were made | [`docs/adr/`](docs/adr/) (84 records) |
+| See every decision and why it was made | [`docs/adr/`](docs/adr/) |
 | See what is wrong right now | [`docs/known-problems.md`](docs/known-problems.md) |
 | See what the checks caught | [`docs/defects-fixed.md`](docs/defects-fixed.md) and [`docs/test-evidence/`](docs/test-evidence/) |
-| Start a working session | [`docs/HANDOFF.md`](docs/HANDOFF.md) |
+| Start a working session on the code | [`docs/HANDOFF.md`](docs/HANDOFF.md) |
 | Find your way around everything else | [`docs/README.md`](docs/README.md) |
 
----
+<details>
+<summary><b>How the images on this page are made</b></summary>
+<br>
+
+They are captured, not drawn. `scripts/sample/readme-shots.ts` signs in to the Sample Office (fictional data), read only, and photographs each surface at twice the screen's pixel density. It also records the walkthrough. `scripts/readme/render-hero.ts` composes the header, the phone row and the social preview from `docs/readme/src/` in the product's own fonts and colours. Run both again after a visual change and this page is current.
+</details>
+
+<br>
 
 ## Licence
 
-No licence has been chosen yet. Until one is added, all rights are reserved by the author. Ask before reusing the code.
+No licence has been chosen yet. Until one is added, all rights are reserved by the author. Please ask before reusing the code.
