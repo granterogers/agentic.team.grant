@@ -14,7 +14,10 @@
 > - **#457 closed** after the production log read. **40 stale issues closed** in triage.
 > - **#452 measured:** R16 30 of 30 grounded, contract in the prompt every time. Pooled 2 of 85, 0 of the last 72.
 >   **#444:** R18 C1/C2/C3/C5 13 of 13 with the primary failing. Real-model spend US$0.025.
-> - Worker fixes (#321, #375) are on main and NOT deployed; the worker deploy is waiting for the owner.
+> - **Worker v1149 deployed** (owner: "deploy the worker and run the rehearsal"): #321, #307 and #375 item 3 are live.
+> - **Restore rehearsal passed** (#456 closed): 8 of 8 checks, 563,868 of 563,868 rows, recorded 2026-12-04 12:55:41Z.
+>   Use `REHEARSE_BATCH_BYTES=3000000` (the runbook value): the default batch size overran the ten-minute shell limit;
+>   its SIGTERM handler dropped the scratch schema, and nothing was left behind.
 > - Gates: critical 75/75, extended 111/111 (`series-ui-browser` crashed once before any assertion, passed on rerun),
 >   unit 7970.
 > - Old local scripts `verify:chat-dock` and `verify:load-reliability` fail on clean main (no `[data-bc-board]`); they are
