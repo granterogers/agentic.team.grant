@@ -16,17 +16,10 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor, SqlExecutionError } from '../../src/db/executor.ts'
+import { SqlExecutionError } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 interface Check {
   what: string
@@ -61,8 +54,8 @@ const mkAction = async (opts: {
     status === 'not_undoable' ? 'null' : (opts.deadline ?? "app.now_utc() + interval '1 hour'")
   const row = await one(`
     insert into public.undoable_actions
-      (correlation_id, kind, description, reversal, status, undo_deadline)
-    values (gen_random_uuid(), ${lit(opts.kind ?? 'slack.post')},
+      (office_id, correlation_id, kind, description, reversal, status, undo_deadline)
+    values (app.test_office(), gen_random_uuid(), ${lit(opts.kind ?? 'slack.post')},
             'A fixture action created to exercise the undo path.',
             ${status === 'not_undoable' ? `'{}'::jsonb` : `'{"channel":"C123","ts":"1.2"}'::jsonb`},
             ${lit(status)}::public.undo_status, ${deadline})
@@ -79,10 +72,12 @@ const contested = await mkAction({})
 const CONCURRENCY = 8
 
 // Separate HTTP requests, in flight together, so these really are separate
-// database sessions racing for the same row.
+// database sessions racing for the same row. #403: one executor per racer, because
+// on a replica an executor is ONE session, which would queue the racers instead.
+const racers = await Promise.all(Array.from({ length: CONCURRENCY }, () => suiteDb()))
 const results = await Promise.all(
-  Array.from({ length: CONCURRENCY }, (_, i) =>
-    db
+  racers.map((racer, i) =>
+    racer
       .execute(
         `select app.request_undo((select ua.office_id from public.undoable_actions ua where ua.action_id = ${lit(contested)}::uuid), ${lit(contested)}::uuid, 'verify:undo', ${lit(`racer-${String(i)}`)})::text as s`,
       )
@@ -299,4 +294,5 @@ for (const c of checks) {
 const failed = checks.filter((c) => !c.passed)
 console.log(`\n${checks.length - failed.length}/${checks.length} checks passed`)
 
-if (failed.length > 0) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(failed.length > 0 ? 1 : 0)

@@ -35,17 +35,15 @@
  * that makes the free half safe.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+/*
+  #403: the probe skills, the job that uses one and every read of them are in the TEST office. teach_skill, skills_for
+  and retire_skill take an office now; the suite still called the old shapes, and its job borrowed the first active real
+  project and stayed there, cancelled, for good.
+*/
+const db = await suiteDb()
+const SUBJECT = 'app.test_office()'
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -82,7 +80,7 @@ try {
   */
   const taught = (
     await one(`
-    select app.teach_skill(
+    select app.teach_skill(${SUBJECT},
       ${lit(NAME)},
       'When Grant asks for research on a topic and there is no web reach.',
       'Search the corpus we already hold before saying anything: '
@@ -123,7 +121,7 @@ try {
   const mine = (
     await db.execute(`
       select skill_id::text as id, name, tools, missing
-        from app.skills_for(app.operator_office(),'research-director', 'office.instruction', null, 20)
+        from app.skills_for(${SUBJECT},'research-director', 'office.instruction', null, 20)
     `)
   ).rows as { id: string; name: string; tools: string[]; missing: string[] }[]
   check(
@@ -139,7 +137,7 @@ try {
   */
   const notMine = (
     await db.execute(`
-      select skill_id::text as id from app.skills_for(app.operator_office(),'finance-director', 'office.instruction', null, 20)
+      select skill_id::text as id from app.skills_for(${SUBJECT},'finance-director', 'office.instruction', null, 20)
     `)
   ).rows as { id: string }[]
   check(
@@ -155,10 +153,9 @@ try {
     (
       await one(`
         insert into public.jobs
-          (correlation_id, project_id, idempotency_key, kind, requested_by, recipient_agent)
-        select extensions.gen_random_uuid(), project_id, ${lit(`fixture-acquire-${run}`)},
-               'office.instruction', 'verify:acquire', 'research-director'
-          from public.projects where status = 'active' and not is_fixture order by slug limit 1
+          (office_id, correlation_id, idempotency_key, kind, requested_by, recipient_agent)
+        values (${SUBJECT}, extensions.gen_random_uuid(), ${lit(`fixture-acquire-${run}`)},
+                'office.instruction', 'verify:acquire', 'research-director')
         returning job_id::text as id
       `)
     ).id,
@@ -199,7 +196,7 @@ try {
 
   const grabby = (
     await one(`
-    select app.teach_skill(
+    select app.teach_skill(${SUBJECT},
       ${lit(`${NAME}-grabby`)},
       'When something needs publishing.',
       'Post it to the socials, and if there is no account, make one.',
@@ -240,7 +237,7 @@ try {
     tool.
   */
   const mayUse = (await one(
-    `select app.staff_may_use(app.operator_office(),'growth-director', 'web.search') as ok`,
+    `select app.staff_may_use(${SUBJECT},'growth-director', 'web.search') as ok`,
   )) as {
     ok?: boolean
   }
@@ -253,7 +250,7 @@ try {
   if (grabby.skill_id !== undefined && grabby.skill_id !== '') {
     const shown = (
       await db.execute(`
-        select missing from app.skills_for(app.operator_office(),'growth-director', 'office.instruction', null, 20)
+        select missing from app.skills_for(${SUBJECT},'growth-director', 'office.instruction', null, 20)
          where skill_id = ${lit(String(grabby.skill_id))}::uuid
       `)
     ).rows[0] as { missing?: string[] } | undefined
@@ -263,7 +260,7 @@ try {
       (shown?.missing ?? []).includes('web.search'),
     )
     await db.execute(`
-      select app.retire_skill(${lit(String(grabby.skill_id))}::uuid, 'verify:acquire',
+      select app.retire_skill(${SUBJECT}, ${lit(String(grabby.skill_id))}::uuid, 'verify:acquire',
         'probe skill, retired by the suite that wrote it')
     `)
   } else {
@@ -288,7 +285,7 @@ try {
     await db.execute(`delete from public.skill_uses where skill_id = ${lit(skillId)}::uuid`)
     await db
       .execute(`
-        select app.retire_skill(${lit(skillId)}::uuid, 'verify:acquire',
+        select app.retire_skill(${SUBJECT}, ${lit(skillId)}::uuid, 'verify:acquire',
           'probe skill, retired by the suite that wrote it')
       `)
       .catch(() => undefined)
@@ -306,7 +303,7 @@ try {
   for (const m of mine) {
     await db
       .execute(`
-        select app.retire_skill(${lit(m.id)}::uuid, 'verify:acquire',
+        select app.retire_skill(${SUBJECT}, ${lit(m.id)}::uuid, 'verify:acquire',
           'probe skill, retired by the suite that wrote it')
       `)
       .catch(() => undefined)

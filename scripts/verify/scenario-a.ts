@@ -48,20 +48,15 @@
  * is worse than no harness.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { HttpNotebookAdapter } from '../../src/notebook/http-adapter.ts'
 import { buildPass } from '../../src/office/pass.ts'
+import { suiteDb } from './suite-db.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const run = Date.now().toString(36)
 
-const supabase = process.env.SUPABASE_ACCESS_TOKEN
-if (supabase === undefined || supabase === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
 const ref = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
-const db = new ManagementApiExecutor(ref, supabase)
+const db = await suiteDb()
 
 const one = async (sql: string): Promise<Record<string, unknown> | undefined> =>
   (await db.execute(sql)).rows[0] as Record<string, unknown> | undefined
@@ -164,10 +159,11 @@ try {
   // trigger is AFTER INSERT, and an update would correctly do nothing.
   const document = await one(`
     insert into public.documents
-      (project_id, connector, external_ref, external_parent_ref, title, doc_type,
+      (office_id, project_id, connector, external_ref, external_parent_ref, title, doc_type,
        content, content_fingerprint, content_chars, fetched_at, added_by)
     values
-      (${lit(projectId)}::uuid, 'notebooklm',
+      ((select office_id from public.projects where project_id = ${lit(projectId)}::uuid),
+       ${lit(projectId)}::uuid, 'notebooklm',
        /*
          Labelled so the job this document starts is harness (ledger R37).
          The AFTER INSERT trigger enqueues knowledge.read_source with
@@ -407,6 +403,10 @@ try {
     )?.v ?? '',
   )
   const session = `verify-scenario-a-${run}`
+  // #403: the conversation goes through the DEPLOYED voice function, which is production; never from a replica.
+  if ((process.env.SUITE_REPLICA ?? '') !== '') {
+    throw new Error('stops here on a replica: the conversation calls the deployed voice function')
+  }
   const say = async (said: string): Promise<{ speak?: string; did?: string; status: number }> => {
     const response = await fetch(`https://${ref}.supabase.co/functions/v1/voice/turn`, {
       method: 'POST',

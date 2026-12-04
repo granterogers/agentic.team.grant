@@ -46,18 +46,15 @@
  * `announce` and this one must never reach him.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import type { Job } from '../../src/jobs/worker.ts'
 import { dequeue, runJob } from '../../src/jobs/worker.ts'
 import { buildPass } from '../../src/office/pass.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
 const projectRef = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
-const db = new ManagementApiExecutor(projectRef, token)
+const db = await suiteDb()
+/** #403: on a replica only the SQL runs. Every turn goes through the real handler, which calls a model. */
+const REPLICA = (process.env.SUITE_REPLICA ?? '') !== ''
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const one = async (sql: string): Promise<Record<string, unknown>> =>
@@ -102,11 +99,41 @@ console.log(
 )
 
 const project = await one(`
-  insert into public.projects (slug, name, purpose, status)
-  values (${lit(`fixture-compose-proof-${run}`)}, ${lit(`Compose proof ${run}`)},
+  insert into public.projects (office_id, slug, name, purpose, status)
+  values (app.test_office(), ${lit(`fixture-compose-proof-${run}`)}, ${lit(`Compose proof ${run}`)},
           'Removed at the end of this run', 'paused')
   returning project_id::text as id`)
 const projectId = String(project.id)
+/** #403: every row below is a child of the fixture project, so it is written into that project's office. */
+const OFFICE = `(select office_id from public.projects where project_id = ${lit(projectId)}::uuid)`
+
+/**
+ * #403: where a replica run ends. The command and its job are real rows in the fixture's office (asserted); the next
+ * step hands the job to the real handler, which calls a model, so the suite cancels, sweeps and stops.
+ */
+async function stopOnReplica(jobId: string): Promise<never> {
+  const job = await one(`
+    select (j.office_id = p.office_id) as same_office, j.is_fixture as f
+      from public.jobs j join public.projects p on p.project_id = j.project_id
+     where j.job_id = ${lit(jobId)}::uuid`)
+  check(
+    'on the replica: the turn became a job, in the fixture project’s own office, marked harness',
+    `same_office=${String(job.same_office)} is_fixture=${String(job.f)}`,
+    job.same_office === true && job.f === true,
+  )
+  await db.execute(`
+    update public.jobs set state = 'cancelled', finished_at = app.now_utc(),
+        state_reason = 'verify:composes replica stop'
+     where project_id = ${lit(projectId)}::uuid and state not in ('complete', 'cancelled', 'failed');
+    delete from public.documents where project_id = ${lit(projectId)}::uuid;
+    delete from public.autonomy_settings where project_id = ${lit(projectId)}::uuid;
+    update public.projects set status = 'archived' where project_id = ${lit(projectId)}::uuid;`)
+  const failed = checks.filter((c) => !c.passed).length
+  console.log(
+    `\n${String(checks.length - failed)}/${String(checks.length)} checks passed — stopped before the handler: it needs a model`,
+  )
+  process.exit(failed === 0 ? 2 : 1)
+}
 
 /*
   A LEVEL ON WHICH DOING IS PERMITTED, SET EXPLICITLY.
@@ -124,9 +151,9 @@ await db.execute(`
 
 await db.execute(`
   insert into public.documents
-    (project_id, connector, external_ref, title, content, content_fingerprint,
+    (office_id, project_id, connector, external_ref, title, content, content_fingerprint,
      content_chars, fetched_at, state)
-  values (${lit(projectId)}::uuid, 'upload', ${lit(`doc-${run}`)},
+  values (${OFFICE}, ${lit(projectId)}::uuid, 'upload', ${lit(`doc-${run}`)},
           'Onboarding handbook',
           ${lit(
             `The onboarding handbook is out of date. The ${DEEP} clause about ` +
@@ -217,8 +244,8 @@ const drive = async (jobId: string): Promise<string> => {
 const say = async (tag: string, said: string): Promise<{ jobId: string; state: string }> => {
   const command = await one(`
     insert into public.inbound_commands
-      (origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
-    values ('telegram', ${lit(`composes-${run}-${tag}`)}, 'verify-composes', ${lit(said)},
+      (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
+    values (${OFFICE}, 'telegram', ${lit(`composes-${run}-${tag}`)}, 'verify-composes', ${lit(said)},
             ${lit(`telegram:message:composes-${run}-${tag}`)}, ${lit(projectId)}::uuid)
     returning command_id::text as id`)
   const enqueued = await one(`select app.enqueue_inbound(${lit(String(command.id))}::uuid) as j`)
@@ -227,6 +254,7 @@ const say = async (tag: string, said: string): Promise<{ jobId: string; state: s
       enqueued.j ??
       '',
   )
+  if (REPLICA) await stopOnReplica(jobId)
   return { jobId, state: await drive(jobId) }
 }
 
@@ -483,8 +511,8 @@ if (childId !== '') {
 */
 const twiceCommand = await one(`
   insert into public.inbound_commands
-    (origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
-  values ('telegram', ${lit(`composes-${run}-twice`)}, 'verify-composes', ${lit(COMPOSED)},
+    (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
+  values (${OFFICE}, 'telegram', ${lit(`composes-${run}-twice`)}, 'verify-composes', ${lit(COMPOSED)},
           ${lit(`telegram:message:composes-${run}-twice`)}, ${lit(projectId)}::uuid)
   returning command_id::text as id`)
 const enqueuedTwice = await Promise.all([
@@ -507,8 +535,8 @@ check(
 */
 const otherCommand = await one(`
   insert into public.inbound_commands
-    (origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
-  values ('telegram', ${lit(`composes-${run}-other`)}, 'verify-composes',
+    (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
+  values (${OFFICE}, 'telegram', ${lit(`composes-${run}-other`)}, 'verify-composes',
           ${lit(`${COMPOSED} And separately, remind me about the kick-off.`)},
           ${lit(`telegram:message:composes-${run}-other`)}, ${lit(projectId)}::uuid)
   returning command_id::text as id`)

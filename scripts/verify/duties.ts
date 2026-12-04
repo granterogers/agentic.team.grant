@@ -54,17 +54,25 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+/*
+  #403: on the replica one session serves every call, so a refusal inside an inRollback body (begin; an error; the
+  rollback never reached) left it aborted and every later call read 25P02. The Management API discards the session
+  after each request; this does the same by rolling back after a failure.
+*/
+const base: SqlExecutor = await suiteDb()
+const db: SqlExecutor = {
+  ...base,
+  execute: async (sql: string) => {
+    try {
+      return await base.execute(sql)
+    } catch (error) {
+      await base.execute('rollback').catch(() => undefined)
+      throw error
+    }
+  },
+} as SqlExecutor
 
 let pass = 0
 let fail = 0
@@ -110,9 +118,9 @@ const makeDuty = (opts: {
   atTime?: string
 }): string => `
 insert into public.responsibilities
-  (slug, staff_id, project_id, description, job_kind, period_minutes,
+  (office_id, slug, staff_id, project_id, description, job_kind, period_minutes,
    last_run_at, enabled, at_time, created_by)
-select ${lit(slug)},
+select app.test_office(), ${lit(slug)},
        (select staff_id from public.staff where active order by slug limit 1),
        null,
        'A fixture duty, for verify:duties. Rolled back.',
@@ -420,4 +428,5 @@ ok(
 )
 
 console.log(`\n${String(pass)}/${String(pass + fail)} checks passed`)
-if (fail > 0) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(fail > 0 ? 1 : 0)

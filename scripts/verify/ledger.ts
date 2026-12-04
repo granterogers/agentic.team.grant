@@ -15,17 +15,26 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor, SqlExecutionError } from '../../src/db/executor.ts'
+import { SqlExecutionError } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+/*
+  #403: on the replica one session serves every call, so the rolled-back TRUNCATE ... CASCADE attempt below (begin; an
+  error; the rollback never reached) left it aborted and every later call read 25P02. The Management API discards the
+  session after each request; this does the same by rolling back after a failure.
+*/
+const base: SqlExecutor = await suiteDb()
+const db: SqlExecutor = {
+  ...base,
+  execute: async (sql: string) => {
+    try {
+      return await base.execute(sql)
+    } catch (error) {
+      await base.execute('rollback').catch(() => undefined)
+      throw error
+    }
+  },
+} as SqlExecutor
 
 interface Check {
   readonly layer: string
@@ -116,8 +125,8 @@ const correlation = (await db.execute('select gen_random_uuid() as id')).rows[0]
 // ---------------------------------------------------------------------------
 await db.execute(`
   with created as (
-    insert into public.projects (slug, name)
-    values ('ledger-proof-${runId}', 'Ledger proof ${runId}')
+    insert into public.projects (office_id, slug, name)
+    values (app.test_office(), 'ledger-proof-${runId}', 'Ledger proof ${runId}')
     returning project_id
   )
   -- 0067: an active project must be attached to something real, and this one
@@ -399,3 +408,5 @@ if (failed.length > 0) {
   console.error(`\n${failed.length} CHECK(S) FAILED`)
   process.exit(1)
 }
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(0)

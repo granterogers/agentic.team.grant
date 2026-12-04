@@ -23,23 +23,15 @@
  * and reporting it as a failure would teach everyone to ignore this suite.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { NotionApiError, NotionClient } from '../../src/notion/api.ts'
 import { CONNECTOR, listShared, pageText, syncNotion } from '../../src/notion/sync.ts'
 import { officeOfProject } from '../test-office.ts'
+import { suiteDb } from './suite-db.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const run = Date.now().toString(36)
 
-const supabase = process.env.SUPABASE_ACCESS_TOKEN
-if (supabase === undefined || supabase === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  supabase,
-)
+const db = await suiteDb()
 const one = async (sql: string): Promise<Record<string, unknown> | undefined> =>
   (await db.execute(sql)).rows[0] as Record<string, unknown> | undefined
 
@@ -123,8 +115,8 @@ record(
 
 const project = await one(`
   with created as (
-    insert into public.projects (slug, name, status)
-    values (${lit(`fixture-notion-${run}`)}, ${lit(`Fixture: notion ${run}`)}, 'active')
+    insert into public.projects (office_id, slug, name, status)
+    values (app.test_office(), ${lit(`fixture-notion-${run}`)}, ${lit(`Fixture: notion ${run}`)}, 'active')
     returning project_id
   ),
   attached as (
@@ -350,4 +342,5 @@ await db.execute(`
 `)
 console.log('fixtures removed.')
 
-if (failed.length > 0) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(failed.length > 0 ? 1 : 0)

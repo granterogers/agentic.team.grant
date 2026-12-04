@@ -8,15 +8,14 @@
  */
 
 import { resolveAgainstThread } from '../../src/agents/thread.ts'
-import { ManagementApiExecutor, type SqlExecutor } from '../../src/db/executor.ts'
+import type { SqlExecutor } from '../../src/db/executor.ts'
 import { dequeue, runJob } from '../../src/jobs/worker.ts'
 import { buildPass } from '../../src/office/pass.ts'
 import { ProviderRouter } from '../../src/providers/router.ts'
+import { suiteDb } from '../verify/suite-db.ts'
 
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  process.env.SUPABASE_ACCESS_TOKEN ?? '',
-)
+// #403: the thread is a harness actor, so its turns and the task it edits are in the TEST office.
+const db: SqlExecutor = await suiteDb()
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const one = async (sql: string): Promise<Record<string, unknown>> =>
   ((await db.execute(sql)).rows as Record<string, unknown>[])[0] ?? {}
@@ -50,8 +49,8 @@ const say = async (text: string): Promise<string> => {
     (
       await one(`
         insert into public.inbound_commands
-          (origin_channel, origin_ref, actor, instruction, dedupe_key)
-        values ('teamhq', ${lit(`${THREAD}:${String(n)}`)}, ${lit(`verify-urg-${run}`)},
+          (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key)
+        values (app.test_office(), 'teamhq', ${lit(`${THREAD}:${String(n)}`)}, ${lit(`verify-urg-${run}`)},
                 ${lit(text)}, ${lit(`teamhq:message:${THREAD}_${String(n)}`)})
         returning command_id::text as v`)
     ).v ?? '',
@@ -94,7 +93,7 @@ await say('Morning — what is on my list?')
 
 const made = (
   await one(`
-  select app.my_task_add(${lit(`Ring the caterers ${run}`)},
+  select app.my_task_add(p_office => app.test_office(), p_title => ${lit(`Ring the caterers ${run}`)},
     p_due_on => (current_date + 5)) ->> 'id' as v`)
 ).v
 console.log(`\n  (he adds "Ring the caterers ${run}" himself, due in five days)`)
@@ -123,3 +122,5 @@ console.log(
 
 await db.execute(`delete from public.tasks where title ilike ${lit(`%${run}%`)}`)
 await db.execute(`delete from public.inbound_commands where origin_ref like ${lit(`${THREAD}:%`)}`)
+// An exit: a replica session stays open and would hold the process (#403).
+process.exit(0)

@@ -49,7 +49,9 @@ if ((process.env.SUITE_REPLICA ?? '') !== '') {
     into production's database whatever this process is connected to, and talks to the real bot. Refused rather than
     half-run against two databases at once.
   */
-  console.error('verify:telegram drives the deployed webhook and the real bot; it cannot run on a replica')
+  console.error(
+    'verify:telegram drives the deployed webhook and the real bot; it cannot run on a replica',
+  )
   process.exit(2)
 }
 

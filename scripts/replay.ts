@@ -63,20 +63,15 @@
 
 import '../src/safety/require-production-checks.ts'
 import { writeFileSync } from 'node:fs'
-import { ManagementApiExecutor } from '../src/db/executor.ts'
 import { direction, makeComparer } from '../src/eval/judge.ts'
 import type { Job } from '../src/jobs/worker.ts'
 import { dequeue, runJob } from '../src/jobs/worker.ts'
 import { buildPass } from '../src/office/pass.ts'
 import { ProviderRouter } from '../src/providers/router.ts'
+import { suiteDb } from './verify/suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
 const projectRef = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
-const db = new ManagementApiExecutor(projectRef, token)
+const db = await suiteDb()
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const one = async (sql: string): Promise<Record<string, unknown>> =>
@@ -326,9 +321,10 @@ for (const [i, orig] of corpus.entries()) {
   try {
     const made = await one(`
       insert into public.jobs
-        (correlation_id, project_id, idempotency_key, kind, requested_by, priority,
+        (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority,
          announce, pinned_config, intent_class)
-      values (gen_random_uuid(),
+      -- #403: the replay is in the original job's office, beside the project it borrows.
+      values (app.job_office(${lit(orig.job_id)}::uuid), gen_random_uuid(),
               ${orig.project_id === null ? 'null' : `${lit(orig.project_id)}::uuid`},
               ${lit(`replay-${run}-${String(i)}`)}, 'office.instruction', ${lit(MINE)}, 100,
               false, ${lit(JSON.stringify(payload))}::jsonb,
@@ -664,3 +660,5 @@ console.log('  report: docs/testing/replay.md')
 */
 if (!hygienic) process.exit(1)
 if (unscoreable === results.length) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(0)

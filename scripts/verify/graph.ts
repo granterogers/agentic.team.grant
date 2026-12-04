@@ -29,17 +29,11 @@
  *     and is indistinguishable from a rich graph if you only count rows.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
+// On a replica the deployed hq-api is production's, and the replica's fixture ids mean nothing there (#403).
+const replica = (process.env.SUITE_REPLICA ?? '') !== ''
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -121,9 +115,10 @@ try {
       (
         await one(`
           insert into public.documents
-            (project_id, connector, external_ref, title, doc_type, content,
+            (office_id, project_id, connector, external_ref, title, doc_type, content,
              content_fingerprint, content_chars, fetched_at, origin${extra === '' ? '' : `, ${extra.split('=')[0]}`})
-          values (${lit(projectId)}::uuid, 'upload', ${lit(`${SLUG}-${title}`)},
+          values ((select office_id from public.projects where project_id = ${lit(projectId)}::uuid),
+                  ${lit(projectId)}::uuid, 'upload', ${lit(`${SLUG}-${title}`)},
                   ${lit(title)}, 'note', 'body',
                   encode(extensions.digest(${lit(`${SLUG}-${title}`)}, 'sha256'), 'hex'),
                   4, app.now_utc(), 'source'${extra === '' ? '' : `, ${extra.split('=').slice(1).join('=')}`})
@@ -361,7 +356,13 @@ try {
       )
     ).v ?? '',
   )
-  if (hqToken !== '') {
+  if (replica) {
+    check(
+      'the relations section answers over HTTP',
+      'NOT CHECKED on a replica — the deployed function is production',
+      false,
+    )
+  } else if (hqToken !== '') {
     const base = `https://${process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'}.supabase.co/functions/v1/hq-api`
     const r = await fetch(`${base}?section=relations&kind=document&id=${original}`, {
       headers: { Authorization: `Bearer ${hqToken}` },

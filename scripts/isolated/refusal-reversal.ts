@@ -31,7 +31,9 @@ const check = (what: string, ok: boolean, detail: string) => {
 }
 const json = (v: unknown) => (typeof v === 'string' ? JSON.parse(v) : v) as Record<string, unknown>
 const OPTS = ['Yes, do it', 'No, leave it']
-const project = async (label: string, office = 'app.test_office()'): Promise<string> => {
+// 1137: these are the operator's own projects, answered and taken back by him, so they are in his office on this replica
+// (a person answers only in the office that is theirs).
+const project = async (label: string, office = 'app.operator_office()'): Promise<string> => {
   const id = String(
     json(
       (
@@ -90,7 +92,9 @@ const verdict = async (p: string, fp: string, j?: string) =>
   })
 const refusalsListed = async () =>
   (
-    json((await one(`select app.active_refusals(app.test_office())::text as r`)).r) as unknown as {
+    json(
+      (await one(`select app.active_refusals(app.operator_office())::text as r`)).r,
+    ) as unknown as {
       id: string
     }[]
   ).map((r) => r.id)
@@ -197,7 +201,7 @@ await answer(bB, 'No, leave it')
   const b = await ask(p3, j, fp)
   await answer(b, 'No, leave it')
   await db.execute(
-    `select app.grant_standing(app.test_office(), 'notebook.write', ${lit(p3)}::uuid, 'reversal proof', 'grant', null)`,
+    `select app.grant_standing(app.operator_office(), 'notebook.write', ${lit(p3)}::uuid, 'reversal proof', 'grant', null)`,
   )
   const withStanding = await verdict(p3, fp, await job(p3))
   check(

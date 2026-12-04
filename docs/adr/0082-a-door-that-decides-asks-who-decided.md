@@ -44,3 +44,18 @@ name, the anti-pattern 0608 removed for `'grant'`.
   - the `'grant'` fallbacks in `app.ci_reserve` and `project_restore`;
   - the `'grant'` fallback for `learnedBy` in `src/handlers/instruction.ts` (a job with no requester recorded). On
     any office but the operator's, that fallback is now refused rather than written under the wrong name.
+
+## Addendum: 1137 (4 December 2026)
+
+Three doors still asked only `app.authority_refusal` (whether the principal is known, and whether a test principal is on
+test traffic). They did not ask whether that person is the person **this** office belongs to:
+
+- `public.hq_grant_standing`;
+- `public.hq_revoke_standing`;
+- `app.hq_answer_blocker`, both of its checks.
+
+This was proved on a replica: a person of another office could give and take away a standing yes, and answer a
+question, in the operator's office. The gateway names the office from the session, so nobody could reach this through
+it. Migration 1137 makes all three ask `app.office_authority_refusal`, like every other deciding door.
+`scripts/isolated/authority-setters-390.ts` covers each of them (182 checks). It went red without 1137 (177/182) and has
+its own sabotage control.

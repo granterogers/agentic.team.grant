@@ -34,7 +34,10 @@ race() {
   local b=${ids% *} j=${ids#* }
   # 0608: the candidate takes who is answering as a third argument; the control
   # ("base") is the schema BEFORE that existed and takes two.
+  # 1137: a person answers only in the office that is theirs, so in the office model the answer comes from the test
+  # office's own principal (a test principal deciding test traffic), not from 'grant'.
   local who="'Yes'"; [ "$tpl" = base ] || who="'Yes','grant'"
+  [ "$tpl" != base ] && [ "$office" = t ] && who="'Yes',app.office_actor(app.test_office())"
   # The parent is deliberately left QUEUED. This used to cancel it "as a fixture", which stops nothing (a replica has no
   # worker) and which the current product answers correctly by starting NOTHING from a cancelled parent
   # (started: 0), so with it the post run counted 0 children and read as the race fixed for the wrong reason.

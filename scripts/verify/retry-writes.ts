@@ -16,12 +16,9 @@
  *     the idempotency cannot swallow a genuine second request
  */
 import { readFileSync } from 'node:fs'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  process.env.SUPABASE_ACCESS_TOKEN ?? '',
-)
+const db = await suiteDb()
 const i = process.argv.indexOf('--with')
 const migration = i === -1 ? '' : readFileSync(String(process.argv[i + 1]), 'utf8')
 
@@ -37,20 +34,36 @@ begin
     merges the same title asked twice in one conversation within ten minutes
     (ledger R18), which is a different property with its own check below.
   */
-  select c.job_id into j1 from public.inbound_commands c
-   where c.job_id is not null and app.harness_job(c.job_id) order by c.received_at desc limit 1;
-  select c.job_id into j2 from public.inbound_commands c
-   where c.job_id is not null and app.harness_job(c.job_id)
-     and split_part(c.origin_ref, ':', 1) <> (select split_part(origin_ref, ':', 1) from public.inbound_commands where job_id = j1)
-   order by c.received_at desc limit 1;
+  /*
+    #403: the suite makes its own two harness conversations and fixture project, in the TEST office (rolled back with
+    the rest). It borrowed the most recent harness conversations and any unarchived fixture project before, from any
+    office; where there were none (a fresh replica) every job was null. The fixtures are asserted below.
+  */
+  with np as (
+    insert into public.projects (office_id, slug, name, status)
+    values (app.test_office(), 'fixture-retrywrites-' || left(md5(random()::text), 10), 'Fixture for retry-writes', 'active')
+    returning project_id
+  )
+  insert into public.project_attachments (project_id, connector, external_ref, display_name, role)
+  select project_id, 'upload', 'fixture-retrywrites', 'Fixture uploads', 'source' from np
+  returning project_id into p;
+  insert into public.inbound_commands (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, received_at, project_id)
+    values (app.test_office(), 'telegram', 'verify-retrywrites-a:1', 'verify-retrywrites', 'Put the subject on my list',
+            'telegram:verify:retrywrites-a-' || md5(random()::text), app.now_utc() - interval '1 minute', p)
+    returning command_id into c3;
+  j1 := (app.enqueue_inbound(c3) ->> 'job_id')::uuid;
+  insert into public.inbound_commands (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, received_at, project_id)
+    values (app.test_office(), 'telegram', 'verify-retrywrites-b:1', 'verify-retrywrites', 'Add the subject for me',
+            'telegram:verify:retrywrites-b-' || md5(random()::text), app.now_utc() - interval '1 minute', p)
+    returning command_id into c3;
+  j2 := (app.enqueue_inbound(c3) ->> 'job_id')::uuid;
   /* A second turn of j1's conversation, so the R18 property has a subject. */
-  insert into public.inbound_commands (origin_channel, origin_ref, actor, instruction, dedupe_key, received_at, project_id, subject)
-    select origin_channel, split_part(origin_ref, ':', 1) || ':again', actor, instruction,
+  insert into public.inbound_commands (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, received_at, project_id, subject)
+    select office_id, origin_channel, split_part(origin_ref, ':', 1) || ':again', actor, instruction,
            origin_channel || ':verify:retrywrites-' || md5(random()::text), app.now_utc(), project_id, subject
       from public.inbound_commands where job_id = j1
     returning command_id into c3;
   j3 := (app.enqueue_inbound(c3) ->> 'job_id')::uuid;
-  select project_id into p from public.projects where is_fixture and status <> 'archived' limit 1;
   a := app.my_task_add(p_office => app.test_office(), p_title => 'verify retry-writes subject', p_job => j1);
   b := app.my_task_add(p_office => app.test_office(), p_title => 'Verify Retry-Writes subject ', p_job => j1);
   c := app.my_task_add(p_office => app.test_office(), p_title => 'verify retry-writes subject', p_job => j2);
@@ -58,6 +71,8 @@ begin
   d := app.task_add(p_office => app.test_office(), p_project => p, p_title => 'verify retry-writes project', p_job => j1);
   e := app.task_add(p_office => app.test_office(), p_project => p, p_title => 'verify retry-writes project', p_job => j1);
   raise exception 'RESULT %', jsonb_build_object(
+    'fixtures', j1 is not null and j2 is not null and j3 is not null and p is not null
+                and app.harness_job(j1) and app.harness_job(j2) and app.harness_job(j3),
     'personal_same_job', (a->>'id') = (b->>'id'),
     'personal_other_job_distinct', (a->>'id') <> (c->>'id'),
     'same_conversation_repeat', (f->>'id') = (a->>'id') and (f->>'repeated') = 'true',
@@ -82,6 +97,10 @@ try {
 }
 
 const checks: [string, boolean][] = [
+  [
+    'the three harness jobs and the fixture project exist (the checks below are about something)',
+    result.fixtures === true,
+  ],
   ['my_task_add: the same job asking twice gets one task', result.personal_same_job === true],
   ['my_task_add: one row for the job, not two', Number(result.personal_rows_for_job) === 1],
   [

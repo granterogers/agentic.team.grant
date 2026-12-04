@@ -29,17 +29,9 @@
  * to delete.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -75,12 +67,14 @@ try {
     (
       await one(`
         insert into public.jobs
-          (correlation_id, project_id, idempotency_key, kind, requested_by, priority,
+          (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority,
            state, recipient_agent, finished_at)
         -- jobs_finished_iff_terminal: a complete job HAS a finish time. The
         -- constraint is right and the omission was mine. No backticks in this
         -- comment either: it is inside a template literal.
-        values (gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(`verify:import:${run}`)},
+        -- #403: the job is in its fixture project's office.
+        values ((select office_id from public.projects where project_id = ${lit(projectId)}::uuid),
+                gen_random_uuid(), ${lit(projectId)}::uuid, ${lit(`verify:import:${run}`)},
                 'research', ${lit(`verify:import:${run}`)}, 100, 'complete', 'research-director',
                 app.now_utc())
         returning job_id::text as id

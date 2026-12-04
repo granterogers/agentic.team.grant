@@ -254,19 +254,20 @@ check(
   sees it as due; the claim under test (a PERMITTED delivery reaches the
   transport) does not need it to run.
 */
-const realEnq = (
+const realEnq =
   /*
     #403: one DO block, then the read. The enqueue's result came back from the statement BEFORE the hold only where
     the transport returned that one; a session connection returns the last statement's rows.
   */
-  await one(`do $hold$ begin
+  (
+    await one(`do $hold$ begin
     perform app.enqueue_inbound(${lit(String(realCmd.id))}::uuid);
     update public.jobs set announce = false, not_before = app.now_utc() + interval '1 day'
      where pinned_config ->> 'command_id' = ${lit(String(realCmd.id))};
   end $hold$;
   select jsonb_build_object('job_id', job_id) as v from public.jobs
    where pinned_config ->> 'command_id' = ${lit(String(realCmd.id))}`)
-).v as { job_id?: string } | string
+  ).v as { job_id?: string } | string
 const realJob = String(
   (typeof realEnq === 'string' ? (JSON.parse(realEnq) as { job_id?: string }) : realEnq).job_id ??
     '',

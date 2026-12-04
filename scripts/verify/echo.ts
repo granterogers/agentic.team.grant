@@ -40,19 +40,13 @@
  * loop-prevention rule that works by comparing text would fail exactly there.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { computeSignature } from '../../src/slack/signature.ts'
 import { testOrigins } from './lib/test-origin.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
+// On a replica the slack-events endpoint is production's: the suite stops before the first post (#403).
+const replica = (process.env.SUITE_REPLICA ?? '') !== ''
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -87,7 +81,7 @@ const signingSecret = String(
     )
   ).v ?? '',
 )
-if (signingSecret === '') {
+if (signingSecret === '' && !replica) {
   console.error('no slack.signing_secret in the vault — run npm run deploy:slack')
   process.exit(2)
 }
@@ -125,11 +119,27 @@ const commandsFor = async (slackTs: string): Promise<number> =>
   office picks them up and answers them for real. That is exactly what
   `verify:addressing` was doing to 43 jobs before anybody noticed.
 */
+// #403: a harness subject, so it belongs to the TEST office.
 await db.execute(`
-  insert into public.subject_identities (subject, origin_channel, actor, note)
-  values ('verify-echo', 'slack', ${lit(HUMAN)}, 'verify:echo harness traffic (#203)')
+  insert into public.subject_identities (office_id, subject, origin_channel, actor, note)
+  values (app.test_office(), 'verify-echo', 'slack', ${lit(HUMAN)}, 'verify:echo harness traffic (#203)')
   on conflict do nothing
 `)
+
+if (replica) {
+  const mapped = await num(
+    `select count(*)::int as n from public.subject_identities
+      where origin_channel = 'slack' and actor = ${lit(HUMAN)} and subject = 'verify-echo' and office_id = app.test_office()`,
+  )
+  console.log(
+    `  ${mapped === 1 ? 'ok  ' : 'FAIL'} the harness Slack user is mapped in the test office — ${String(mapped)} row(s)`,
+  )
+  console.log(`  test origins released: ${String(await origins.release())}`)
+  console.log(
+    'stops here on the replica: the rest posts to the deployed slack-events function (production)',
+  )
+  process.exit(mapped === 1 ? 3 : 1)
+}
 
 try {
   console.log('\na message arrives once')

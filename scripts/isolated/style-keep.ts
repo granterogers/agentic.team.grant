@@ -38,10 +38,12 @@ const check = (name: string, ok: boolean, detail = ''): void => {
   if (!ok) failed += 1
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail === '' ? '' : ` - ${detail}`}`)
 }
-const OFFICE = String((await q('select app.test_office()::text o'))[0]?.o)
-const OTHER = String(
-  (await q(`select office_id::text o from public.offices where kind = 'person' limit 1`))[0]?.o,
-)
+// 1137: the operator's own conversation, answered by him, so it is in his office on this replica (a person answers only
+// in the office that is theirs).
+const OFFICE = String((await q('select app.operator_office()::text o'))[0]?.o)
+// Another office than OFFICE, whatever OFFICE is (it was "the first person office", which is now OFFICE itself).
+const OTHER = String((await q('select app.test_office()::text o'))[0]?.o)
+if (OTHER === OFFICE) throw new Error('style-keep needs two different offices')
 const run = Math.random().toString(36).slice(2, 8)
 const handler = instructionHandler({
   db,
@@ -386,12 +388,12 @@ try {
   )
   const granted = (
     await q(
-      `select count(distinct staff_slug)::int n from public.staff_tools where tool = 'style.save' and office_id = ${lit(OTHER)}::uuid`,
+      `select count(distinct staff_slug)::int n from public.staff_tools where tool = 'style.save' and office_id = ${lit(OFFICE)}::uuid`,
     )
   )[0]
   const holders = (
     await q(
-      `select count(distinct staff_slug)::int n from public.staff_tools where tool = 'db.read' and office_id = ${lit(OTHER)}::uuid`,
+      `select count(distinct staff_slug)::int n from public.staff_tools where tool = 'db.read' and office_id = ${lit(OFFICE)}::uuid`,
     )
   )[0]
   check(

@@ -11,32 +11,33 @@
  * true, and everything is cancelled in teardown.
  */
 
-import { ManagementApiExecutor, type SqlExecutor } from '../../src/db/executor.ts'
+import type { SqlExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from '../verify/suite-db.ts'
 
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  process.env.SUPABASE_ACCESS_TOKEN ?? '',
-)
+const db: SqlExecutor = await suiteDb()
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
-const one = async (sql: string): Promise<Record<string, unknown>> =>
-  ((await db.execute(sql)).rows as Record<string, unknown>[])[0] ?? {}
+const one = async (sql: string, on: SqlExecutor = db): Promise<Record<string, unknown>> =>
+  ((await on.execute(sql)).rows as Record<string, unknown>[])[0] ?? {}
 
 const run = Date.now().toString(36)
 const AT_ONCE = 8
+/*
+  #403: one session per racer. The replica executor is one session per suiteDb(), and eight calls on one session are
+  queued, not concurrent.
+*/
+const racers: SqlExecutor[] = []
+for (let i = 0; i < AT_ONCE; i += 1) racers.push(await suiteDb())
 
-const project = String(
-  (
-    await one(`select project_id::text as v from public.projects
-                where status = 'active' and not is_fixture
-                  and slug <> 'unnamed' order by updated_at desc limit 1`)
-  ).v ?? '',
-)
+/*
+  #403: the parent is a harness job in the TEST office with no project. It borrowed the most recently updated real
+  project before, and the cancelled parent and its children stayed in that project for good.
+*/
 const parent = String(
   (
     await one(`
-      insert into public.jobs (correlation_id, project_id, idempotency_key, kind,
+      insert into public.jobs (office_id, correlation_id, idempotency_key, kind,
                                requested_by, priority, state)
-      values (extensions.gen_random_uuid(), ${lit(project)}::uuid,
+      values (app.test_office(), extensions.gen_random_uuid(),
               ${lit(`verify-race-${run}`)}, 'office.instruction',
               ${lit(`teamhq:verify-race-${run}`)}, 10, 'queued')
       returning job_id::text as v`)
@@ -48,9 +49,10 @@ console.log(`\n#316 — ${String(AT_ONCE)} equivalent requests at once (run ${ru
 const REQUEST = 'Write me a PDF report on where the Legacy Coaching Course is'
 const began = Date.now()
 const answers = await Promise.all(
-  Array.from({ length: AT_ONCE }, async () => {
+  racers.map(async (racer) => {
     const r = await one(
       `select app.enqueue_child_once(app.job_office(${lit(parent)}::uuid), ${lit(parent)}::uuid, 'artifact.report', ${lit(REQUEST)}) as v`,
+      racer,
     )
     const v = r.v
     return (typeof v === 'string' ? JSON.parse(v) : v) as { job_id?: string; created?: boolean }
@@ -141,3 +143,6 @@ await db.execute(`
     state_reason = 'race probe teardown'
    where (job_id = ${lit(parent)}::uuid or parent_job_id = ${lit(parent)}::uuid)
      and state not in ('complete', 'cancelled', 'failed')`)
+
+// An exit either way, and one that carries the verdict: replica sessions stay open and would hold the process (#403).
+process.exit(clean && Number(together.made) === 1 ? 0 : 1)

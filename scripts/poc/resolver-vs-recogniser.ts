@@ -13,14 +13,13 @@
 
 import { personalTaskChange } from '../../src/agents/mine.ts'
 import { resolveAgainstThread } from '../../src/agents/thread.ts'
-import { ManagementApiExecutor, type SqlExecutor } from '../../src/db/executor.ts'
+import type { SqlExecutor } from '../../src/db/executor.ts'
 import { buildPass } from '../../src/office/pass.ts'
 import { ProviderRouter } from '../../src/providers/router.ts'
+import { suiteDb } from '../verify/suite-db.ts'
 
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  process.env.SUPABASE_ACCESS_TOKEN ?? '',
-)
+// #403: the thread is a harness actor, so its job and its turns are in the TEST office.
+const db: SqlExecutor = await suiteDb()
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const one = async (sql: string): Promise<Record<string, unknown>> =>
   ((await db.execute(sql)).rows as Record<string, unknown>[])[0] ?? {}
@@ -67,9 +66,9 @@ const FRAGMENTS = ['Make that urgent', 'Actually make that Monday', 'Call it Rin
 const firstJob = String(
   (
     await one(`
-      insert into public.jobs (correlation_id, project_id, idempotency_key, kind,
+      insert into public.jobs (office_id, correlation_id, project_id, idempotency_key, kind,
                                requested_by, state, announce, finished_at)
-      values (extensions.gen_random_uuid(), null, ${lit(`poc-res-${run}`)},
+      values (app.test_office(), extensions.gen_random_uuid(), null, ${lit(`poc-res-${run}`)},
               'office.instruction', ${lit(`teamhq:verify-res-${run}`)}, 'complete', false,
               app.now_utc())
       returning job_id::text as v`)
@@ -77,8 +76,8 @@ const firstJob = String(
 )
 await db.execute(`
   insert into public.inbound_commands
-    (origin_channel, origin_ref, actor, instruction, dedupe_key, job_id)
-  values ('teamhq', ${lit(`${THREAD}:1`)}, ${lit(`verify-res-${run}`)},
+    (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, job_id)
+  values (app.job_office(${lit(firstJob)}::uuid), 'teamhq', ${lit(`${THREAD}:1`)}, ${lit(`verify-res-${run}`)},
           ${lit(HISTORY[0] ?? '')}, ${lit(`teamhq:poc:${THREAD}_one`)},
           ${lit(firstJob)}::uuid)`)
 await db.execute(`
@@ -90,8 +89,8 @@ for (const fragment of FRAGMENTS) {
     (
       await one(`
         insert into public.inbound_commands
-          (origin_channel, origin_ref, actor, instruction, dedupe_key)
-        values ('teamhq', ${lit(`${THREAD}:${fragment.slice(0, 6)}`)},
+          (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key)
+        values (app.job_office(${lit(firstJob)}::uuid), 'teamhq', ${lit(`${THREAD}:${fragment.slice(0, 6)}`)},
                 ${lit(`verify-res-${run}`)}, ${lit(fragment)},
                 ${lit(
                   `teamhq:poc:${THREAD}_${fragment
@@ -125,3 +124,5 @@ await db.execute(`delete from public.outputs where job_id = ${lit(firstJob)}::uu
 await db.execute(`
   update public.jobs set state = 'cancelled', state_reason = 'poc teardown'
    where job_id = ${lit(firstJob)}::uuid`)
+// An exit: a replica session stays open and would hold the process (#403).
+process.exit(0)

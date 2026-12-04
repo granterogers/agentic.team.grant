@@ -14,17 +14,28 @@
  *     prove were broken they would store a command, and the suite says so and cancels it - nothing reaches a person;
  *   - rows modelling a message that reached a chat are deleted at the end; the CI ledger is asked and released.
  */
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { fingerprint } from '../../src/jobs/checkpoint.ts'
 import { computeSignature } from '../../src/slack/signature.ts'
 import { officeOfProject, personOffice } from '../test-office.ts'
 import { harnessSession } from './lib/harness-session.ts'
 import { officeKey } from './lib/sign-in.ts'
 import { testOrigins } from './lib/test-origin.ts'
+import { suiteDb } from './suite-db.ts'
 
+/*
+  #403: this suite cannot run on a replica. Its setup signs in to the deployed auth, reads the project's API keys from
+  the Management API, and every conversation it holds enters through the deployed telegram-webhook and slack-events,
+  so even its SQL sections stand on a job only production can make. It stops here rather than reach production.
+*/
+if ((process.env.SUITE_REPLICA ?? '') !== '') {
+  console.log(
+    'verify:final-audit-live drives the deployed functions and cannot run on a replica — not run',
+  )
+  process.exit(2)
+}
 const ref = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
 const token = process.env.SUPABASE_ACCESS_TOKEN ?? ''
-const db = new ManagementApiExecutor(ref, token)
+const db = await suiteDb()
 const base = `https://${ref}.supabase.co`
 const lit = (v: string) => `'${v.replace(/'/g, "''")}'`
 const one = async (sql: string) => (await db.execute(sql)).rows[0] as Record<string, unknown>
@@ -399,7 +410,7 @@ try {
     const sys = String(
       (
         await one(
-          `insert into public.jobs (kind, requested_by, project_id, idempotency_key, correlation_id, not_before) values ('verify.ask', ${lit(`duty:final-audit-${run}`)}, ${lit(project)}::uuid, ${lit(`faudit-${run}`)}, gen_random_uuid(), now() + interval '1 day') returning job_id::text as id`,
+          `insert into public.jobs (office_id, kind, requested_by, project_id, idempotency_key, correlation_id, not_before) values ((select office_id from public.projects where project_id = ${lit(project)}::uuid), 'verify.ask', ${lit(`duty:final-audit-${run}`)}, ${lit(project)}::uuid, ${lit(`faudit-${run}`)}, gen_random_uuid(), now() + interval '1 day') returning job_id::text as id`,
         )
       ).id,
     )
@@ -434,7 +445,7 @@ try {
     const trig = String(
       (
         await one(
-          `insert into public.jobs (kind, requested_by, project_id, idempotency_key, correlation_id, not_before) values ('verify.ask', ${lit(`trigger:final-audit-${run}`)}, ${lit(project)}::uuid, ${lit(`faudit-t-${run}`)}, gen_random_uuid(), now() + interval '1 day') returning job_id::text as id`,
+          `insert into public.jobs (office_id, kind, requested_by, project_id, idempotency_key, correlation_id, not_before) values ((select office_id from public.projects where project_id = ${lit(project)}::uuid), 'verify.ask', ${lit(`trigger:final-audit-${run}`)}, ${lit(project)}::uuid, ${lit(`faudit-t-${run}`)}, gen_random_uuid(), now() + interval '1 day') returning job_id::text as id`,
         )
       ).id,
     )
@@ -480,7 +491,7 @@ try {
     const pid = String(
       (
         await one(
-          `insert into public.projects (name, slug, status) values (${lit(`Fixture final audit ${run}`)}, ${lit(slug)}, 'paused') returning project_id::text as id`,
+          `insert into public.projects (office_id, name, slug, status) values (app.test_office(), ${lit(`Fixture final audit ${run}`)}, ${lit(slug)}, 'paused') returning project_id::text as id`,
         )
       ).id,
     )
@@ -586,7 +597,7 @@ try {
       String(
         (
           await one(
-            `insert into public.blockers (project_id, job_id, requested_action, why_needed, consequences_of_delay, approval_options, originating_agent, work_can_continue, decline_option) values (${lit(project)}::uuid, ${lit(job)}::uuid, ${lit(`Final audit ${what} ${run}`)}, 'final-audit-live fixture', 'nothing happens until answered', array['Yes','No'], 'chief-of-staff', false, 'No') returning blocker_id::text as id`,
+            `insert into public.blockers (office_id, project_id, job_id, requested_action, why_needed, consequences_of_delay, approval_options, originating_agent, work_can_continue, decline_option) values (app.job_office(${lit(job)}::uuid), ${lit(project)}::uuid, ${lit(job)}::uuid, ${lit(`Final audit ${what} ${run}`)}, 'final-audit-live fixture', 'nothing happens until answered', array['Yes','No'], 'chief-of-staff', false, 'No') returning blocker_id::text as id`,
           )
         ).id,
       )
@@ -598,7 +609,7 @@ try {
       const d = String(
         (
           await one(
-            `insert into public.deliveries (channel, dedupe_key, account_ref, target_ref, purpose, job_id, state, lease_expires_at, sent_at, message_ref) values ('telegram', ${lit(`final-audit-live-${crypto.randomUUID()}`)}, coalesce(app.command_account((select ic.office_id from public.inbound_commands ic where ic.command_id = ${lit(String(root.command))}::uuid), ${lit(String(root.command))}::uuid), 'final-audit-live'), ${lit(chat)}, 'blocker', ${lit(job)}::uuid, 'sent', app.now_utc() + interval '1 hour', app.now_utc(), ${lit(String(n))}) returning delivery_id::text as id`,
+            `insert into public.deliveries (office_id, channel, dedupe_key, account_ref, target_ref, purpose, job_id, state, lease_expires_at, sent_at, message_ref) values (app.job_office(${lit(job)}::uuid), 'telegram', ${lit(`final-audit-live-${crypto.randomUUID()}`)}, coalesce(app.command_account((select ic.office_id from public.inbound_commands ic where ic.command_id = ${lit(String(root.command))}::uuid), ${lit(String(root.command))}::uuid), 'final-audit-live'), ${lit(chat)}, 'blocker', ${lit(job)}::uuid, 'sent', app.now_utc() + interval '1 hour', app.now_utc(), ${lit(String(n))}) returning delivery_id::text as id`,
           )
         ).id,
       )
@@ -683,7 +694,7 @@ try {
     const q = String(
       (
         await one(
-          `insert into public.blockers (project_id, job_id, requested_action, why_needed, consequences_of_delay, approval_options, originating_agent, work_can_continue, action_fingerprint, decline_option) values (${lit(project)}::uuid, ${lit(ja)}::uuid, ${lit(`Final audit effect ${run}`)}, 'final-audit-live fixture', 'nothing', array['Yes, do it','No, leave it'], 'chief-of-staff', false, ${lit(fp)}, 'No, leave it') returning blocker_id::text as id`,
+          `insert into public.blockers (office_id, project_id, job_id, requested_action, why_needed, consequences_of_delay, approval_options, originating_agent, work_can_continue, action_fingerprint, decline_option) values (app.job_office(${lit(ja)}::uuid), ${lit(project)}::uuid, ${lit(ja)}::uuid, ${lit(`Final audit effect ${run}`)}, 'final-audit-live fixture', 'nothing', array['Yes, do it','No, leave it'], 'chief-of-staff', false, ${lit(fp)}, 'No, leave it') returning blocker_id::text as id`,
         )
       ).id,
     )
@@ -976,8 +987,8 @@ try {
         )
         const stepQ = String(
           (
-            await one(`insert into public.blockers (project_id, job_id, requested_action, why_needed, consequences_of_delay, approval_options, decline_option, originating_agent, work_can_continue)
-              values ((select project_id from public.jobs where job_id = ${lit(kid.id)}::uuid), ${lit(kid.id)}::uuid, 'Write the summary into Notion', 'final-audit-live fixture', 'nothing', array['Yes, do it','No, leave it'], 'No, leave it', 'chief-of-staff', false) returning blocker_id::text as id`)
+            await one(`insert into public.blockers (office_id, project_id, job_id, requested_action, why_needed, consequences_of_delay, approval_options, decline_option, originating_agent, work_can_continue)
+              values (app.job_office(${lit(kid.id)}::uuid), (select project_id from public.jobs where job_id = ${lit(kid.id)}::uuid), ${lit(kid.id)}::uuid, 'Write the summary into Notion', 'final-audit-live fixture', 'nothing', array['Yes, do it','No, leave it'], 'No, leave it', 'chief-of-staff', false) returning blocker_id::text as id`)
           ).id,
         )
         const a = await gateway(testBearer, 'answer_blocker', {
@@ -1210,4 +1221,4 @@ try {
 }
 const failed = results.filter((r) => !r.ok).length
 console.log(`\n${String(results.length - failed)}/${String(results.length)} passed`)
-process.exitCode = failed === 0 ? 0 : 1
+process.exit(failed === 0 ? 0 : 1)

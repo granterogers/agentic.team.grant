@@ -32,17 +32,9 @@
 
 import { describePlan, readPlan } from '../../src/agents/plan.ts'
 import { accept, exchange, needsResolving } from '../../src/agents/thread.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -79,8 +71,9 @@ const said = async (chat: string, text: string, minutesAgo: number): Promise<str
     (
       await one(`
         insert into public.inbound_commands
-          (origin_channel, origin_ref, actor, instruction, dedupe_key, received_at)
-        values ('telegram', ${lit(`${chat}:1`)}, 'grant', ${lit(text)},
+          (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, received_at)
+        -- #403: harness conversations, so they are in the TEST office.
+        values (app.test_office(), 'telegram',${lit(`${chat}:1`)}, 'grant', ${lit(text)},
                 ${lit(dedupe(chat, minutesAgo))},
                 app.now_utc() - make_interval(mins => ${String(minutesAgo)}))
         returning command_id::text as id

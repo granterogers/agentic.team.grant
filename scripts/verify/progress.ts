@@ -83,8 +83,8 @@ const onReplica =
 const madeChat = !onReplica
   ? ''
   : String(
-  (
-    await one(`
+      (
+        await one(`
   with need as (
     select 1
      where not exists (
@@ -112,9 +112,10 @@ const madeChat = !onReplica
     returning target_ref
   )
   select coalesce((select bot_id from c), '') as bot, (select target_ref from d) as chat`)
-  ).bot ?? '',
-)
-if (madeChat !== '') console.log(`  (replica: registered a fake chief-of-staff bot ${madeChat} for the test office)`)
+      ).bot ?? '',
+    )
+if (madeChat !== '')
+  console.log(`  (replica: registered a fake chief-of-staff bot ${madeChat} for the test office)`)
 const job = await one(`
   insert into public.jobs
     (office_id, kind, state, project_id, requested_by, idempotency_key, pinned_config,

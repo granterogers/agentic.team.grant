@@ -263,10 +263,15 @@ try {
   )
   check(
     'and the adapter retries without it rather than losing the message',
-    (await sourceOf('supabase/functions/voice/index.ts')).includes('addressed_to: null')
+    // #403: the adapter builds its row with row(project, addressee); the retry is row(stated, null) after a refused reference.
+    /if \(addressedTo !== null && \(await refusedReference\(attempt\)\)\) \{\s*attempt = await store\(row\(stated, null\)\)/.test(
+      await sourceOf('supabase/functions/voice/index.ts'),
+    )
       ? 'one retry with no addressee'
       : 'THE MESSAGE WOULD BE LOST',
-    (await sourceOf('supabase/functions/voice/index.ts')).includes('addressed_to: null'),
+    /if \(addressedTo !== null && \(await refusedReference\(attempt\)\)\) \{\s*attempt = await store\(row\(stated, null\)\)/.test(
+      await sourceOf('supabase/functions/voice/index.ts'),
+    ),
   )
 
   /*
@@ -358,8 +363,11 @@ try {
   const src = await sourceOf('supabase/functions/voice/index.ts')
   check(
     'the turn endpoint accepts an addressee and records it on the command',
-    src.includes('addressed_to: addressedTo') ? 'addressed_to is written' : 'IT IS NOT WRITTEN',
-    src.includes('addressed_to: addressedTo'),
+    // #403: written as `addressed_to: addressee` inside row(), which the first attempt calls with addressedTo.
+    src.includes('addressed_to: addressee') && src.includes('store(row(stated, addressedTo))')
+      ? 'addressed_to is written'
+      : 'IT IS NOT WRITTEN',
+    src.includes('addressed_to: addressee') && src.includes('store(row(stated, addressedTo))'),
   )
   /*
     Asserted on the SOURCE because it is a property of the adapter rather than

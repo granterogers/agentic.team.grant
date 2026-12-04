@@ -41,19 +41,18 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { signedUrl } from '../../src/files/store.ts'
 import { SlackClient } from '../../src/slack/api.ts'
 import { ChannelProvisioner } from '../../src/slack/provision.ts'
-
-const supabaseToken = process.env.SUPABASE_ACCESS_TOKEN
-if (supabaseToken === undefined || supabaseToken === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
+import { suiteDb } from './suite-db.ts'
 
 const ref = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
-const db: SqlExecutor = new ManagementApiExecutor(ref, supabaseToken)
+const db: SqlExecutor = await suiteDb()
+/**
+ * #403: on a replica only the SQL runs. Everything after the request is real Slack, the deployed worker and Storage,
+ * so the replica run writes the fixture and the request, asserts them, and stops before the first Slack call.
+ */
+const REPLICA = (process.env.SUITE_REPLICA ?? '') !== ''
 
 /*
   THE BOT TOKEN COMES FROM THE VAULT, not from the environment.
@@ -68,8 +67,9 @@ const db: SqlExecutor = new ManagementApiExecutor(ref, supabaseToken)
   The environment still wins where it is set, so a run against a different
   workspace needs no code change.
 */
-const botToken =
-  process.env.SLACK_BOT_TOKEN !== undefined && process.env.SLACK_BOT_TOKEN !== ''
+const botToken = REPLICA
+  ? ''
+  : process.env.SLACK_BOT_TOKEN !== undefined && process.env.SLACK_BOT_TOKEN !== ''
     ? process.env.SLACK_BOT_TOKEN
     : String(
         (
@@ -80,11 +80,12 @@ const botToken =
           )
         ).rows[0]?.t ?? '',
       )
-if (botToken === '') {
+if (!REPLICA && botToken === '') {
   console.error('no Slack bot token in the vault or the environment')
   process.exit(2)
 }
-const slack = new SlackClient(botToken)
+// On a replica the run exits before the first Slack call, so the client is built with a placeholder that is never sent.
+const slack = new SlackClient(REPLICA ? 'replica-run-makes-no-slack-call' : botToken)
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const one = async (sql: string): Promise<Record<string, unknown>> =>
@@ -114,8 +115,8 @@ const projectId = String(
   (
     await one(`
       with created as (
-        insert into public.projects (slug, name, purpose)
-        values (${lit(SLUG)}, ${lit(NAME)}, 'Removed at the end of this run')
+        insert into public.projects (office_id, slug, name, purpose)
+        values (app.test_office(), ${lit(SLUG)}, ${lit(NAME)}, 'Removed at the end of this run')
         returning project_id
       ), attached as (
         insert into public.project_attachments
@@ -127,6 +128,8 @@ const projectId = String(
       select project_id::text as id from created`)
   ).id,
 )
+/** #403: every row below is a child of the fixture project, so it is written into that project's office. */
+const OFFICE = `(select office_id from public.projects where project_id = ${lit(projectId)}::uuid)`
 
 /*
   One source document, with facts nothing else in the office holds.
@@ -137,9 +140,9 @@ const projectId = String(
 */
 await db.execute(`
   insert into public.documents
-    (project_id, connector, external_parent_ref, external_ref, title, content,
+    (office_id, project_id, connector, external_parent_ref, external_ref, title, content,
      content_fingerprint, content_chars, fetched_at, state)
-  values (${lit(projectId)}::uuid, 'upload', ${lit(`fixture-${stamp}`)},
+  values (${OFFICE}, ${lit(projectId)}::uuid, 'upload', ${lit(`fixture-${stamp}`)},
           ${lit(`src-${stamp}`)},
           ${lit(`The ${TOKEN} rollout`)},
           ${lit(
@@ -150,6 +153,59 @@ await db.execute(`
               `the regional numbers, and every review so far has said so.`,
           )},
           encode(sha256(${lit(`fp-${stamp}`)}::bytea), 'hex'), 420, app.now_utc(), 'approved')`)
+
+/** The request, the way Slack asks, through the canonical inbound path. */
+const ask = async (): Promise<string> => {
+  const id = String(
+    (
+      await one(`
+      with c as (
+        insert into public.inbound_commands
+          (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
+        values (${OFFICE}, 'slack', ${lit(`artifact-slack-${stamp}`)}, 'verify-artifact-slack',
+                ${lit(
+                  `Write me a PDF report on the ${TOKEN} rollout — the stages, how long each ` +
+                    'takes, and the risk — and send it to me here.',
+                )},
+                ${lit(`slack:message:artifact-slack-${stamp}`)}, ${lit(projectId)}::uuid)
+        returning command_id
+      )
+      select (app.enqueue_inbound((select command_id from c)) ->> 'job_id') as id`)
+    ).id,
+  )
+  check(
+    'the request became a job through the canonical inbound path',
+    id === 'null' || id === 'undefined' ? 'NO JOB' : id.slice(0, 8),
+    /^[0-9a-f-]{36}$/i.test(id),
+  )
+  return id
+}
+
+if (REPLICA) {
+  const jobId = await ask()
+  const job = await one(`
+    select (j.office_id = p.office_id) as same_office, j.is_fixture as f,
+           (select count(*)::int from public.documents d where d.project_id = p.project_id) as docs
+      from public.jobs j join public.projects p on p.project_id = j.project_id
+     where j.job_id = ${lit(jobId)}::uuid`)
+  check(
+    'on the replica: the job is in the fixture project’s own office, marked harness, with its source document',
+    `same_office=${String(job.same_office)} is_fixture=${String(job.f)} docs=${String(job.docs)}`,
+    job.same_office === true && job.f === true && Number(job.docs) === 1,
+  )
+  await db.execute(`
+    update public.jobs set state = 'cancelled', finished_at = app.now_utc(),
+        state_reason = 'verify:artifact-slack replica stop'
+     where project_id = ${lit(projectId)}::uuid and state not in ('complete', 'cancelled', 'failed');
+    update public.projects set status = 'archived' where project_id = ${lit(projectId)}::uuid;
+    delete from public.documents where project_id = ${lit(projectId)}::uuid;
+    delete from public.project_attachments where project_id = ${lit(projectId)}::uuid;`)
+  const failedHere = checks.filter((c) => !c.passed).length
+  console.log(
+    `\n${String(checks.length - failedHere)}/${String(checks.length)} checks passed — stopped before Slack: the rest is the real workspace, the deployed worker and Storage`,
+  )
+  process.exit(failedHere === 0 ? 2 : 1)
+}
 
 // ---------------------------------------------------------------------------
 // A real room for it
@@ -175,28 +231,7 @@ const before = (
 // Ask, the way Slack asks
 // ---------------------------------------------------------------------------
 
-const parentId = String(
-  (
-    await one(`
-      with c as (
-        insert into public.inbound_commands
-          (origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
-        values ('slack', ${lit(`artifact-slack-${stamp}`)}, 'verify-artifact-slack',
-                ${lit(
-                  `Write me a PDF report on the ${TOKEN} rollout — the stages, how long each ` +
-                    'takes, and the risk — and send it to me here.',
-                )},
-                ${lit(`slack:message:artifact-slack-${stamp}`)}, ${lit(projectId)}::uuid)
-        returning command_id
-      )
-      select (app.enqueue_inbound((select command_id from c)) ->> 'job_id') as id`)
-  ).id,
-)
-check(
-  'the request became a job through the canonical inbound path',
-  parentId === 'null' || parentId === 'undefined' ? 'NO JOB' : parentId.slice(0, 8),
-  /^[0-9a-f-]{36}$/i.test(parentId),
-)
+const parentId = await ask()
 
 /*
   And then WAIT for the deployed worker.

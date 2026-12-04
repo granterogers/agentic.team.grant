@@ -184,11 +184,29 @@ check(
   )
   // A plain question, answered by a different known person: the row must say THEM.
   {
-    const j2 = await realParent(db)
-    await db.execute(`insert into public.blockers (office_id, job_id, project_id, requested_action, why_needed, consequences_of_delay,
-        approval_options, originating_agent, work_can_continue)
-      select j.office_id, ${lit(j2)}::uuid, j.project_id, ${lit(`Plain ${run}`)}, 'proof', 'proof', array['Yes','No'], 'chief-of-staff', true
-        from public.jobs j where j.job_id = ${lit(j2)}::uuid`)
+    /*
+      A person who is not 'grant' answers, so a literal in the resolution would show. Since 1137 a person answers only in
+      the office that is theirs, so the answerer is given an office of their own and the question is asked there (it
+      used to be 'second' answering in the operator's office, which is now refused, as it should be).
+    */
+    const answerer = `answerer-${run}`
+    await db.execute(
+      `insert into auth.users (id, email) values (gen_random_uuid(), ${lit(`${answerer}@example.invalid`)})`,
+    )
+    await one(
+      `select app.provision_person_office('Answerer', ${lit(`${answerer}@example.invalid`)}, ${lit(answerer)}) as v`,
+    )
+    const office = `app.owner_office(${lit(answerer)})`
+    await db.execute(`
+      with j as (insert into public.jobs (office_id, correlation_id, kind, state, requested_by, announce, idempotency_key)
+                 values (${office}, gen_random_uuid(), 'verify.approver_identity', 'queued', ${lit(answerer)}, false,
+                         ${lit(`approver-plain-${run}`)})
+                 returning job_id, office_id)
+      insert into public.blockers (office_id, job_id, project_id, requested_action, why_needed, consequences_of_delay,
+          approval_options, originating_agent, work_can_continue)
+      select office_id, job_id, app.unnamed_project(office_id), ${lit(`Plain ${run}`)}, 'proof', 'proof', array['Yes','No'],
+             'chief-of-staff', true
+        from j`)
     const pb = String(
       (
         await one(
@@ -196,16 +214,31 @@ check(
         )
       ).id,
     )
-    await one(
-      `select app.hq_answer_blocker(coalesce((select zz_o.office_id from public.blockers zz_o where zz_o.blocker_id = ${lit(pb)}::uuid), app.test_office()), ${lit(pb)}::uuid, 'Yes', 'second') as r`,
+    const r = await one(
+      `select app.hq_answer_blocker(${office}, ${lit(pb)}::uuid, 'Yes', ${lit(answerer)})::text as r`,
     )
     const res = await one(
       `select resolution from public.blockers where blocker_id = ${lit(pb)}::uuid`,
     )
     check(
       'the resolution names who answered, not a literal',
-      /answered by second$/.test(String(res.resolution)),
-      String(res.resolution),
+      new RegExp(`answered by ${answerer}$`).test(String(res.resolution)),
+      `${String(res.resolution)} (${String(r.r).slice(0, 80)})`,
+    )
+    const j2 = await realParent(db)
+    await db.execute(`insert into public.blockers (office_id, job_id, project_id, requested_action, why_needed, consequences_of_delay,
+        approval_options, originating_agent, work_can_continue)
+      select j.office_id, ${lit(j2)}::uuid, j.project_id, ${lit(`Theirs ${run}`)}, 'proof', 'proof', array['Yes','No'], 'chief-of-staff', true
+        from public.jobs j where j.job_id = ${lit(j2)}::uuid`)
+    const tb = `(select blocker_id from public.blockers where requested_action = ${lit(`Theirs ${run}`)})`
+    const refused = await one(
+      `select app.hq_answer_blocker(app.job_office(${lit(j2)}::uuid), ${tb}, 'Yes', ${lit(answerer)})::text as r`,
+    )
+    const still = await one(`select state::text as s from public.blockers where blocker_id = ${tb}`)
+    check(
+      "1137: and that person cannot answer a question in somebody else's office, which stays open",
+      /not the person this office belongs to/.test(String(refused.r)) && still.s === 'open',
+      `${String(refused.r).slice(0, 100)}; state ${String(still.s)}`,
     )
   }
   const decided = await one(

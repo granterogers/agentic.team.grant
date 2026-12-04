@@ -27,28 +27,31 @@
  * that silently failed looks exactly like one that worked.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import type { Handler, HandlerOutput, Reviewer } from '../../src/jobs/worker.ts'
 import { dequeue, runJob } from '../../src/jobs/worker.ts'
 import { redactSecrets, secretFamilies } from '../../src/text/secrets.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 const checks: boolean[] = []
 const check = (what: string, detail: string, ok: boolean): void => {
   checks.push(ok)
   console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${what} — ${detail}`)
 }
-const one = async (sql: string): Promise<Record<string, unknown>> =>
-  ((await db.execute(sql)).rows[0] ?? {}) as Record<string, unknown>
+const one = async (sql: string): Promise<Record<string, unknown>> => {
+  try {
+    return ((await db.execute(sql)).rows[0] ?? {}) as Record<string, unknown>
+  } catch (error) {
+    /*
+      #403: a statement that fails inside an explicit begin leaves a held session's transaction aborted (a replica),
+      and every later call would read 25P02. The Management API discards the session; this does the same. A rollback
+      with no transaction open only warns.
+    */
+    await db.execute('rollback').catch(() => undefined)
+    throw error
+  }
+}
 
 const before = await one('select count(*)::int as n from public.job_traces')
 
@@ -80,7 +83,8 @@ check(
 check(
   'and the rollup on the job matches the steps behind it',
   `${String(real.steps)} on the job, ${String(real.rows)} rows`,
-  Number(real.steps ?? 0) === Number(real.rows ?? 0),
+  // #403: with no traced job, 0 matched 0 and this passed; it has to be about a job.
+  real.id !== undefined && Number(real.steps ?? 0) === Number(real.rows ?? 0),
 )
 
 const shape = await one(`
@@ -113,13 +117,14 @@ check(
   like one that worked.
 */
 const run = Date.now().toString(36)
-const project = await one(
-  `select project_id::text as id from public.projects where not is_fixture and status = 'active' limit 1`,
-)
+/*
+  #403: in the TEST office, with no project. It borrowed a real, active project before, and a job can never be
+  deleted, so every run left a permanent job in somebody's real project (in whichever office that was).
+*/
 const madeToFail = await one(`
   insert into public.jobs
-    (correlation_id, project_id, idempotency_key, kind, requested_by, priority)
-  values (gen_random_uuid(), '${String(project.id)}'::uuid,
+    (office_id, correlation_id, idempotency_key, kind, requested_by, priority)
+  values (app.test_office(), gen_random_uuid(),
           'fixture-trace-explodes-${run}', 'research.explodes', 'verify:trace', 100)
   returning job_id::text as id
 `)
@@ -193,14 +198,19 @@ const SHAPES: readonly (readonly [string, string])[] = [
   ['an OpenAI key', 'sk-proj-abcdefghijklmnopqrst'],
 ]
 
+/*
+  #403: both loops write against the job this check made (in the test office), not "the most recent real job". Where
+  there was none, the call had no job, so a refusal for that reason read as the backstop working; the accept loop
+  below, on the same job, is what shows the refusals are about the shape.
+*/
 for (const [what, shape] of SHAPES) {
   const refused = await one(`
     begin;
     create temp table _r as
       select coalesce((
         select 'wrote step ' || app.job_trace_add(
-          (select office_id from public.jobs where not is_fixture order by created_at desc limit 1),
-          (select job_id from public.jobs where not is_fixture order by created_at desc limit 1),
+          app.job_office('${String(madeToFail.id)}'::uuid),
+          '${String(madeToFail.id)}'::uuid,
           'tool', jsonb_build_object('note', '${shape.replace(/'/g, "''")}'))::text
       ), 'wrote nothing') as v;
     select (select v from _r) as v;
@@ -226,8 +236,8 @@ for (const [what, shape] of SHAPES) {
     begin;
     create temp table _a as
       select app.job_trace_add(
-        (select office_id from public.jobs where not is_fixture order by created_at desc limit 1),
-        (select job_id from public.jobs where not is_fixture order by created_at desc limit 1),
+        app.job_office('${String(madeToFail.id)}'::uuid),
+        '${String(madeToFail.id)}'::uuid,
         'tool', jsonb_build_object('note', '${clean.replace(/'/g, "''")}')) as v;
     select (select v from _a)::text as v;
     rollback;
@@ -344,4 +354,5 @@ check(
 
 const passed = checks.filter(Boolean).length
 console.log(`\n${String(passed)}/${String(checks.length)} checks passed`)
-if (passed !== checks.length) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(passed !== checks.length ? 1 : 0)

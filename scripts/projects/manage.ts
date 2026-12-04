@@ -2,8 +2,11 @@
  * Create, rename and inspect projects.
  *
  *   npm run project -- --list
- *   npm run project -- --create="Money Mastery" --notebook=<id>
- *   npm run project -- --create="Money Mastery" --notion=<database id>
+ *   npm run project -- --create="Money Mastery" --office=grant --notebook=<id>
+ *   npm run project -- --create="Money Mastery" --office=grant --notion=<database id>
+ *
+ * `--office` is the owner key of the office the project belongs to, and it is required: a project is in exactly one
+ * office (migration 0860), and this tool does not guess which (#403).
  *   npm run project -- --rename=money-mastery --to="Money Mastery Q3"
  *   npm run project -- --attach=money-mastery --notion=<id> --role=home --kind=document
  *
@@ -105,10 +108,26 @@ if (create !== null) {
   const connector = notebook !== null ? 'notebooklm' : 'notion'
   const ref = notebook ?? String(notion)
 
+  // The office it belongs to, named by the operator. No default: the wrong office is a project somebody else can see.
+  const ownerKey = (arg('office') ?? '').trim()
+  if (ownerKey === '') {
+    console.error(
+      'a project belongs to one office: pass --office=<owner key>, for example --office=grant. There is no default.',
+    )
+    process.exit(2)
+  }
+  const office = String(
+    (await one(`select app.owner_office(${lit(ownerKey)})::text as id`))?.id ?? '',
+  )
+  if (office === '' || office === 'null') {
+    console.error(`no active office has the owner key ${JSON.stringify(ownerKey)}.`)
+    process.exit(2)
+  }
+
   const created = await one(`
     with created as (
-      insert into public.projects (slug, name, channel_prefix, status)
-      values (${lit(slug(create))}, ${lit(create)}, ${lit(channelPrefixFor(create))}, 'active')
+      insert into public.projects (office_id, slug, name, channel_prefix, status)
+      values (${lit(office)}::uuid, ${lit(slug(create))},${lit(create)}, ${lit(channelPrefixFor(create))}, 'active')
       returning project_id, slug, name
     ),
     attached as (

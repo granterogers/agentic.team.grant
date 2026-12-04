@@ -464,10 +464,11 @@ const project = (
 const jobIds: string[] = []
 for (const [i, c] of sample.entries()) {
   const key = `teamhq:breadth_probe:${run}-${String(i)}`
-  const row = (
+  const row =
+    // #403: one DO block (atomic on every transport) and the read after it, not a temp table across a commit.
     (
-      // #403: one DO block (atomic on every transport) and the read after it, not a temp table across a commit.
-      await db.execute(`
+      (
+        await db.execute(`
         do $ask$
         declare v_c uuid; v_j uuid;
         begin
@@ -484,8 +485,8 @@ for (const [i, c] of sample.entries()) {
           from public.inbound_commands c
           join public.jobs j on j.idempotency_key = format('inbound-%s', c.command_id)
          where c.dedupe_key = ${lit(key)};`)
-    ).rows as { id: string }[]
-  )[0]
+      ).rows as { id: string }[]
+    )[0]
   jobIds.push(String(row?.id))
 }
 

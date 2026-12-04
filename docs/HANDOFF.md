@@ -1,4 +1,30 @@
-> ## 2026-12-04 (latest, night) - A DOOR THAT DECIDES ASKS WHO DECIDED (0.160.0, #390); WORKER v1155 (#441, #386)
+> ## 2026-12-04 (latest, late night) - SUITES RUN ON A SEEDED REPLICA (0.161.0, #403); A STANDING YES ASKS WHOSE OFFICE (1137, #390)
+>
+> - **#403:** a verification suite runs on a marked local replica with `SUITE_REPLICA=<db>`
+>   (`scripts/verify/suite-db.ts`), after `scripts/isolated/suite-clone.sh <db>` makes a seeded clone. The replica answers
+>   like the Management API (`PgExecutor.executeAsManagementApi`: the last statement that returned rows; a failed
+>   session is ended). Four batches converted every unconverted insert but one file. `check:suite-offices` went from
+>   272 to 12, and those 12 are all `verify:slack`, held back because it would leave a fixture project in the operator's
+>   office (the owner's decision). Fixed along the way:
+>   - stale checks in `verify:addressing`, `verify:search` and `verify:lessons`;
+>   - vacuous passes in `verify:context`, `verify:briefing`, `acquire` and `two-at-once`.
+>
+>   `projects/manage.ts --create` now needs `--office`.
+> - **Migration 1137 (ADR-0082 addendum):** `hq_grant_standing`, `hq_revoke_standing` and `app.hq_answer_blocker` ask
+>   `app.office_authority_refusal`. A person of another office could give or take away a standing yes, and answer a
+>   question, in the operator's office at the database level; only the gateway kept them out. Production over 60 days:
+>   5 answers, all the office's own person, so no real traffic changes. Six isolated proofs answered test-office
+>   questions as `grant` and were corrected:
+>   - approver-identity;
+>   - approval-execution;
+>   - approval-race;
+>   - blocker-failure;
+>   - refusal-reversal;
+>   - style-keep.
+> - Findings filed: #507 (office-blind `may_act`/`autonomy_for`, no product caller). Batch D's product notes are in
+>   the #403 comment.
+>
+> ## 2026-12-04 (night) - A DOOR THAT DECIDES ASKS WHO DECIDED (0.160.0, #390); WORKER v1155 (#441, #386)
 >
 > - **Worker v1155** is live from `bb3cf5dd` (0.158.0 + 0.159.0):
 >   - #441: a lead that handed work on keeps its hand-off sentence when the coherence gate refuses the rest, instead

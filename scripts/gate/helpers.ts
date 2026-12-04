@@ -144,6 +144,14 @@ export const HELPERS: readonly { readonly stem: string; readonly role: string }[
   },
   { stem: 'run-all', role: 'the old runner, now a shim that calls the gate runner' },
   {
+    stem: 'suite-clone',
+    role: 'makes a seeded replica clone a verification suite runs on (SUITE_REPLICA, #403)',
+  },
+  {
+    stem: 'suite-seed',
+    role: 'the seed suite-clone applies: real-looking projects in the operator office, on a marked replica only (#403)',
+  },
+  {
     stem: 'quarantine/README',
     role: 'why each quarantined proof is quarantined, and what replaced it',
   },

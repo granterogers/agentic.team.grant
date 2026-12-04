@@ -36,8 +36,8 @@
 
 import '../../src/safety/require-production-site.ts'
 import { chromium } from 'playwright'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { officeKey } from './lib/sign-in.ts'
+import { suiteDb } from './suite-db.ts'
 
 const inPage = (body: string): string => `(() => { ${body} })()`
 
@@ -56,12 +56,7 @@ const check = (what: string, ok: boolean, detail = ''): void => {
 const SITE =
   process.env.BASECAMP_SITE ?? 'https://agentic-team-hq-basecamp-agentic-team-grant.vercel.app'
 const ref = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
-const accessToken = process.env.SUPABASE_ACCESS_TOKEN ?? ''
-if (accessToken === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(1)
-}
-const db = new ManagementApiExecutor(ref, accessToken)
+const db = await suiteDb()
 
 /* --- 1. the list and the control, on the page ---------------------------- */
 const browser = await chromium.launch({ args: ['--lang=en-GB'] })
@@ -166,9 +161,11 @@ try {
     -- One information_schema query answers it, as ever -- and no
     -- backticks in here: a backtick inside a comment inside a template literal
     -- ends the string, which is the eighth time in this repository.
-    insert into public.jobs (project_id, kind, state, requested_by, understood_as,
+    -- 403: the borrowed project's office, and the whole probe is rolled back.
+    insert into public.jobs (office_id, project_id, kind, state, requested_by, understood_as,
                              correlation_id, idempotency_key)
-    values (v_project, 'office.instruction', 'queued', 'verify:running-probe',
+    values ((select office_id from public.projects where project_id = v_project),
+            v_project, 'office.instruction', 'queued', 'verify:running-probe',
             'a probe job that is rolled back', gen_random_uuid(),
             'verify:running-probe:' || gen_random_uuid()::text)
     returning job_id, stop_requested_at into v_job, v_before;
@@ -218,4 +215,5 @@ check(
 )
 
 console.log(`\n${String(pass)}/${String(pass + fail)} passed`)
-if (fail > 0) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(fail > 0 ? 1 : 0)

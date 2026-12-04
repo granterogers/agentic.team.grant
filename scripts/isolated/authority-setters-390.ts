@@ -161,6 +161,19 @@ try {
      returning document_id::text as v`,
   )
   const jar = lit('{"cookies":[]}')
+  // 1137: a standing yes to take away, and a question to answer, both in the operator's office.
+  const standing = await ins(
+    `insert into public.standing_authorizations (office_id, project_id, tool, reason, granted_by)
+     values (${lit(G)}::uuid, ${lit(P.id)}::uuid, 'web.search', 'given in the proof', ${lit(own)})
+     returning authorization_id::text as v`,
+  )
+  const blocker = await ins(
+    `insert into public.blockers (office_id, job_id, project_id, requested_action, why_needed, consequences_of_delay,
+                                  approval_options, originating_agent, work_can_continue)
+     values (${lit(G)}::uuid, ${lit(job)}::uuid, ${lit(P.id)}::uuid, 'Send the summary?', 'it goes outside the office',
+             'it waits', array['Send it', 'Not now'], 'chief-of-staff', true)
+     returning blocker_id::text as v`,
+  )
 
   // ---- the doors -----------------------------------------------------------------------------------------------------
   type Door = {
@@ -296,6 +309,25 @@ try {
       sql: (w) =>
         `app.create_automation(${lit(G)}::uuid, ${lit(P.slug)}, 'Every morning, summarise what changed overnight.', 1440, null, null, ${by(w)})`,
       state: `select count(*) from public.responsibilities where project_id = ${lit(P.id)}::uuid`,
+    },
+    // 1137: the three doors 1136 did not reach, called through the wrappers the gateway calls.
+    {
+      name: 'public.hq_grant_standing',
+      sql: (w) =>
+        `public.hq_grant_standing(${lit(G)}::uuid, 'web.read', 'in the proof', ${lit(P.id)}::uuid, null, ${by(w)})`,
+      state: `select count(*) from public.standing_authorizations where office_id = ${lit(G)}::uuid and tool = 'web.read' and revoked_at is null`,
+    },
+    {
+      name: 'public.hq_revoke_standing',
+      sql: (w) =>
+        `public.hq_revoke_standing(${lit(G)}::uuid, ${lit(standing)}::uuid, 'in the proof', ${by(w)})`,
+      state: `select revoked_at from public.standing_authorizations where authorization_id = ${lit(standing)}::uuid`,
+    },
+    {
+      name: 'app.hq_answer_blocker',
+      sql: (w) =>
+        `app.hq_answer_blocker(${lit(G)}::uuid, ${lit(blocker)}::uuid, 'Not now', ${by(w)})`,
+      state: `select state, resolution from public.blockers where blocker_id = ${lit(blocker)}::uuid`,
     },
   ]
 
@@ -522,6 +554,33 @@ try {
       show(back),
     )
   }
+
+  // ---- sabotage for 1137: public.hq_grant_standing put back to the principal check only (the pre-1137 body) -----------
+  await db.execute('savepoint sabotage1137')
+  await db.execute(`
+    create or replace function public.hq_grant_standing(p_office uuid, p_tool text, p_reason text,
+      p_project uuid default null, p_until timestamptz default null, p_by text default null)
+     returns jsonb language sql security definer set search_path to '' as $f$
+      select case when app.authority_refusal(p_by, null, p_project) is not null
+                  then jsonb_build_object('error', app.authority_refusal(p_by, null, p_project))
+                  else app.grant_standing(p_office, p_tool, p_project, p_reason, btrim(p_by), p_until) end $f$`)
+  const sab1137 = await call(
+    `select public.hq_grant_standing(${lit(G)}::uuid, 'web.read', 'a stranger', ${lit(P.id)}::uuid, null, ${lit(otherKey)})`,
+  )
+  check(
+    "sabotage 1137: without the office check the other office's person GIVES a standing yes, so the check above would go red",
+    !refused(sab1137) && sab1137.exception === undefined && sab1137.error === undefined,
+    show(sab1137),
+  )
+  await db.execute('rollback to savepoint sabotage1137')
+  const back1137 = await call(
+    `select public.hq_grant_standing(${lit(G)}::uuid, 'web.read', 'a stranger', ${lit(P.id)}::uuid, null, ${lit(otherKey)})`,
+  )
+  check(
+    "sabotage 1137: restored, the other office's person is refused again",
+    refused(back1137),
+    show(back1137),
+  )
 } finally {
   await db.execute('rollback')
 }

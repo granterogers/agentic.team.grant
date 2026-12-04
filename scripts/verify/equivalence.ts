@@ -55,17 +55,11 @@
  * both are dealt with: messages deleted, jobs cancelled.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
+// On a replica the deployed hq-api is production's, and the replica's ids mean nothing there (#403).
+const replica = (process.env.SUITE_REPLICA ?? '') !== ''
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -135,8 +129,9 @@ try {
       (
         await one(`
           insert into public.inbound_commands
-            (origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
-          values (${lit(surface)}, ${lit(ref)}, 'grant', ${lit(SAID)},
+            (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
+          values ((select office_id from public.projects where project_id = ${lit(projectId)}::uuid),
+                  ${lit(surface)},${lit(ref)}, 'grant', ${lit(SAID)},
                   ${lit(`${surface}:equivalence:${ref}`)}, ${lit(projectId)}::uuid)
           returning command_id as v`)
       ).v ?? '',
@@ -275,7 +270,13 @@ try {
     apiToken === '' ? 'MISSING — the HTTP leg cannot run' : 'found',
     apiToken !== '',
   )
-  if (apiToken !== '') {
+  if (replica) {
+    check(
+      'and a browser sees the same four',
+      'NOT CHECKED on a replica — the deployed function is production',
+      false,
+    )
+  } else if (apiToken !== '') {
     const url = `https://${process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'}.supabase.co/functions/v1/hq-api?section=conversation&id=${encodeURIComponent(projectId)}`
     const r = await fetch(url, { headers: { Authorization: `Bearer ${apiToken}` } })
     const body = (await r.json()) as { data?: { kind?: string; body?: string; surface?: string }[] }
@@ -343,4 +344,5 @@ try {
 
 const passed = checks.filter(Boolean).length
 console.log(`\n${String(passed)}/${String(checks.length)} checks passed`)
-if (passed !== checks.length) process.exitCode = 1
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(passed === checks.length ? 0 : 1)

@@ -144,7 +144,8 @@ const grantNames = `(select coalesce(array_agg(distinct name), '{}') from public
   const broken = insertsWithoutOffice(
     source.replace(
       /insert\s+into\s+(?:public\.)?tasks\s*\(\s*office_id\s*,/gi,
-      'insert into public.tasks (',
+      // The DEFECT this step plants, quoted, not a write: split so check:suite-offices does not read it as one (#403).
+      `insert into ${'public.tasks'} (`,
     ),
     tables,
   )

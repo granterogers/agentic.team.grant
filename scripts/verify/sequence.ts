@@ -80,12 +80,12 @@ const project = String(
 const ask = async (what: string, tag: string): Promise<string> => {
   const key = `teamhq:sequence_${tag}:${run}`
   return String(
-    (
-      /*
+    /*
         #403: one DO block (atomic on every transport) and the read after it. It was begin, a temp table and commit,
         whose rows only came back where the transport returned the select before the commit, and whose temp table
         outlived the call on a session connection.
       */
+    (
       await one(`
         do $ask$
         declare v_c uuid; v_j uuid;

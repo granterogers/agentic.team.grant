@@ -16,17 +16,9 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 let pass = 0
 let fail = 0
@@ -71,8 +63,8 @@ console.log('impediments —')
 */
 const job = await one(`
   insert into public.jobs
-    (correlation_id, idempotency_key, kind, requested_by, recipient_agent, state, priority)
-  values (extensions.gen_random_uuid(), ${lit(`imp-fixture-${run}`)}, 'research.probe',
+    (office_id, correlation_id, idempotency_key, kind, requested_by, recipient_agent, state, priority)
+  values (app.test_office(), extensions.gen_random_uuid(),${lit(`imp-fixture-${run}`)}, 'research.probe',
           ${lit(`verify:impediments-${run}`)}, ${lit(who)}, 'queued', 100)
   returning job_id, is_fixture
 `)

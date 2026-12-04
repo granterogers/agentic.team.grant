@@ -22,18 +22,10 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { briefingLines } from '../../src/handlers/briefing.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 let pass = 0
 let fail = 0
@@ -136,9 +128,12 @@ console.log('briefing —')
   const slug = `verify-drift-${run}`
   await db.execute(`
     insert into public.responsibilities
-      (slug, staff_id, description, job_kind, period_minutes, at_time, enabled)
-    values (${lit(slug)}, ${lit(chiefId)}::uuid,
-      'Throwaway duty for drift verification', 'briefing.morning', 1440, '00:01', true)
+      (office_id, slug, staff_id, description, job_kind, period_minutes, at_time, enabled, timezone)
+    -- #403: a harness duty, so it is in the TEST office. That office keeps UTC, and the stamps below are written in
+    -- Grant's zone, so the duty says it keeps his clock, as his briefing does; otherwise a run at 00:03 his time is
+    -- the day before in UTC and the duty reads as due again.
+    values (app.test_office(), ${lit(slug)}, ${lit(chiefId)}::uuid,
+      'Throwaway duty for drift verification', 'briefing.morning', 1440, '00:01', true, app.grant_timezone())
   `)
 
   const dueAtFirst = await all(
@@ -230,12 +225,36 @@ console.log('briefing —')
     harness job. The same wording CLAUDE.md settled on after the fixture-job
     pile came back because somebody had asserted a number.
   */
-  const harnessShown = await all(`
-    select 1 from public.needs_me n where coalesce(app.harness_job(n.job_id), false)`)
+  /*
+    #403: the suite raises its own harness blocker (a harness job in the TEST office, an open blocker on it), inside a
+    transaction that rolls back, and reads both populations there. It relied on other suites' leftovers before, and
+    where there were none (a fresh replica, or production after a sweep) the CONTROL below had nothing to count.
+  */
+  const population = await one(`
+    begin;
+    with j as (
+      insert into public.jobs
+        (office_id, correlation_id, idempotency_key, kind, requested_by, recipient_agent, state, priority)
+      values (app.test_office(), gen_random_uuid(), ${lit(`verify:briefing-blocker:${run}`)}, 'research.probe',
+              ${lit(`verify:briefing-${run}`)}, 'chief-of-staff', 'queued', 100)
+      returning job_id, office_id
+    )
+    insert into public.blockers
+      (office_id, job_id, requested_action, why_needed, consequences_of_delay,
+       approval_options, originating_agent, work_can_continue)
+    select office_id, job_id, 'A harness question for verify:briefing', 'Fixture.', 'None.',
+           array['Yes', 'No']::text[], 'chief-of-staff', true
+      from j;
+    select
+      (select count(*)::int from public.needs_me n where coalesce(app.harness_job(n.job_id), false)) as shown,
+      (select count(*)::int from public.blockers
+        where state = 'open' and coalesce(app.harness_job(job_id), false)) as unfiltered;
+    rollback;`)
+  const harnessShown = Number(population.shown ?? -1)
   ok(
     'and none of what needs him is a suite’s',
-    harnessShown.length === 0,
-    `${String(harnessShown.length)} harness blocker(s) visible`,
+    harnessShown === 0,
+    `${String(harnessShown)} harness blocker(s) visible`,
   )
 
   /*
@@ -244,13 +263,11 @@ console.log('briefing —')
     rather than that the table is empty — the found-nothing shape this
     repository has built three times.
   */
-  const unfiltered = await all(`
-    select 1 from public.blockers
-     where state = 'open' and coalesce(app.harness_job(job_id), false)`)
+  const unfiltered = Number(population.unfiltered ?? 0)
   ok(
     'CONTROL: and there were harness blockers for it to exclude',
-    unfiltered.length > 0,
-    `${String(unfiltered.length)} excluded by the filter`,
+    unfiltered > 0,
+    `${String(unfiltered)} excluded by the filter`,
   )
 
   /*

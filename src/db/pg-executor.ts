@@ -64,6 +64,31 @@ export class PgExecutor implements SqlExecutor {
     }
   }
 
+  /**
+   * The way the Management API answers (#403), for a verification suite run on a local replica. Measured on 4 December:
+   * for `select 1 as a; select 2 as b` the API returns b's rows, and for `begin; select 3 as x; rollback;` it returns
+   * x's rows. So it answers with the LAST statement that returned rows (a select, or a write with `returning`), and a
+   * trailing rollback does not count. `execute` answers with the last statement whatever it was, so a suite's
+   * `...; select ...; rollback;` read nothing. And the API throws a failed session away, where one wire connection
+   * would stay aborted (25P02) after a failure inside an explicit `begin`; this ends it the same way.
+   */
+  async executeAsManagementApi(sql: string): Promise<SqlResult> {
+    try {
+      const result = (await this.client.query(sql)) as unknown
+      const list = (Array.isArray(result) ? result : [result]) as {
+        rows: Record<string, unknown>[]
+        fields?: unknown[]
+      }[]
+      const answering = list.filter((r) => (r.fields?.length ?? 0) > 0).at(-1) ?? list.at(-1)
+      return { rows: answering?.rows ?? [] }
+    } catch (error) {
+      await this.client.query('rollback').catch(() => {})
+      const err = error as { message?: string; code?: string }
+      const code = err.code === undefined ? '' : `${err.code}: `
+      throw new SqlExecutionError(`${code}${err.message ?? String(error)}`, null)
+    }
+  }
+
   async execute(sql: string): Promise<SqlResult> {
     try {
       // `query` with a multi-statement string uses the simple query protocol,

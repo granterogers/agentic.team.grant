@@ -32,8 +32,8 @@
 
 import '../../src/safety/require-production-site.ts'
 import { chromium } from 'playwright'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { signIn } from './lib/sign-in.ts'
+import { suiteDb } from './suite-db.ts'
 
 const inPage = (body: string): string => `(() => { ${body} })()`
 
@@ -52,12 +52,7 @@ const check = (what: string, ok: boolean, detail = ''): void => {
 const SITE =
   process.env.BASECAMP_SITE ?? 'https://agentic-team-hq-basecamp-agentic-team-grant.vercel.app'
 const ref = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
-const accessToken = process.env.SUPABASE_ACCESS_TOKEN ?? ''
-if (accessToken === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(1)
-}
-const db = new ManagementApiExecutor(ref, accessToken)
+const db = await suiteDb()
 
 const SLUG = 'ai-team-hq-test'
 const RUN = Math.random().toString(36).slice(2, 8)
@@ -77,9 +72,10 @@ if (project === undefined) {
 const raise = async (action: string): Promise<string> => {
   const { rows } = await db.execute(
     `insert into public.blockers
-       (project_id, requested_action, why_needed, consequences_of_delay,
+       (office_id, project_id, requested_action, why_needed, consequences_of_delay,
         approval_options, originating_agent, work_can_continue, real_deadline)
-     values ('${project.id}'::uuid, '${action}',
+     values ((select office_id from public.projects where project_id = '${project.id}'::uuid),
+             '${project.id}'::uuid, '${action}',
              'The room holds forty and the list is forty-three, so three people need moving.',
              'The venue needs the final plan by Friday or they charge to redo it.',
              array['${YES}', '${NO}']::text[], 'operations-director', true,
@@ -297,4 +293,5 @@ try {
 }
 
 console.log(`\n${String(pass)}/${String(pass + fail)} passed`)
-if (fail > 0) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(fail > 0 ? 1 : 0)

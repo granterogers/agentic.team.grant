@@ -64,7 +64,9 @@ if ((process.env.SUITE_REPLICA ?? '') !== '') {
   console.log(
     `${made.n === 1 ? '✅' : '❌'} the verification client was made in the test office — ${String(made.n)} row(s)`,
   )
-  console.log('stops here on the replica: the rest calls the deployed mcp edge function (production)')
+  console.log(
+    'stops here on the replica: the rest calls the deployed mcp edge function (production)',
+  )
   process.exit(made.n === 1 ? 3 : 1)
 }
 

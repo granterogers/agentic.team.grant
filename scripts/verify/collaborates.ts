@@ -111,11 +111,11 @@ const ASK =
 
 const key = `teamhq:collab_probe:${run}`
 const parent = String(
-  (
-    /*
+  /*
       #403: one DO block (atomic on every transport) and the read after it. It was begin, a temp table and commit,
       whose rows only came back where the transport returned the select before the commit.
     */
+  (
     await one(`
       do $ask$
       declare v_c uuid; v_j uuid;

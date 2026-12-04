@@ -222,10 +222,22 @@ try {
      where n.nspname = 'public' and p.proname in ('studio_search', 'search_documents')
      order by p.proname
   `)
+  // #403: 0771 dropped public.search_documents (an office-less door); studio_search is the one public search, and it
+  // takes the office first. The old check asked for both and could no longer pass.
   check(
-    'both search functions are exposed on public, where PostgREST can see them',
+    'studio_search is the only search function on public, where PostgREST can see it',
     wrappers.map((w) => String(w.proname)).join(', '),
-    wrappers.length === 2,
+    wrappers.length === 1 && String(wrappers[0]?.proname) === 'studio_search',
+  )
+  const door = await all(`
+    select pg_get_function_identity_arguments(p.oid) as args from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.proname = 'studio_search'
+  `)
+  check(
+    'and it is asked with the office first',
+    door.map((d) => String(d.args)).join(' | '),
+    door.length > 0 && door.every((d) => String(d.args).startsWith('p_office uuid')),
   )
 
   /*

@@ -31,17 +31,9 @@
  * COULD have, and a fixture connector would not be in it.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const supabase = process.env.SUPABASE_ACCESS_TOKEN
-if (supabase === undefined || supabase === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  supabase,
-)
+const db = await suiteDb()
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const run = Date.now().toString(36)
@@ -253,8 +245,9 @@ const stateOf = (rows: Record<string, unknown>[], connector: string): string =>
     `select state from public.connection_health where service = 'Google' order by checked_at desc limit 1`,
   )
   await db.execute(`
-    insert into public.connection_health (service, credential, state, detail, owner, action, checked_at)
-    values ('Google', ${lit(`verify-connections-${run}`)}, 'dead',
+    insert into public.connection_health (office_id, service, credential, state, detail, owner, action, checked_at)
+    -- #403: in the fixture project's office, so a forced outage reaches nobody else's connections.
+    values ((select office_id from public.projects where project_id = ${lit(projectId)}::uuid), 'Google',${lit(`verify-connections-${run}`)}, 'dead',
             'forced by verify:connections', 'verify', 'ignore', app.now_utc())
   `)
   const rows = await connectionsFor(projectId)

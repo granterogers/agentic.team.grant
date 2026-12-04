@@ -90,7 +90,7 @@ const make = async (titles: string[]): Promise<string> => {
   const BY = `telegram:grant${String(seq)}`
   const r = await one(`
     with j as (insert into public.jobs (office_id, kind, requested_by, project_id, idempotency_key, correlation_id, pinned_config, announce)
-               values (app.test_office(), 'office.pursue', '${BY}', app.unnamed_project(app.test_office()), 'r45-' || gen_random_uuid(), gen_random_uuid(),
+               values (app.operator_office(), 'office.pursue', '${BY}', app.unnamed_project(app.operator_office()), 'r45-' || gen_random_uuid(), gen_random_uuid(),
                        jsonb_build_object('plan', '${JSON.stringify(plan(titles)).replace(/'/g, "''")}'::jsonb, 'request', 'isolated proof'), true)
                returning job_id)
     select job_id::text as id from j`)
@@ -137,10 +137,17 @@ const blocker = async (jobId: string) =>
       )
     ).id,
   )
+/**
+ * Who answers: the person the job's office belongs to. Every job here is the operator's own turn (`telegram:grant…`), so
+ * it is in the operator's office on this replica and he answers it. It used to be made in the test office and answered
+ * as a literal 'grant'; since 1137 a person answers only in the office that is theirs, and a test principal decides
+ * only test traffic, so that mixture is refused, as it should be.
+ */
+const ANSWERER = 'app.office_actor(app.operator_office())'
 const answer = (jobId: string, a: string, fn = 'app') =>
   blocker(jobId).then((b) =>
     db.execute(
-      `select ${fn}.hq_answer_blocker(coalesce((select zz_o.office_id from public.blockers zz_o where zz_o.blocker_id = '${b}'::uuid), app.test_office()), '${b}'::uuid, '${a}', 'grant')`,
+      `select ${fn}.hq_answer_blocker(coalesce((select zz_o.office_id from public.blockers zz_o where zz_o.blocker_id = '${b}'::uuid), app.test_office()), '${b}'::uuid, '${a}', ${ANSWERER})`,
     ),
   )
 const state = async (jobId: string) =>
@@ -215,11 +222,11 @@ for (const [a, want] of [
   await step(j)
   const b = await blocker(j)
   await db.execute(
-    `select app.hq_answer_blocker(coalesce((select zz_o.office_id from public.blockers zz_o where zz_o.blocker_id = '${b}'::uuid), app.test_office()), '${b}'::uuid, '${a}', 'grant')`,
+    `select app.hq_answer_blocker(coalesce((select zz_o.office_id from public.blockers zz_o where zz_o.blocker_id = '${b}'::uuid), app.test_office()), '${b}'::uuid, '${a}', ${ANSWERER})`,
   )
   const second = await db
     .execute(
-      `select app.hq_answer_blocker(coalesce((select zz_o.office_id from public.blockers zz_o where zz_o.blocker_id = '${b}'::uuid), app.test_office()), '${b}'::uuid, '${a}', 'grant')::text as r`,
+      `select app.hq_answer_blocker(coalesce((select zz_o.office_id from public.blockers zz_o where zz_o.blocker_id = '${b}'::uuid), app.test_office()), '${b}'::uuid, '${a}', ${ANSWERER})::text as r`,
     )
     .then((r) => String((r.rows[0] as { r?: string }).r))
     .catch((e: unknown) => `refused: ${String((e as Error).message).slice(0, 60)}`)

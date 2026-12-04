@@ -14,17 +14,9 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 let pass = 0
 let fail = 0
@@ -80,13 +72,13 @@ console.log('assets —')
 
 // --- origin and state --------------------------------------------------------
 const mine = await one(`
-  insert into public.documents (project_id, title, doc_type, added_by, origin)
-  values ('${pid}'::uuid, 'A thing Grant uploaded', 'pdf', 'grant', 'yours')
+  insert into public.documents (office_id, project_id, title, doc_type, added_by, origin)
+  values ((select office_id from public.projects where project_id = '${pid}'::uuid), '${pid}'::uuid, 'A thing Grant uploaded', 'pdf', 'grant', 'yours')
   returning document_id
 `)
 const made = await one(`
-  insert into public.documents (project_id, title, doc_type, added_by, origin, state, produced_by)
-  values ('${pid}'::uuid, 'Course one-pager', 'pdf', 'communications-director',
+  insert into public.documents (office_id, project_id, title, doc_type, added_by, origin, state, produced_by)
+  values ((select office_id from public.projects where project_id = '${pid}'::uuid), '${pid}'::uuid, 'Course one-pager', 'pdf', 'communications-director',
           'made', 'review', 'communications-director')
   returning document_id
 `)
@@ -290,4 +282,5 @@ const left = await one(`
 ok('nothing is left behind afterwards', Number(left.n) === 0, `${String(left.n)} left`)
 
 console.log(`\n${String(pass)}/${String(pass + fail)} checks passed`)
-if (fail > 0) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(fail > 0 ? 1 : 0)

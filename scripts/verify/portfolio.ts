@@ -28,17 +28,9 @@
  * collapsing them loses work somewhere nobody is looking.
  */
 
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -92,11 +84,30 @@ const wipe = async (): Promise<void> => {
 }
 await wipe()
 
+/*
+  #403: the portfolio read is the TEST office's, so the subjects' project must be one of ITS active, named projects.
+  It was the oldest active project of any office before, which is a person's real project and in another office from
+  the portfolio it was read through. Where the test office has none, the suite keeps one of its own there: named (not
+  a fixture slug, which the portfolio would rightly hide), reused by every run, and holding only this suite's tasks.
+*/
+await db.execute(`
+  with p as (
+    insert into public.projects (office_id, slug, name, status, purpose)
+    select app.test_office(), 'portfolio-subjects', 'Portfolio subjects', 'active',
+           'Where verify:portfolio files its subjects; it holds nothing else'
+     where not exists (select 1 from public.projects
+                        where office_id = app.test_office() and status = 'active' and not is_fixture
+                          and slug <> 'unnamed')
+    returning project_id
+  )
+  insert into public.project_attachments (project_id, connector, external_ref, display_name, role)
+  select project_id, 'upload', 'portfolio-subjects', 'Portfolio subjects uploads', 'source' from p`)
 const project = String(
   (
     await one(`
       select slug from public.projects
-       where status = 'active' and not is_fixture order by created_at limit 1
+       where office_id = app.test_office() and status = 'active' and not is_fixture
+         and slug <> 'unnamed' order by created_at limit 1
     `)
   ).slug,
 )
@@ -114,9 +125,10 @@ const add = async (
   } = {},
 ): Promise<string> => {
   const row = await one(`
-    insert into public.tasks (project_id, title, due_on, state, blocked_on, added_by, assignee_staff)
+    insert into public.tasks (office_id, project_id, title, due_on, state, blocked_on, added_by, assignee_staff)
     values (
-      ${opts.project === undefined ? 'null' : `(select project_id from public.projects where slug = ${lit(opts.project)})`},
+      app.test_office(),
+      ${opts.project === undefined ? 'null' : `(select project_id from public.projects where slug = ${lit(opts.project)} and office_id = app.test_office())`},
       ${lit(`${MARK}${title}`)},
       ${opts.due === undefined ? 'null' : `${lit(opts.due)}::date`},
       ${lit(opts.state ?? 'todo')},
@@ -200,14 +212,15 @@ check(
   The same row, not a copy. Ticking it through the ordinary RPC must remove it
   from the portfolio, because there is only one of it.
 */
-await db.execute(`select public.hq_task_state(${lit(onProject)}, 'done')`)
+// #403: hq_task_state names its office now (the suite's calls predated that and could not run).
+await db.execute(`select public.hq_task_state(app.test_office(), ${lit(onProject)}, 'done')`)
 const after = await portfolio()
 check(
   'ticking it anywhere removes it from here, because it is one row',
   after.tasks.some((t) => t.id === onProject) ? 'STILL LISTED' : 'gone',
   !after.tasks.some((t) => t.id === onProject),
 )
-await db.execute(`select public.hq_task_state(${lit(onProject)}, 'todo')`)
+await db.execute(`select public.hq_task_state(app.test_office(), ${lit(onProject)}, 'todo')`)
 
 // ===========================================================================
 // 3. Computed, in his timezone
@@ -287,7 +300,12 @@ check(
   Suggested versus confirmed. `added_by` already carried it and nothing read it
   — which is where #139's proposals and #130's extracted tasks will land.
 */
-const byGrant = await add('Something Grant added himself', { project, by: 'grant' })
+/*
+  #403: "himself" is the person the portfolio's office belongs to (app.office_actor), which for the test office is
+  not 'grant'; the read compares added_by with exactly that.
+*/
+const OWNER = String((await one('select app.office_actor(app.test_office()) as a')).a)
+const byGrant = await add('Something Grant added himself', { project, by: OWNER })
 const suggested = await portfolio()
 check(
   'a task an agent added reads as SUGGESTED rather than agreed',
@@ -329,7 +347,7 @@ check(
 console.log('\nand it leaves out what is not work')
 
 const done = await add('Something already finished', { project, state: 'todo' })
-await db.execute(`select public.hq_task_state(${lit(done)}, 'done')`)
+await db.execute(`select public.hq_task_state(app.test_office(), ${lit(done)}, 'done')`)
 const excluded = await portfolio()
 check(
   'a finished task is not on the list',
@@ -380,4 +398,5 @@ check('every task it created is gone', sweptSaid, sweptClean)
 
 const passed = checks.filter(Boolean).length
 console.log(`\n${String(passed)}/${String(checks.length)} checks passed`)
-if (passed !== checks.length) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(passed !== checks.length ? 1 : 0)

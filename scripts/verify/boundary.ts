@@ -322,9 +322,7 @@ ok(`and does not hold ${NOT_HELD}`, !(await mayUse(NOT_HELD)))
   )
 
   // And there is a way back, which the ledger claimed there was.
-  await db.execute(
-    `select app.revoke_tool(${OFFICE}, ${lit(WHO)}, ${lit(family)}, ${ACTOR})`,
-  )
+  await db.execute(`select app.revoke_tool(${OFFICE}, ${lit(WHO)}, ${lit(family)}, ${ACTOR})`)
   ok('and the reversal method the ledger names actually works', !(await mayUse(family)))
 }
 
@@ -456,9 +454,7 @@ ok(`and does not hold ${NOT_HELD}`, !(await mayUse(NOT_HELD)))
     !(await mayUse('spend.money')),
     'the global switch is the ceiling (0119)',
   )
-  await db.execute(
-    `select app.revoke_tool(${OFFICE}, ${lit(WHO)}, 'spend.money', ${ACTOR})`,
-  )
+  await db.execute(`select app.revoke_tool(${OFFICE}, ${lit(WHO)}, 'spend.money', ${ACTOR})`)
 }
 
 // --- the ceiling is enforced, not advisory ------------------------------------
@@ -469,7 +465,9 @@ ok(`and does not hold ${NOT_HELD}`, !(await mayUse(NOT_HELD)))
     as the two failures it is (migration 1092 dropped app.self_improvement_headroom) and the suite carries on.
   */
   const head = await one('select app.self_improvement_headroom() as h').catch((error: unknown) => {
-    console.error(`  (app.self_improvement_headroom could not be read: ${String(error).slice(0, 100)})`)
+    console.error(
+      `  (app.self_improvement_headroom could not be read: ${String(error).slice(0, 100)})`,
+    )
     return { h: {} } as Record<string, unknown>
   })
   const h = (head.h ?? {}) as Record<string, unknown>

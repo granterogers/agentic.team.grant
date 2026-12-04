@@ -37,17 +37,10 @@
  * one and reading the row back.
  */
 
-import { ManagementApiExecutor, SqlExecutionError } from '../../src/db/executor.ts'
+import { SqlExecutionError } from '../../src/db/executor.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is required')
-  process.exit(2)
-}
-const db = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db = await suiteDb()
 
 const checks: boolean[] = []
 const check = (what: string, said: string, ok: boolean): void => {
@@ -182,8 +175,8 @@ check(
 console.log('\nand a wrong shape never reaches the table')
 
 const jobRow = await one(`
-  insert into public.jobs (correlation_id, idempotency_key, kind, requested_by, priority)
-  values (gen_random_uuid(), ${lit(`shapes-${String(Date.now())}`)},
+  insert into public.jobs (office_id, correlation_id, idempotency_key, kind, requested_by, priority)
+  values (app.test_office(), gen_random_uuid(), ${lit(`shapes-${String(Date.now())}`)},
           'verification.shapes', 'verify:shapes', 900)
   returning job_id::text as id
 `)
@@ -365,4 +358,5 @@ check('the outputs are gone and the job is a cancelled fixture', sweptSaid, swep
 
 const passed = checks.filter(Boolean).length
 console.log(`\n${String(passed)}/${String(checks.length)} checks passed`)
-if (passed !== checks.length) process.exit(1)
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(passed !== checks.length ? 1 : 0)

@@ -8,12 +8,10 @@
  */
 
 import { titleReply } from '../../src/agents/tasks.ts'
-import { ManagementApiExecutor, type SqlExecutor } from '../../src/db/executor.ts'
+import type { SqlExecutor } from '../../src/db/executor.ts'
+import { suiteDb } from '../verify/suite-db.ts'
 
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  process.env.SUPABASE_ACCESS_TOKEN ?? '',
-)
+const db: SqlExecutor = await suiteDb()
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const one = async (sql: string): Promise<Record<string, unknown>> =>
   ((await db.execute(sql)).rows as Record<string, unknown>[])[0] ?? {}
@@ -28,8 +26,9 @@ const turn = async (n: number, text: string): Promise<{ job: string; body: strin
     (
       await one(`
         insert into public.inbound_commands
-          (origin_channel, origin_ref, actor, instruction, dedupe_key)
-        values ('teamhq', ${lit(`${THREAD}:${String(n)}`)}, ${lit(ACTOR)},
+          (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key)
+        -- #403: a harness actor, so the TEST office, where the decoy task is too.
+        values (app.test_office(), 'teamhq', ${lit(`${THREAD}:${String(n)}`)}, ${lit(ACTOR)},
                 ${lit(text)}, ${lit(`teamhq:callit:${THREAD}_${String(n)}`)})
         returning command_id::text as v`)
     ).v ?? '',
@@ -147,3 +146,5 @@ console.log(
 await db.execute(`select app.my_task_forget(${lit(decoy)}::uuid)`).catch(async () => {
   await db.execute(`delete from public.tasks where task_id = ${lit(decoy)}::uuid`).catch(() => {})
 })
+// An exit either way: a replica session stays open and would hold the process (#403).
+process.exit(process.exitCode ?? 0)

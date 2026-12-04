@@ -31,19 +31,13 @@
  */
 
 import '../src/safety/require-production-checks.ts'
-import { ManagementApiExecutor, type SqlExecutor } from '../src/db/executor.ts'
+import type { SqlExecutor } from '../src/db/executor.ts'
 import { direction, makeComparer } from '../src/eval/judge.ts'
 import { ProviderRouter } from '../src/providers/router.ts'
+import { suiteDb } from './verify/suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+// #403: the fixture project is in the TEST office, and its documents and the request take its office.
+const db: SqlExecutor = await suiteDb()
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const one = async (sql: string): Promise<Record<string, unknown>> =>
   ((await db.execute(sql)).rows as Record<string, unknown>[])[0] ?? {}
@@ -96,8 +90,8 @@ const DOCS: readonly { title: string; body: string }[] = [
 console.log(`\n#318 — does the specialist change the answer?  (run ${run})\n`)
 
 await db.execute(`
-  insert into public.projects (name, slug, purpose, status)
-  values (${lit(`Fixture delta ${run}`)}, ${lit(SLUG)},
+  insert into public.projects (office_id, name, slug, purpose, status)
+  values (app.test_office(), ${lit(`Fixture delta ${run}`)},${lit(SLUG)},
           'measuring whether a second specialist changes the result', 'paused')`)
 const project = String(
   (await one(`select project_id::text as v from public.projects where slug = ${lit(SLUG)}`)).v ??
@@ -121,9 +115,10 @@ await db.execute(
 for (const d of DOCS) {
   await db.execute(`
     insert into public.documents
-      (project_id, title, content, content_fingerprint, fetched_at, connector, origin,
+      (office_id, project_id, title, content, content_fingerprint, fetched_at, connector, origin,
        state, produced_by)
-    values (${lit(project)}::uuid, ${lit(d.title)}, ${lit(d.body)},
+    values ((select office_id from public.projects where project_id = ${lit(project)}::uuid),
+            ${lit(project)}::uuid,${lit(d.title)}, ${lit(d.body)},
             encode(extensions.digest(${lit(d.body)}, 'sha256'), 'hex'),
             app.now_utc(), 'upload', 'source', 'approved', 'the harness')`)
 }
@@ -137,8 +132,9 @@ const command = String(
   (
     await one(`
       insert into public.inbound_commands
-        (origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
-      values ('teamhq', ${lit(`${THREAD}:1`)}, ${lit(`verify-delta-${run}`)},
+        (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, project_id)
+      values ((select office_id from public.projects where project_id = ${lit(project)}::uuid),
+              'teamhq', ${lit(`${THREAD}:1`)}, ${lit(`verify-delta-${run}`)},
               ${lit(ASK)}, ${lit(`teamhq:delta:${THREAD}_one`)}, ${lit(project)}::uuid)
       returning command_id::text as v`)
   ).v ?? '',
@@ -221,3 +217,5 @@ console.log(
 console.log(
   `  the project stays: it has gathered jobs, and a job can never be deleted — swept by check:leaks\n`,
 )
+// An exit: a replica session stays open and would hold the process (#403).
+process.exit(0)

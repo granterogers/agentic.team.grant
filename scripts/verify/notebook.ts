@@ -38,7 +38,6 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
-import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import {
   type Capability,
   fingerprint,
@@ -47,16 +46,9 @@ import {
   UnavailableNotebookAdapter,
 } from '../../src/notebook/adapter.ts'
 import { LiveNotebookAdapter } from '../../src/notebook/live-adapter.ts'
+import { suiteDb } from './suite-db.ts'
 
-const token = process.env.SUPABASE_ACCESS_TOKEN
-if (token === undefined || token === '') {
-  console.error('SUPABASE_ACCESS_TOKEN is not set')
-  process.exit(2)
-}
-const db: SqlExecutor = new ManagementApiExecutor(
-  process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg',
-  token,
-)
+const db: SqlExecutor = await suiteDb()
 
 let pass = 0
 let fail = 0
@@ -376,8 +368,8 @@ console.log('\nadopting what the notebook made (#260)')
   const ARTIFACT_OFFICE = `(select office_id from public.projects where slug = ${lit(`fixture-artifacts-${run}`)})`
   const got = await one(`
     begin;
-    insert into public.projects (name, slug, status)
-    values (${lit(`Fixture artifacts ${run}`)}, ${lit(`fixture-artifacts-${run}`)}, 'paused');
+    insert into public.projects (office_id, name, slug, status)
+    values (app.test_office(), ${lit(`Fixture artifacts ${run}`)},${lit(`fixture-artifacts-${run}`)}, 'paused');
 
     -- One Grant made, finished, with a link. One finished with NO link, which
     -- is the case NotebookLM produces for types it exposes no URL for.
@@ -519,4 +511,4 @@ console.log('\none vocabulary for an artifact kind')
 }
 
 console.log(`\n${String(pass)}/${String(pass + fail)} checks passed`)
-if (fail > 0) process.exit(1)
+process.exit(fail > 0 ? 1 : 0)
