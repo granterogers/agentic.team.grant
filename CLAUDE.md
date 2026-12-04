@@ -92,6 +92,19 @@ Use his words. "Project" alone is ambiguous when NotebookLM also calls its
 notebooks projects, and that ambiguity has already produced three notebooks for
 one intention.
 
+### Deploys and migrations: standing permission (4 December 2026)
+
+> *"dont ask me anymore. You have full permission to deploy and page our worker once it's ready from now on"* ·
+> *"That goes for migrations too"* · *"Just work autonomously"*
+
+Deploying the page (`deploy:hq`) and the worker (`deploy:worker`), and applying committed migrations
+(`npm run migrate:one -- <file>`, one at a time), need no further question **once the work is ready**: committed and
+pushed (provenance clean), the pre-push checks and `verify:critical` green on that commit. Set the production flags on
+that one command, record every deploy and migration in `docs/ops/deployment-state.json` (and the ledger in
+`migrations/applied.json`) in the next commit, and check it live afterwards. This does not extend to destructive acts
+(deleting projects or items, purges of real data), Governance switches, reconnecting Google or Slack, or a new paid
+dependency: those are still confirmed first.
+
 ### Confirm before destroying
 
 > *"You should always check before making any destructive action with me."*
