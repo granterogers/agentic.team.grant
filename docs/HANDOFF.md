@@ -1,4 +1,19 @@
-> ## 2026-12-04 (latest) - A CATALOGUE SCAN THROUGH A JOIN IS REFUSED (0.165.0, #369); STALE SAMPLE STEP (#437)
+> ## 2026-12-05 (latest) - A TURN CANCELLED UNASKED OWES A WORD (1139, 0.166.0, #365)
+>
+> - The last-word sweep (`app.jobs_owing_a_word`, drained every worker tick) spoke only for `failed`. A root turn that
+>   is `cancelled` with no stop request (`stop_requested_at` and `stop_requested_by` null), **no stated reason**
+>   (`state_reason` blank), a real origin and no delivery is now owed the same sentence, once, within the same
+>   30-minute window. `app.owed_a_word`, `app.jobs_owing_a_word` and `app.claim_last_word` change; nothing else does.
+> - **Every deliberate canceller must state a reason.** That is what keeps a suite teardown, a purge or a closure script
+>   from apologising into a real chat. Production holds hundreds of reasoned cancels of test traffic that
+>   `app.harness_job` does not recognise. Measured before writing it: three unasked, unreasoned root cancels with a
+>   real origin ever (the newest on 3 October), so applying it told nobody.
+> - `app.stop_conversation_work` is unchanged: it cancels only handed-on work (children), which is never owed a word.
+> - Proof: `scripts/isolated/cancelled-owes-a-word-365.ts` (extended gate, 16 checks; the critical tier is at its ceiling). It fails 5 checks without 1139, has
+>   its own sabotage (the old failed-only sweep), and the three older owed-a-word proofs stay green.
+> - Still open from #365: who made the 13 September bare cancel (`actor = postgres`, no reason) is unknown.
+>
+> ## 2026-12-04 - A CATALOGUE SCAN THROUGH A JOIN IS REFUSED (0.165.0, #369); STALE SAMPLE STEP (#437)
 >
 > - `check:migrations` has a new rule, `catalogue/proc-scan-through-join`. It refuses a pending migration that scans
 >   `pg_proc` and calls `pg_get_functiondef` while its schema filter sits only across a join to `pg_namespace` (the

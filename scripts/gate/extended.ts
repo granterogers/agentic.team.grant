@@ -268,6 +268,11 @@ export const EXTENDED: readonly Proof[] = [
     'a declared voice test origin spends no runner dispatch and sends nothing',
   ),
   p('empty-command-id', 10, 'an empty command id is no command, in every reader'),
+  p(
+    'cancelled-owes-a-word-365',
+    16,
+    'a turn cancelled with nobody asking and no reason given owes the person one sentence, once; a stop he asked for, a reasoned teardown, a child step and a test turn stay silent; the old failed-only sweep is shown missing it (sabotage control) (#365)',
+  ),
   p('enumeration-agreement', 7, 'two readers of one list agree on what is in it'),
 
   // ---- the seven policy decisions ------------------------------------------------------------------------------------

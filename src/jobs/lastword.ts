@@ -291,7 +291,8 @@ export interface OwingJob {
 }
 
 /**
- * Every user-visible turn that ended `failed` and was never told, however the job died (1024).
+ * Every user-visible turn that ended `failed` and was never told, however the job died (1024), and since 1139 (#365)
+ * every root turn `cancelled` with nobody asking and no reason given: the same silence by another road.
  *
  * Asked of the state each tick, so a death by an expired lease or by exhausted attempts - which never pass through
  * `runJob` - speaks exactly as one that did. Never throws and never exceeds `limit`; one job that cannot be told does
