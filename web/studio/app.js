@@ -6177,7 +6177,10 @@ function requestsTab() {
 
   const request = (r) =>
     ui.caseCard({
-      title: `${r.who_name} is asking to use “${copy.toolName(r.tool)}”`,
+      title:
+        r.state === 'approved'
+          ? `${r.who_name} can use “${copy.toolName(r.tool)}”`
+          : `${r.who_name} is asking to use “${copy.toolName(r.tool)}”`,
       chips: r.state === 'open' ? '' : ui.chip(requestStateTone[r.state] ?? 'off', STATE_WORD[r.state] ?? r.state),
       body: r.what_for,
       note:
@@ -6247,9 +6250,14 @@ function requestsTab() {
     ...(g.requests ?? []).filter((r) => r.state === 'open').map(request),
     ...g.noticed.filter((s) => s.offer && s.state === 'open').map(offer),
   ]
+  /*
+    #411: an approved request says "you can take it back from this page", so what can still be taken back is listed in
+    the open, not folded under "Earlier decisions" where the promise cost an extra press to keep.
+  */
+  const allowed = (g.requests ?? []).filter((r) => r.state === 'approved').map(request)
   const earlier = [
     ...g.proposals.filter((p) => p.state !== 'open').map(proposal),
-    ...(g.requests ?? []).filter((r) => r.state !== 'open').map(request),
+    ...(g.requests ?? []).filter((r) => r.state !== 'open' && r.state !== 'approved').map(request),
   ]
   const refused = g.refusals ?? []
 
@@ -6263,6 +6271,14 @@ function requestsTab() {
           : waiting,
       ),
     }),
+    allowed.length === 0
+      ? ''
+      : ui.section({
+          title: 'What you have allowed',
+          note: 'Each of these was approved here. Take one back and they stop being able to use it from their next job on.',
+          count: allowed.length,
+          body: ui.card(allowed),
+        }),
     refused.length === 0
       ? ''
       : ui.section({

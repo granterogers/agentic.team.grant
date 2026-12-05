@@ -1,4 +1,15 @@
-> ## 2026-12-05 (latest) - A TURN CANCELLED UNASKED OWES A WORD (1139, 0.166.0, #365)
+> ## 2026-12-05 (latest) - TAKE BACK IS IN THE OPEN (0.167.0, #411)
+>
+> - Settings > Requests: approved requests now sit in their own visible section, "What you have allowed", with
+>   Take back on each card. Before this they were folded under "Earlier decisions", so keeping the "you can take it back
+>   from this page" promise cost an extra press. An approved card is titled "<who> can use …", not "is asking to use".
+>   The demo data gained one approved request so the section is captured. `scripts/sample/use.ts` no longer opens the
+>   fold. Checked in real Chromium at 1440×900 and iPhone 14: the section shows, Take back is 44px on the phone, the
+>   dialog opens and Escape closes it, no overflow. `verify:ui` is green.
+> - Rest of #411: the dock re-pin was fixed by #416, and native confirm is gone (only a fallback is left, for when the
+>   dialog module fails to load). The 390px project title and drafts on Docs are still open.
+>
+> ## 2026-12-05 - A TURN CANCELLED UNASKED OWES A WORD (1139, 0.166.0, #365)
 >
 > - The last-word sweep (`app.jobs_owing_a_word`, drained every worker tick) spoke only for `failed`. A root turn that
 >   is `cancelled` with no stop request (`stop_requested_at` and `stop_requested_by` null), **no stated reason**

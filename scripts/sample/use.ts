@@ -341,10 +341,7 @@ try {
     })
     await step('take the grant back from Settings', async () => {
       await openSettings(page, 'requests')
-      // An answered request moves under "Earlier decisions", which is folded; a person opens it to find Take back.
-      await page
-        .locator('#settings summary:has-text("Earlier decisions")')
-        .click({ timeout: 15000 })
+      // An approved request is listed in the open under "What you have allowed", Take back and all (#411).
       await page
         .locator(`#settings [data-revoke-tool="${yes.slug}:${yes.tool}"]`)
         .click({ timeout: 20000 })

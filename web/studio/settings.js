@@ -1031,6 +1031,12 @@ const FALLBACK_GOVERNANCE = {
       at: '2026-09-12T16:05:00Z', settled: '2026-09-12T18:40:00Z',
       reason: 'Not while it can push to main. Ask again when there is a branch rule.',
     },
+    {
+      id: 'f-r3', tool: 'web.search', who: 'research-director', who_name: 'Iris',
+      what_for: 'Checking what competitors charge before a pricing note goes out.',
+      because: { times: 2 }, state: 'approved', declines: 0,
+      at: '2026-09-10T10:15:00Z', settled: '2026-09-10T11:02:00Z', reason: null,
+    },
   ],
   noticed: [
     {
