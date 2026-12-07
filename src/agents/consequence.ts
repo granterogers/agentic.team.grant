@@ -505,11 +505,11 @@ export async function loadConsequenceEvidence(
          + (select count(*) from public.events e where e.related_job_id in (select job_id from tree)
               and e.office_id = (select office_id from o)
               and e.action_type ~* 'calendar'))::int as scheduled,
-        ((select count(*) from public.undoable_actions u where u.job_id in (select job_id from tree)
-            and u.office_id = (select office_id from o))
-         + (select count(*) from public.events e where e.related_job_id in (select job_id from tree)
-              and e.office_id = (select office_id from o)
-              and e.action_type ~* '(delete|cancel|remove)'))::int as removed,
+        -- Not undoable_actions (#358): its job_id is never written (app.undo_offer takes no job), and the one offer
+        -- a job makes, tasks_extracted, records a creation, not a removal. A removal a job makes is in the ledger.
+        (select count(*) from public.events e where e.related_job_id in (select job_id from tree)
+            and e.office_id = (select office_id from o)
+            and e.action_type ~* '(delete|cancel|remove)')::int as removed,
         (select count(*) from public.events e where e.related_job_id in (select job_id from tree)
             and e.office_id = (select office_id from o)
             and e.action_type ~* 'approv')::int as approved,
