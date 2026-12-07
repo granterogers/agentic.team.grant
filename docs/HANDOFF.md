@@ -1,4 +1,14 @@
-> ## 2026-12-07 (latest) - #411'S LAST TWO ITEMS (0.171.0)
+> ## 2026-12-07 (latest) - TWO ASKS ARE NOT A CONTESTED READING (0.173.0, #319, ADR-0083)
+>
+> - "Find out X, and then tell me whether we should Y" read as contested, so the roster was capped at one specialist.
+>   `classifyIntent` now treats two asks in one sentence, each in its own clause, as confident. A suggestion inside
+>   "tell me whether…" is the content of the question, not a suggestion. The intent and the confidence cap are unchanged.
+> - Measured over the 319 sentences in the pure session corpora: 3 changed, all unconfident to confident, no intent
+>   changed. Ten fresh sentences written after the fix: 10/10. Proof: `tests/agents/two-asks-are-not-contested-319.test.ts`,
+>   16 tests. 5 of them fail on the old classifier; the controls pass on both.
+> - It is worker code, so it is live only once `deploy:worker` has run (see `docs/ops/deployment-state.json`).
+>
+> ## 2026-12-07 - #411'S LAST TWO ITEMS (0.171.0)
 >
 > - **Docs & Files says when drafts are held back.** Drafts stay out of the project on purpose (#28). The page now says
 >   "N drafts the team made are not here yet", with "Review them on Team", which opens the project's Team page where each

@@ -34,7 +34,7 @@
  */
 
 /** §6's seven classes, cheapest first. The order is the escalation ladder. */
-import { clauses, spoken } from './clauses.ts'
+import { clauses, split, spoken } from './clauses.ts'
 import { readRequest } from './request.ts'
 
 export const INTENT_CLASSES = [
@@ -372,6 +372,99 @@ const governed = (from: number, at: number, intent: IntentClass): boolean =>
   from >= 0 && at >= from && INTENT_COST[intent] < INTENT_COST.assignment
 
 /**
+ * Where an ASKED question opens its complement, and -1 when there is none (#319).
+ *
+ * The delegation's lesson one clause type over. *"…and then tell me what that means for whether we should keep ours
+ * free"* fired `we-should-maybe` as well as `tell-me`, so the reading came back contested (question and suggestion)
+ * and the roster was capped at one. But Grant suggested nothing. "We should" is what he is ASKING ABOUT: the content of
+ * "tell me whether…", as "find out" was the content of "I need you to…".
+ *
+ * The opener is `tell me` or `let me know` followed by a wh-word or whether/if. Those are closed classes: English is
+ * not acquiring new complementisers. A bare "tell me the status" opens no complement and is unaffected.
+ */
+const ASKED = /\b(?:tell me|let me know)\s+(?:whether|if|what|how|where|why|which|who|when)\b/i
+
+const askedBegins = (text: string): number => ASKED.exec(text)?.index ?? -1
+
+/**
+ * Is this rule's match an opinion mood inside the asked question?
+ *
+ * Only suggestion and discussion are suppressed: they are the moods "whether we should" and "what you think about"
+ * carry. A delegation, an investigation or a command inside the complement is left alone, because those cost more and
+ * §6 resolves ambiguity downward, never by silencing an expensive reading. Position decides here too: *"We should keep
+ * it free. Tell me if you agree."* has its suggestion BEFORE the question, so the suggestion is the message's own.
+ */
+const asked = (from: number, at: number, intent: IntentClass): boolean =>
+  from >= 0 && at >= from && (intent === 'suggestion' || intent === 'discussion')
+
+/**
+ * The classes the RULES argue for in a piece of text, with both spans applied. It is one function so that the whole
+ * message and each of its clauses are read by the same rules in the same way (two copies of this loop would disagree).
+ */
+const ruleReading = (text: string): { matched: string[]; classes: Set<IntentClass> } => {
+  const governedFrom = delegationBegins(text)
+  const askedFrom = askedBegins(text)
+  const matched: string[] = []
+  const classes = new Set<IntentClass>()
+  for (const rule of RULES) {
+    const hit = rule.pattern.exec(text)
+    if (hit === null) continue
+    if (governed(governedFrom, hit.index, rule.intent)) {
+      // Kept in the audit trail, excluded from the reading. A misparse is
+      // debuggable either way, and silently dropping a rule that fired is how
+      // a classifier becomes impossible to argue with.
+      matched.push(`${rule.name} (inside the delegation)`)
+      continue
+    }
+    if (asked(askedFrom, hit.index, rule.intent)) {
+      matched.push(`${rule.name} (inside the question)`)
+      continue
+    }
+    matched.push(rule.name)
+    classes.add(rule.intent)
+  }
+  return { matched, classes }
+}
+
+/**
+ * Are several classes several ASKS rather than several readings of one ask (#319)?
+ *
+ * *"Find out how the three big competitors price their onboarding, and then tell me what that means for whether we
+ * should keep ours free."* argues `light_investigation` and `question`, so the reading was contested and the roster was
+ * capped at one specialist. But nothing competes: "find out" belongs to the first clause and "tell me" to the second.
+ * He asked for two things in one sentence, and each has its own domain.
+ *
+ * True only when ALL of these hold:
+ * - each clause, read alone by the same rules, argues at most one class;
+ * - the clauses together argue exactly the message's classes, no more and no fewer;
+ * - every clause that argues a class is in the same sentence.
+ *
+ * The last condition keeps *"What is our margin? I need you to check."* contested, as the delegation's control
+ * requires: a question that stands as its own sentence is the message's own. A clause that is contested by itself is
+ * still contested ("Maybe have a look at whether we should raise prices?"). The confidence cap
+ * (`routing_decisions_unconfident_stays_small`) is untouched. This decides only what counts as contested.
+ */
+const separateAsks = (text: string, classes: ReadonlySet<IntentClass>): boolean => {
+  if (classes.size < 2) return false
+  const parts = split(text)
+  if (parts.length < 2) return false
+  let sentence = 0
+  const sentencesArguing = new Set<number>()
+  const union = new Set<IntentClass>()
+  for (const part of parts) {
+    if (/^[.!?;]/.test(part.joinedBy)) sentence += 1
+    const own = ruleReading(part.text).classes
+    if (own.size > 1) return false
+    if (own.size === 1) sentencesArguing.add(sentence)
+    for (const c of own) union.add(c)
+  }
+  if (sentencesArguing.size !== 1) return false
+  if (union.size !== classes.size) return false
+  for (const c of classes) if (!union.has(c)) return false
+  return true
+}
+
+/**
  * Classify an instruction.
  *
  * The whole algorithm: collect every class the text argues for, take the
@@ -502,23 +595,7 @@ export const classifyIntent = (instruction: string): Classification => {
     }
   }
 
-  const governedFrom = delegationBegins(text)
-
-  const matched: string[] = []
-  const classes = new Set<IntentClass>()
-  for (const rule of RULES) {
-    const hit = rule.pattern.exec(text)
-    if (hit === null) continue
-    if (governed(governedFrom, hit.index, rule.intent)) {
-      // Kept in the audit trail, excluded from the reading. A misparse is
-      // debuggable either way, and silently dropping a rule that fired is how
-      // a classifier becomes impossible to argue with.
-      matched.push(`${rule.name} (inside the delegation)`)
-      continue
-    }
-    matched.push(rule.name)
-    classes.add(rule.intent)
-  }
+  const { matched, classes } = ruleReading(text)
 
   if (classes.size === 0) {
     /*
@@ -665,7 +742,9 @@ export const classifyIntent = (instruction: string): Classification => {
 
   const considered = [...classes].sort((a, b) => INTENT_COST[a] - INTENT_COST[b])
   const intent = considered[0] as IntentClass
-  const contested = considered.length > 1
+  // Several asks are not several readings (#319). The cheapest is still taken; only "contested" changes.
+  const severalAsks = considered.length > 1 && separateAsks(text, classes)
+  const contested = considered.length > 1 && !severalAsks
 
   return {
     intent,
@@ -676,7 +755,10 @@ export const classifyIntent = (instruction: string): Classification => {
     reason: contested
       ? `the text supports ${considered.join(' and ')}; the cheapest was taken (§6: ambiguity ` +
         'resolves downward, never upward)'
-      : `classified ${intent} by ${matched.join(', ')}`,
+      : severalAsks
+        ? `one sentence with ${String(considered.length)} asks, each in its own clause (${considered.join(' and ')}), ` +
+          'which is not a contested reading (#319); the cheapest was taken'
+        : `classified ${intent} by ${matched.join(', ')}`,
   }
 }
 
