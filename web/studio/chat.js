@@ -461,6 +461,14 @@ export function send(slug, text, context, to, also = []) {
     // This message's own name, minted once HERE and reused by every retry, so the office files a replay of it once.
     // The visit it was sent from travels with it: the office keys a turn on both.
     messageId: newMessageId(), visit: SESSION,
+    /*
+      WHETHER A SLOW TURN MAY BE ASKED AGAIN (#375 item 2). A person's door files a replay of this message once (the voice
+      function keys the turn on `messageId`), so asking again while the office is slow is the same request, never a second
+      job. A Sample visitor's door (`sample_say`) names every call afresh and cannot tell a replay, so asking again would
+      be a second job and a second of their few questions: a slow visitor's turn is left to finish. A failed one, which
+      never reached the office, can still be tried again.
+    */
+    askAgain: !session.isSample(),
     // And who else was asked, or a retry sends the request to fewer people
     // than the first attempt did (#375).
     also: Array.isArray(also) ? also : [],
@@ -875,6 +883,8 @@ export async function follow(slug, job, token, onState) {
 export async function retry(slug, id, token, onState) {
   const row = thread(slug).find((m) => m.id === id)
   if (row === undefined || typeof row.said !== 'string' || row.said === '') return thread(slug)
+  // A slow turn is still with the office. Only a door that files a replay once may be asked again (#375 item 2, above).
+  if (row.waiting === 'slow' && (row.askAgain === false || session.isSample())) return thread(slug)
   mark(slug, id, { waiting: 'sending', bad: false, pending: true, text: '', since: startedAt() })
   if (typeof onState === 'function') onState()
   /*

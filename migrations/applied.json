@@ -886,5 +886,6 @@
   "1137_a_standing_yes_asks_whose_office_it_is.sql": "2181681ad0de8cf4cd04466a71ea7334b0c3059f19882aaed20d24502eac78bb",
   "1138_the_old_policy_asks_the_office_it_can_prove.sql": "512027fa3aa9ebd02f0bc787fa733ac313f0b07b475498cc65390f9b06001c68",
   "1139_a_turn_cancelled_unasked_owes_a_word.sql": "5303924c182513ae61e2f67b331d2f7d8345d94004b70ff9e8335075dbe0df34",
-  "1140_a_new_project_says_once_that_you_created_it.sql": "d0abdd1d70a65523ab5c2b0af1f44d341181daa6306a90751161a05cde3bbca0"
+  "1140_a_new_project_says_once_that_you_created_it.sql": "d0abdd1d70a65523ab5c2b0af1f44d341181daa6306a90751161a05cde3bbca0",
+  "1141_a_removed_todo_is_not_a_done_one.sql": "928ae00ce03f9852238582c33433398cf4ca9f57dbc89f0ec1747fb6ffd7f7ca"
 }

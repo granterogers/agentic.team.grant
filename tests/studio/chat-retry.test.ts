@@ -24,11 +24,13 @@ vi.mock('../../web/studio/backend.js', async (real) => ({
 }))
 // chat.js asks whether a person is signed in (the prototype's conversations are only for somebody who is not) and whether
 // they are a public Sample visitor (who asks through a different door). A retry is an ordinary signed-in person's act.
+// `sample.on` lets one case speak as a Sample visitor (#375 item 2); every other case is the signed-in person.
+const sample = vi.hoisted(() => ({ on: false }))
 vi.mock('../../web/studio/session.js', () => ({
   forget: () => undefined,
   signedIn: () => true,
-  isSample: () => false,
-  visitorId: () => '',
+  isSample: () => sample.on,
+  visitorId: () => (sample.on ? 'v0123456789abcdefghij' : ''),
 }))
 
 type Row = Record<string, unknown>
@@ -68,6 +70,7 @@ beforeEach(() => {
   })
 })
 afterEach(() => {
+  sample.on = false
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -174,6 +177,64 @@ describe('chat.retry (#375 item 1)', () => {
     await retried
     expect(bodies.map((b) => b.also)).toEqual([[], []])
     expect(bodies.map((b) => b.to)).toEqual(['emma', 'emma'])
+  })
+})
+
+/*
+  ASKING AGAIN WHILE THE OFFICE IS SLOW (#375 item 2). The worry was a second job. A person's door keys the turn on the
+  message's name, so a retry must carry the SAME name as the first attempt; a Sample visitor's door cannot tell a replay,
+  so a slow visitor's turn must post nothing more. "Slow" outlives the request only across a reload (while the request is
+  open, `ask` already refuses a second one for the same message), so the reload is what these cases do: the module is
+  loaded afresh over the same stored thread.
+*/
+describe('asking again while the office is slow (#375 item 2)', () => {
+  /** A turn left at "slow" by a page that was then reloaded: the request never answered, the thread was kept. */
+  async function slowThenReload(): Promise<{ again: Chat; id: string }> {
+    chat.clear(SLUG)
+    chat.send(SLUG, 'Is the venue confirmed?', null, 'emma')
+    respond = () => new Promise<Response>(() => undefined)
+    void chat.ask(SLUG, 'Is the venue confirmed?', null, 'tok', 'emma')
+    await vi.advanceTimersByTimeAsync(91_000)
+    const row = chat.thread(SLUG).find((m) => m.waiting === 'slow')
+    if (row === undefined) throw new Error('the turn never reached "slow"')
+    vi.resetModules()
+    const again = (await import(WHERE)) as Chat
+    return { again, id: String(row.id) }
+  }
+
+  it('a retry carries the same message name as the first attempt, so the office files it once', async () => {
+    const id = await failedTurn()
+    respond = ok('Here is the answer.')
+    const retried = chat.retry(SLUG, id, 'tok')
+    await vi.runAllTimersAsync()
+    await retried
+    expect(bodies).toHaveLength(2)
+    expect(typeof bodies[0]?.message).toBe('string')
+    expect(bodies[1]?.message).toBe(bodies[0]?.message)
+  })
+
+  it("the person's slow turn, asked again after a reload, is re-posted under its own name", async () => {
+    const { again, id } = await slowThenReload()
+    const first = bodies[0]?.message
+    respond = ok('Yes, confirmed.')
+    const retried = again.retry(SLUG, id, 'tok')
+    await vi.runAllTimersAsync()
+    await retried
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]?.message).toBe(first)
+  })
+
+  it("a Sample visitor's slow turn is not asked again: nothing more is posted, and the row is not offered it", async () => {
+    sample.on = true
+    const { again, id } = await slowThenReload()
+    expect(bodies).toHaveLength(1)
+    expect(again.thread(SLUG).find((m) => m.id === id)?.askAgain).toBe(false)
+    respond = ok('should not be asked')
+    const retried = again.retry(SLUG, id, 'tok')
+    await vi.runAllTimersAsync()
+    await retried
+    expect(bodies).toHaveLength(1)
+    expect(again.thread(SLUG).find((m) => m.id === id)?.waiting).toBe('slow')
   })
 })
 

@@ -608,7 +608,8 @@ export const said_ = (m) => {
         ${typeof m.since === 'number' ? `<span class="bcsaidwhen" data-waiting-since="${esc(String(m.since))}"></span>` : ''}
         <p class="bcsaidtext bcsaidtext--working">${esc(words)}</p>
         ${
-          m.waiting === 'slow' && typeof m.said === 'string'
+          // Not for a Sample visitor's turn: their door cannot tell a replay, so it would be a second job (#375 item 2).
+          m.waiting === 'slow' && typeof m.said === 'string' && m.askAgain !== false
             ? `<button type="button" class="bcsaidplay" data-bc-chatretry="${esc(m.id ?? '')}">Ask again</button>`
             : ''
         }

@@ -3855,7 +3855,7 @@ const bubble = (m) => {
           <span class="t-meta waitsay">${esc(said)}</span>
           ${typeof m.since === 'number'
             ? `<span class="t-meta waitage" data-waiting-since="${m.since}"></span>` : ''}
-          ${m.waiting === 'slow' && typeof m.said === 'string'
+          ${m.waiting === 'slow' && typeof m.said === 'string' && m.askAgain !== false
             ? `<button class="btn" data-chat-retry="${esc(m.id)}">Ask again</button>` : ''}
         </div>
       </div>`
