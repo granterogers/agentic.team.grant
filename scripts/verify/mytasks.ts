@@ -887,7 +887,10 @@ console.log('')
   writes 'grant' (0530, and 0532 swept them).
 
   The titles below are this suite's own vocabulary, so it owns them and may
-  sweep them whatever token they carry. This suite cannot label its subjects as
+  sweep them whatever token they carry. "Chase the printers <run>" and
+  "Projected <run> edited" were missing from the list, and four plus one of them
+  sat on Grant's own My Tasks until the cowork session of 7 December 2026 found
+  them (#509). This suite cannot label its subjects as
   fixtures instead: it exists to prove that my_tasks SHOWS them, and #45's rule
   is that a suite testing a filter may not name its subjects the way the filter
   matches.
@@ -897,7 +900,7 @@ await db.execute(`
    where project_id = ${lit(projectId)}::uuid
       or title like ${lit(`%${run}%`)}
       or title ilike '%rollout numbers%'
-      or title ~ '^(Ring the venue|Ring the printers|Projected|Kept) [a-z0-9]{6,12}$';
+      or title ~ '^(Ring the venue|Ring the printers|Chase the printers|Projected|Kept) [a-z0-9]{6,12}( edited)?$';
   update public.jobs set state = 'cancelled', finished_at = app.now_utc(),
     state_reason = 'verify:mytasks teardown'
    where requested_by = ${lit(`teamhq:verify-mytasks-${run}`)}

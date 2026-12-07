@@ -1,4 +1,4 @@
-> ## 2026-12-07 (latest) - THE COWORK SESSION'S FINDINGS (0.168.0)
+> ## 2026-12-07 (latest) - THE COWORK SESSION'S FINDINGS (0.168.0, 0.169.0)
 >
 > From the cowork session of 7 December (Grant's own office, 800×600, v0.167.0), worst first:
 >
@@ -20,9 +20,13 @@
 > - **F09:** My Tasks asks its four reads together and says "Reading your list…".
 > - **F12:** the chat drawer starts below the top bar's real height (`--bc-top-h`), so a wrapped Chat with Team is never
 >   under it. It reproduced at 900 and 1024px.
-> - **Not fixed here:** F08 (two "created" lines for a new project) is filed as an issue. **F10 and F11 are data**: test
->   rows in Grant's own My Tasks, and one title written before the 2 December B4-28 fix. They wait for his yes before
->   anything is removed.
+> - **Not fixed here:** F08 (two "created" lines for a new project) is #508.
+> - **F10 and F11 are cleared (0.169.0, #509), on Grant's "yes, remove them".** `scripts/p4/clear-cowork-residue.ts`, signed in
+>   as him, cancelled exactly nine rows through `task_state`, the writer the page's tick uses: four "Chase the printers
+>   <suffix>", "Projected <suffix> edited", "Cowork test: My Tasks item", "write the brief for Grant" (QA throwaway 7),
+>   the malformed "For me and the um…" task, and "Call the caterers , assigned to Emma". All are cancelled, not deleted, and
+>   each has the office's undo except the QA to-do. His My Tasks went from 33 rows to 24; a re-read found none left.
+>   Cause: `verify:mytasks`' class sweep missed "Chase the printers" and the "… edited" form, and now covers both.
 >
 > ## 2026-12-05 - TAKE BACK IS IN THE OPEN (0.167.0, #411)
 >
