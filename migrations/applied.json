@@ -885,5 +885,6 @@
   "1136_a_door_that_decides_asks_who_decided.sql": "361c8242aca5dff96605d8c0f3c53e38e2fcdee06b75d753604bd8195cb868b8",
   "1137_a_standing_yes_asks_whose_office_it_is.sql": "2181681ad0de8cf4cd04466a71ea7334b0c3059f19882aaed20d24502eac78bb",
   "1138_the_old_policy_asks_the_office_it_can_prove.sql": "512027fa3aa9ebd02f0bc787fa733ac313f0b07b475498cc65390f9b06001c68",
-  "1139_a_turn_cancelled_unasked_owes_a_word.sql": "5303924c182513ae61e2f67b331d2f7d8345d94004b70ff9e8335075dbe0df34"
+  "1139_a_turn_cancelled_unasked_owes_a_word.sql": "5303924c182513ae61e2f67b331d2f7d8345d94004b70ff9e8335075dbe0df34",
+  "1140_a_new_project_says_once_that_you_created_it.sql": "d0abdd1d70a65523ab5c2b0af1f44d341181daa6306a90751161a05cde3bbca0"
 }
