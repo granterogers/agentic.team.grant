@@ -70,6 +70,7 @@ import { notebookHandlers } from '../handlers/notebook.ts'
 import { notionAdoptHandler } from '../handlers/notion-adopt.ts'
 import { notionImportHandler } from '../handlers/notion-import.ts'
 import { notionSyncHandler } from '../handlers/notion-sync.ts'
+import { offsiteBackupHandler } from '../handlers/offsite-backup.ts'
 import { planHandler } from '../handlers/plan.ts'
 import { proposeHandler } from '../handlers/propose.ts'
 import { pursueHandler } from '../handlers/pursue.ts'
@@ -496,6 +497,9 @@ export const buildPass = async (
     // "no storage key" as an outcome rather than failing, because a backup
     // that silently does not happen is the failure this whole thing is about.
     backupHandler({ db, projectRef, serviceKey }),
+    // The weekly off-project copy to the owner's Drive (#510). Registered unconditionally for the same reason: without
+    // Google's drive.file permission it says so, with the steps, rather than not happening silently.
+    offsiteBackupHandler({ db, projectRef, serviceKey }),
     // Slack's configuration tokens die twelve hours after they are issued and
     // the refresh token is single-use. A GitHub Actions cron used to renew
     // them; since it went, they have survived on whichever verification run

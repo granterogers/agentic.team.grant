@@ -55,6 +55,7 @@ export interface SealedVault {
 const deriveKeyAndIv = async (
   passphrase: string,
   salt: Uint8Array,
+  usage: 'encrypt' | 'decrypt' = 'encrypt',
   // `Awaited<ReturnType<…>>` rather than `CryptoKey`: the DOM lib is not in
   // this tsconfig, and adding it to name one type would pull in a thousand
   // globals that do not exist in the worker either.
@@ -83,7 +84,7 @@ const deriveKeyAndIv = async (
     bits.slice(0, 32) as Uint8Array<ArrayBuffer>,
     'AES-CBC',
     false,
-    ['encrypt'],
+    [usage],
   )
   return { key, iv: bits.slice(32, 48) }
 }
@@ -94,12 +95,25 @@ export async function sealWithOpenSslFormat(
   passphrase: string,
   salt: Uint8Array = crypto.getRandomValues(new Uint8Array(8)),
 ): Promise<Uint8Array> {
+  return sealBytesWithOpenSslFormat(new TextEncoder().encode(plaintext), passphrase, salt)
+}
+
+/**
+ * The same container for bytes (#510, the off-project backup): decrypted with
+ * `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in <file>` and
+ * the passphrase, on any machine with openssl, without this repository.
+ */
+export async function sealBytesWithOpenSslFormat(
+  plain: Uint8Array,
+  passphrase: string,
+  salt: Uint8Array = crypto.getRandomValues(new Uint8Array(8)),
+): Promise<Uint8Array> {
   const { key, iv } = await deriveKeyAndIv(passphrase, salt)
   const ciphertext = new Uint8Array(
     await crypto.subtle.encrypt(
       { name: 'AES-CBC', iv: iv as Uint8Array<ArrayBuffer> },
       key,
-      new TextEncoder().encode(plaintext) as Uint8Array<ArrayBuffer>,
+      plain as Uint8Array<ArrayBuffer>,
     ),
   )
   const out = new Uint8Array(SALTED.length + salt.length + ciphertext.length)
@@ -107,6 +121,24 @@ export async function sealWithOpenSslFormat(
   out.set(salt, SALTED.length)
   out.set(ciphertext, SALTED.length + salt.length)
   return out
+}
+
+/** The inverse of `sealBytesWithOpenSslFormat`: `openssl enc -d` in Web Crypto. A wrong passphrase throws. */
+export async function openOpenSslFormat(
+  sealed: Uint8Array,
+  passphrase: string,
+): Promise<Uint8Array> {
+  if (sealed.length < 32 || !SALTED.every((b, i) => sealed[i] === b))
+    throw new Error('not an openssl salted container')
+  const salt = sealed.slice(SALTED.length, SALTED.length + 8)
+  const { key, iv } = await deriveKeyAndIv(passphrase, salt, 'decrypt')
+  return new Uint8Array(
+    await crypto.subtle.decrypt(
+      { name: 'AES-CBC', iv: iv as Uint8Array<ArrayBuffer> },
+      key,
+      sealed.slice(SALTED.length + 8) as Uint8Array<ArrayBuffer>,
+    ),
+  )
 }
 
 /**

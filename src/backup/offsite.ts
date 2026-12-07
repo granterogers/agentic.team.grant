@@ -23,6 +23,7 @@
 import { spawn } from 'node:child_process'
 import { type Manifest, type ObservedObject, type Verdict, verifyArchive } from './manifest.ts'
 import { checksum } from './portable.ts'
+import { openOpenSslFormat, sealBytesWithOpenSslFormat } from './vault-export.ts'
 
 const MAGIC = new TextEncoder().encode('AITHQBK1')
 
@@ -276,6 +277,37 @@ export class GpgDecryptor implements Decryptor {
       [...(this.homedir === null ? [] : ['--homedir', this.homedir]), '--batch', '--decrypt'],
       cipher,
     )
+  }
+}
+
+/*
+  A PASSPHRASE, IN OPENSSL'S OWN CONTAINER (#510, ADR-0084).
+
+  The copy that goes to the owner's Google Drive is sealed in Web Crypto, because the worker that makes it runs where no
+  program can be started (no `age`, no `gpg`). The container is `openssl enc -aes-256-cbc -pbkdf2 -iter 600000`, so the
+  person holding the passphrase opens it on any machine with openssl, without this repository or this project:
+
+    openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in team-hq-backup-<date>.bundle.enc -out bundle
+
+  Unlike the age path this is symmetric: the sealing side holds the passphrase, in the vault beside every other
+  credential the office holds. ADR-0084 records why that is acceptable here (whoever reads the vault already holds the
+  live database's service key, so the passphrase gives them nothing more) and what the age path still offers.
+*/
+export class PassphraseEncryptor implements Encryptor {
+  readonly name = 'openssl-aes-256-cbc-pbkdf2'
+  constructor(private readonly passphrase: string) {
+    if (passphrase.length < 24) throw new Error('refusing a passphrase under 24 characters')
+  }
+  encrypt(plain: Uint8Array): Promise<Uint8Array> {
+    return sealBytesWithOpenSslFormat(plain, this.passphrase)
+  }
+}
+
+export class PassphraseDecryptor implements Decryptor {
+  readonly name = 'openssl-aes-256-cbc-pbkdf2'
+  constructor(private readonly passphrase: string) {}
+  decrypt(cipher: Uint8Array): Promise<Uint8Array> {
+    return openOpenSslFormat(cipher, this.passphrase)
   }
 }
 

@@ -8,13 +8,14 @@ import { REACH } from '../../src/jobs/containment.ts'
 
   Every job kind that changes something in a third party's system (`reach: 'external'`) must either pass the
   canonical authorization (`mayWrite`, `governOutward`, `authorizeEffect`, `app.may_act`, the approval gate) or be
-  NAMED below with the reason it does not. The list is the honest state of the office today: five kinds write
+  NAMED below with the reason it does not. The list is the honest state of the office today: six kinds write
   outside without asking that time, each held by containment (runJob refuses harness and unknown-origin work) or by
   something stronger than a permission, with the reason named below. The four #389 duties are no longer on it:
   Grant decided how each behaves and each is now behind the one authorization (`governEffect`, 0640-0643):
   Vikunja create/update by the board's connection and delete by an exact question, Slack channels by the
   project's creation or an exact question, Notion import by the connected database, Slack token rotation by an
-  exact question every time. This test makes it impossible for a sixth kind to join the five unnoticed, and
+  exact question every time. #510 added the weekly off-project copy (ADR-0084). This test makes it impossible for a
+  seventh kind to join the six unnoticed, and
   impossible for a kind to stay on the list after it has been gated.
 */
 
@@ -29,6 +30,8 @@ const UNGATED: Record<string, string> = {
     'governed by its own ledger: ci_reserve refuses past the monthly ceiling before anything is dispatched',
   'office.vault_export':
     'disabled unless Grant enables the export; door-gated and the destination is hard-wired',
+  'office.offsite_backup':
+    "#510, ADR-0084: writes only into a folder Team HQ made in the owner's own Drive under drive.file (Google lets it touch nothing else); the destination is hard-wired, the copy is sealed, and pruning deletes only its own marked files",
 }
 
 /*

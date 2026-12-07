@@ -70,6 +70,7 @@ export const REACH: Readonly<Record<string, KindReach>> = {
   'office.rename_channels': { reach: 'external', service: 'Slack' },
   'office.slack_rotate': { reach: 'external', service: 'Slack' },
   'office.vault_export': { reach: 'external', service: 'Telegram' },
+  'office.offsite_backup': { reach: 'external', service: 'Google Drive' },
   'tasks.sync': { reach: 'external', service: 'the task board' },
 
   // --- reads: fetches from a third party, changes nothing there -------------

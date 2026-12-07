@@ -288,6 +288,11 @@ export const EXTENDED: readonly Proof[] = [
     4,
     'the daily series reads only its window and gives 0752’s exact answer on rows seeded on both sides of every edge, in a non-UTC zone; the seeded counts are in it; a window a day late is shown giving a different answer (control) (1142)',
   ),
+  p(
+    'offsite-drive-510',
+    6,
+    'the weekly off-project copy is registered, the consent asks for drive.file beside drive.readonly and nothing else new, a passphrase of 24+ characters is in the vault and re-applying the migration keeps it; with it removed a new one is made (control) (#510, 1143)',
+  ),
   p('enumeration-agreement', 7, 'two readers of one list agree on what is in it'),
 
   // ---- the seven policy decisions ------------------------------------------------------------------------------------
