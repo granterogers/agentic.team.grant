@@ -293,6 +293,11 @@ export const EXTENDED: readonly Proof[] = [
     9,
     'the weekly off-project copy is registered, the consent asks for drive.file beside drive.readonly and nothing else new, a passphrase of 24+ characters is in the vault and re-applying the migration keeps it; with it removed a new one is made (control) (#510, 1143); a healthy sign-in made before drive.file reports exactly it missing, the same sign-in with every permission reports nothing (control), a dead one claims no gap (1144)',
   ),
+  p(
+    'project-by-slug-1145',
+    6,
+    "a project is found by slug, spaced slug and id, not by another office's; nothing raises; the page's document order saved by slug is kept; another office's is refused (control) (1145)",
+  ),
   p('enumeration-agreement', 7, 'two readers of one list agree on what is in it'),
 
   // ---- the seven policy decisions ------------------------------------------------------------------------------------

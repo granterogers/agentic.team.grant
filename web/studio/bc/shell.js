@@ -1804,7 +1804,7 @@ const teamSurface = (p) => {
               (r) => `<div class="bcitem">
                 <span></span>
                 <div class="bcitembody">
-                  <span class="bcitemtitle">${esc(r.ask ?? 'Work')}</span>
+                  <span class="bcitemtitle">${esc(runningTitle(r.ask))}</span>
                   <span class="bcitemmeta">${esc(
                     [
                       bcMini.named(r.who) || r.who,
@@ -1816,7 +1816,8 @@ const teamSurface = (p) => {
                         the blocker's own requested action, which is the same
                         sentence §18's record is headed by.
                       */
-                      typeof r.blocked === 'string' && r.blocked !== ''
+                      // A reason that is only the word "waiting" says nothing the pill does not (#375 item 8).
+                      typeof r.blocked === 'string' && r.blocked.trim() !== '' && !/^waiting\.?$/i.test(r.blocked.trim())
                         ? `waiting: ${r.blocked}`
                         : '',
                     ]
@@ -1912,6 +1913,15 @@ const askedWords = (ask) => {
   if (said === '') return ''
   if (Object.hasOwn(ASKED_IN_WORDS, said)) return ASKED_IN_WORDS[said]
   return /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/.test(said) ? '' : said
+}
+/*
+  The Running work row's title (#375 item 8, verify:basecamp-running on the TEST office). It printed `r.ask` raw, which
+  is the job's kind, so the page read "office.instruction". The same words the other lists use, capitalised as a title;
+  "Work" when the kind has none.
+*/
+export const runningTitle = (ask) => {
+  const words = askedWords(ask)
+  return words === '' ? 'Work' : `${words[0].toUpperCase()}${words.slice(1)}`
 }
 
 const outputRow = (r) => {
