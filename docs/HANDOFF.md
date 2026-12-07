@@ -1,4 +1,17 @@
-> ## 2026-12-07 (latest) - SIGNED LINKS PAST 1000 PROJECTS; THE OFFICE-KEY SUITES JOIN GATE:SAFE (0.175.0, #468, #414)
+> ## 2026-12-07 (latest) - THE OWNER'S DECISIONS: REMOVED TO-DOS, ASK AGAIN, THE BACKUP-MODEL NOTE (0.178.0 to 0.181.0)
+>
+> - **A removed to-do is not drawn as done** (#375 item 6). Migration 1141: `app.studio_tasks` leaves out `cancelled`
+>   rows. The row is kept. Applied and checked live. Proof: `scripts/isolated/removed-todo-375.ts` (extended gate).
+> - **Ask again on a slow turn is never a second job** (#375 item 2). A person's retry reuses the message name, and the
+>   office files it once (now tested at the page). A Sample visitor's slow turn is not offered Ask again, because
+>   `sample_say` cannot tell a replay. Live with the page.
+> - **An answer a backup model wrote says so** (#444, closed). One sentence composed in code goes after an admitted
+>   backup answer (`withBackupModelNote`). Worker v1166.
+> - **Waiting on Grant:** rotate the exposed Slack pair (#213; exact steps there), and one Google reconnect for the
+>   off-project backup to his Drive (#510; the code is not built yet). The Telegram shared secret is accepted as a residual,
+>   with a runbook (#392, closed).
+>
+> ## 2026-12-07 - SIGNED LINKS PAST 1000 PROJECTS; THE OFFICE-KEY SUITES JOIN GATE:SAFE (0.175.0, #468, #414)
 >
 > - **Bug, fixed and deployed.** The gateway decided a signed link by listing the asking office's projects. The API caps
 >   a list at 1000 rows and the test office has 1892, so uploads to its newer projects got no link. It now asks about the
