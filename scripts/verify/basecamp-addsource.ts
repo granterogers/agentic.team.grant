@@ -245,7 +245,12 @@ try {
     rows[0]?.kind ?? '(none)',
   )
   await page.goto(`${SITE}/basecamp/p/${SLUG}/sources`, { waitUntil: 'domcontentloaded' })
-  await page.waitForSelector('.bcsource', { timeout: 30000 })
+  const listed = await page.waitForSelector('.bcsource', { timeout: 30000 }).then(
+    () => true,
+    () => false,
+  )
+  await page.screenshot({ path: '.out/addsource-sources.png' })
+  check('the Sources page lists a source after the reload', listed, '.out/addsource-sources.png')
   const onScreen = await page
     .waitForFunction(`document.body.innerText.includes('verify-add-source-${RUN}')`, undefined, {
       timeout: 30000,

@@ -548,18 +548,49 @@ record(
 // The check that matters. A per-staff grant must not be a second place that
 // can say yes: `gmail.send` is disabled by policy and granting it here has to
 // be REFUSED, not accepted and quietly ignored.
-const widen = await asPerson('staff_tool_set', {
-  p_slug: 'growth-director',
-  p_tool: 'gmail.send',
-  p_granted: true,
-})
-const widenSaid = String(widen.body)
+/*
+  ON A PROBE SPECIALIST, IN ONE ROLLED-BACK TRANSACTION (1136, #390).
+
+  Since 1136 the setter asks who decided, and in the TEST office every principal is a test principal: 0614 lets one
+  change only a TEST specialist's tools, never a real one's (growth-director is real, and staff are shared by every
+  office). So the policy is tested the way `scripts/isolated/authority-setters-390.ts` tests it: a harness-labelled probe
+  specialist, the global ceiling pressed against it, and an enabled tool revoked and re-granted as the control. All of it
+  inside one transaction that is rolled back, so the probe never exists outside this statement and nothing is left to
+  tidy. The refusal on a REAL specialist is its own check, because that refusal is the control working.
+*/
+const probeSlug = `verify-hq-${Date.now().toString(36)}`
+const probe = (
+  await db.execute(`
+    begin;
+    insert into public.staff (slug, name, title, responsibilities, communication_style)
+    values ('${probeSlug}', 'Probe', 'Probe', 'Probing the tool ceiling in verify:hq', 'plain');
+    create temp table hq_probe (k text, v text) on commit drop;
+    insert into hq_probe select 'widen', app.hq_staff_tool_set(app.test_office(), '${probeSlug}', 'gmail.send', true, 'verify:hq')::text;
+    insert into hq_probe select 'blocked', app.staff_may_use(app.test_office(), '${probeSlug}', 'gmail.send')::text;
+    insert into hq_probe select 'grant', app.hq_staff_tool_set(app.test_office(), '${probeSlug}', 'notebook.read', true, 'verify:hq')::text;
+    insert into hq_probe select 'granted', app.staff_may_use(app.test_office(), '${probeSlug}', 'notebook.read')::text;
+    insert into hq_probe select 'revoke', app.hq_staff_tool_set(app.test_office(), '${probeSlug}', 'notebook.read', false, 'verify:hq')::text;
+    insert into hq_probe select 'revoked', app.staff_may_use(app.test_office(), '${probeSlug}', 'notebook.read')::text;
+    select k, v from hq_probe;
+    rollback;`)
+).rows as { k: string; v: string }[]
+const said = (k: string): string => probe.find((r) => r.k === k)?.v ?? ''
 record(
   'granting a globally disabled tool is refused, not accepted and ignored',
-  widenSaid.includes('switched off for everyone')
+  said('widen').includes('switched off for everyone')
     ? 'refused, with the reason'
-    : widenSaid.slice(0, 60),
-  widenSaid.includes('switched off for everyone'),
+    : said('widen').slice(0, 60),
+  said('widen').includes('switched off for everyone') && said('blocked') === 'false',
+)
+const onReal = await asPerson('staff_tool_set', {
+  p_slug: 'growth-director',
+  p_tool: 'notebook.read',
+  p_granted: false,
+})
+record(
+  "a test principal cannot change a REAL specialist's tools (0614, 1136)",
+  onReal.body.slice(0, 60),
+  onReal.body.includes('A test principal cannot decide something real'),
 )
 const viaKey = await post('staff_tool_set', {
   p_slug: 'growth-director',
@@ -597,50 +628,20 @@ record(
   enabled, delivered, and one growth-director already holds — so the revoke and
   the restore both put the roster back exactly where they found it.
 */
-const heldBefore =
-  String(
-    (
-      await db.execute(
-        `select app.staff_may_use(app.test_office(),'growth-director', 'notebook.read')::text as v`,
-      )
-    ).rows[0]?.v ?? 'x',
-  ) === 'true'
-await asPerson('staff_tool_set', {
-  p_slug: 'growth-director',
-  p_tool: 'notebook.read',
-  p_granted: false,
-})
-const revoked = String(
-  (
-    await db.execute(
-      `select app.staff_may_use(app.test_office(),'growth-director', 'notebook.read')::text as v`,
-    )
-  ).rows[0]?.v ?? 'x',
-)
-await asPerson('staff_tool_set', {
-  p_slug: 'growth-director',
-  p_tool: 'notebook.read',
-  p_granted: true,
-})
-const restored = String(
-  (
-    await db.execute(
-      `select app.staff_may_use(app.test_office(),'growth-director', 'notebook.read')::text as v`,
-    )
-  ).rows[0]?.v ?? 'x',
-)
-// Put it back EXACTLY as found: the control above leaves the tool granted, which is only the original state if it was held.
-if (!heldBefore) {
-  await asPerson('staff_tool_set', {
-    p_slug: 'growth-director',
-    p_tool: 'notebook.read',
-    p_granted: false,
-  })
-}
+// On the probe specialist, in the rolled-back transaction above: granted, then revoked.
 record(
-  'CONTROL: an allowed tool revokes and re-grants, so the refusal above discriminates',
-  `revoked=${revoked} restored=${restored}`,
-  revoked === 'false' && restored === 'true',
+  'CONTROL: an allowed tool grants and revokes, so the refusal above discriminates',
+  `granted=${said('granted')} revoked=${said('revoked')}`,
+  said('granted') === 'true' && said('revoked') === 'false',
+)
+const probeLeft = Number(
+  (await db.execute(`select count(*)::int as n from public.staff where slug = '${probeSlug}'`))
+    .rows[0]?.n ?? -1,
+)
+record(
+  'and the probe specialist never outlived its transaction',
+  `rows=${String(probeLeft)}`,
+  probeLeft === 0,
 )
 
 // ===========================================================================

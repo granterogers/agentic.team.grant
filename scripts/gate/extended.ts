@@ -283,6 +283,11 @@ export const EXTENDED: readonly Proof[] = [
     10,
     'a to-do removed through the real writer is not in the project’s list, a finished one still is as done and an open one still is, putting it back lists it again and the row is never deleted; 1097’s reader is shown listing it again (sabotage control) (#375 item 6)',
   ),
+  p(
+    'hq-series-window',
+    4,
+    'the daily series reads only its window and gives 0752’s exact answer on rows seeded on both sides of every edge, in a non-UTC zone; the seeded counts are in it; a window a day late is shown giving a different answer (control) (1142)',
+  ),
   p('enumeration-agreement', 7, 'two readers of one list agree on what is in it'),
 
   // ---- the seven policy decisions ------------------------------------------------------------------------------------
