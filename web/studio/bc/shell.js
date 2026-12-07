@@ -368,9 +368,12 @@ const menuPanel = () => {
   return `<div class="bcmenupanel" id="bc-menu" role="${menu.isMaking() ? 'dialog' : 'menu'}" aria-label="${menu.isMaking() ? 'New project' : 'Projects and navigation'}"${menu.isOpen() ? '' : ' hidden'}>
     ${
       /* On a phone the top bar has no room for the address, so the menu, which every screen can open, says who is signed in. */
-      session.signedIn() && !session.isSample() && session.knownEmail() !== ''
-        ? `<p class="bcmenuwho" title="${esc(session.knownEmail())}">Signed in as <span data-bc-menuwho>${esc(session.knownEmail())}</span></p>`
-        : ''
+      session.signedIn() && session.isSample()
+        ? /* The same quiet words the corner carries on a wider screen, not a banner (#406; no banner, Grant 14 Oct). */
+          `<p class="bcmenuwho" data-bc-menusample>${esc(whoLabel())}</p>`
+        : session.signedIn() && session.knownEmail() !== ''
+          ? `<p class="bcmenuwho" title="${esc(session.knownEmail())}">Signed in as <span data-bc-menuwho>${esc(session.knownEmail())}</span></p>`
+          : ''
     }
     ${
       firstRunShown

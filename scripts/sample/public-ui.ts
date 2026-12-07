@@ -233,6 +233,27 @@ for (const name of chosen) {
       '',
   )
   await page.screenshot({ path: `${out}/${tag}-2-sample-home.png`, fullPage: false })
+  /*
+    Where a phone says it (#406). The header's line is hidden under 480px for the project's name, so the menu, which a
+    phone's account details live in, carries the same words. Opened, read, captured, closed.
+  */
+  await page.locator('[data-bc-menu]').first().click()
+  const menuSays =
+    (await page
+      .locator('#bc-menu [data-bc-menusample]')
+      .first()
+      .innerText({ timeout: 5000 })
+      .catch(() => '')) ?? ''
+  check(
+    `${tag}: the menu says it is the read-only Sample (where a phone sees it)`,
+    /Sample office · read only/.test(menuSays) &&
+      (await page.locator('#bc-menu [data-bc-menusample]').first().isVisible()),
+    menuSays,
+  )
+  await page.waitForTimeout(700) // the menu fades in; captured settled, not mid-fade
+  await page.screenshot({ path: `${out}/${tag}-2b-sample-menu.png`, fullPage: false })
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
   check(`${tag}: no page errors so far`, errors.length === 0, errors.join(' | '))
 
   // ---- C. a project and the team ----------------------------------------------------------------------------------------
