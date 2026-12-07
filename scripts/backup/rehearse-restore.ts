@@ -48,6 +48,7 @@ import {
   readFolder,
   tablesToBackUp,
 } from '../../src/backup/portable.ts'
+import { recordsetInsert, rowJson } from '../../src/backup/rehearsal-sql.ts'
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
@@ -316,19 +317,15 @@ try {
     // `documents` holds whole notebook sources, one of which is 69KB, so two
     // hundred of those is a thirteen-megabyte SQL statement. Row count is the
     // obvious unit and the wrong one whenever a table has a text column in it.
-    const tuple = (row: unknown): string =>
-      `(${columns
-        .map((c) => {
-          const v = (row as Record<string, unknown>)[c]
-          if (v === null || v === undefined) return 'null'
-          return lit(typeof v === 'object' ? JSON.stringify(v) : String(v))
-        })
-        .join(', ')})`
+    //
+    // Each batch is ONE JSON literal through json_to_recordset (src/backup/rehearsal-sql.ts), never a multi-row
+    // VALUES list: a VALUES list leaves a new pg_stat_statements entry per batch size, and those entries were the
+    // project's Disk IO (migration 1146).
+    const tuple = (row: unknown): string => rowJson(row, columns)
 
     // Each batch is one Management API round trip, so with a large archive the wall clock is the number of batches.
     // REHEARSE_BATCH_BYTES raises it for a run that must finish inside a foreground command; the default is unchanged.
     const BATCH_BYTES = Number(process.env.REHEARSE_BATCH_BYTES ?? 400_000)
-    const columnList = columns.map((c) => `"${c}"`).join(', ')
     let batch: string[] = []
     let batchRows = 0
     let bytes = 0
@@ -340,7 +337,7 @@ try {
       // is reported as it was before. A split is a retry of the same rows, so nothing is loaded twice.
       const insertSplit = async (tuples: string[]): Promise<string | null> => {
         try {
-          await db.execute(`insert into ${target} (${columnList}) values ${tuples.join(', ')}`)
+          await db.execute(recordsetInsert(target, columns, tuples))
           return null
         } catch (error) {
           const message = (error as Error).message
