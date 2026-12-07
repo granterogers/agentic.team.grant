@@ -223,25 +223,26 @@ try {
   // ---- documents, contacts, counters --------------------------------------------------------------------------
   await step('open a document', async () => {
     await go('/p/2027-financial-plan/documents')
-    // A document with words opens in its own tab, so a person gets a second tab with the text in it.
-    const [tab] = await Promise.all([
-      page.context().waitForEvent('page', { timeout: 20000 }),
-      page.locator('[data-bc-doc-open]').first().click(),
-    ])
-    // The tab now opens on the tap, blank, and is pointed at the file when the office answers: wait for the words, not the tab.
+    /*
+      A press opens the document HERE (since 4 October 2026, bc/wire.js openDoc): the record grows out of its tile with the
+      preview beside the details, and a new tab is a choice on it, not the default. This step waited for a new tab that no
+      longer opens (#437). It now waits for the words in the page's own preview.
+    */
+    await page.locator('[data-bc-doc-open]').first().click()
+    await page.waitForSelector('.bcdocgrid', { timeout: 20000 })
     let text = ''
-    for (let i = 0; i < 30 && text.length <= 200; i += 1) {
+    for (let i = 0; i < 40 && text.length <= 200; i += 1) {
       await sleep(500)
       text = (
-        await tab
-          .locator('body')
+        await page
+          .locator('.bcdocpreview .bcdoctext')
+          .first()
           .innerText()
           .catch(() => '')
       ).trim()
     }
-    await tab.screenshot({ path: `${out}/document-open.png` }).catch(() => null)
-    await tab.close()
-    must(text.length > 200, `the document tab was nearly empty (${text.length} characters)`)
+    await shot(page, 'document-open')
+    must(text.length > 200, `the document's preview was nearly empty (${text.length} characters)`)
   })
   await step('switch the documents to a list', async () => {
     await go('/p/2027-financial-plan/documents')
