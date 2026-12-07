@@ -201,6 +201,25 @@ async function stopOnReplica(jobId: string): Promise<never> {
   answered, correctly, *"this is the first thing you have said to me here"*.
   The harness was wrong, not the product; that is the third time in this run.
 */
+/*
+  THE SUITE CLAIMS ONLY THE KIND OF JOB IT ASKED FOR (#370 item 2).
+  The dequeue below is scoped to this suite's sender, so during the SECOND ask
+  it used to claim the FIRST ask's own child (its artifact.report) and cancel
+  it as "not this suite's job": it cancelled the very work the repeat is meant
+  to find still in flight, and then failed "repeating the request starts
+  nothing" on a race with the deployed worker. A claimed job cannot be put
+  back (running -> queued is not an allowed transition), so the claim itself is
+  narrowed to the asked job's kind: the first ask's children are a different
+  kind, are never claimed here, and the deployed worker runs them as it would
+  for Grant. A stray job of the asked kind, left by an earlier run, is still
+  cancelled.
+*/
+const notThisAsk = async (jobId: string): Promise<void> => {
+  await db.execute(`
+    update public.jobs set state = 'cancelled', finished_at = app.now_utc(),
+      state_reason = 'not this suite''s job' where job_id = ${lit(jobId)}::uuid`)
+}
+
 const ask = async (tag: string, say: string): Promise<{ jobId: string; body: string }> => {
   const command = await one(`
     insert into public.inbound_commands
@@ -215,6 +234,11 @@ const ask = async (tag: string, say: string): Promise<{ jobId: string; body: str
       '',
   )
   if (REPLICA) await stopOnReplica(jobId)
+  const kind = [
+    String(
+      (await one(`select kind::text as k from public.jobs where job_id = ${lit(jobId)}::uuid`)).k,
+    ),
+  ]
 
   const pass = await buildPass(db, WORKER, {
     max: 1,
@@ -224,13 +248,10 @@ const ask = async (tag: string, say: string): Promise<{ jobId: string; body: str
   })
   let job: Job | null = null
   for (let attempt = 0; attempt < 5 && job === null; attempt += 1) {
-    const got = await dequeue(db, WORKER, false, false, undefined, MINE)
+    const got = await dequeue(db, WORKER, false, false, kind, MINE)
     if (got !== null && got.jobId === jobId) job = got
-    else if (got !== null) {
-      await db.execute(`
-        update public.jobs set state = 'cancelled', finished_at = app.now_utc(),
-          state_reason = 'not this suite''s job' where job_id = ${lit(got.jobId)}::uuid`)
-    } else await pause(1_000)
+    else if (got !== null) await notThisAsk(got.jobId)
+    else await pause(1_000)
   }
   // The deployed worker may have taken it first, which is the office working
   // rather than a failure (#273). Wait for it and read what it produced.
@@ -246,7 +267,8 @@ const ask = async (tag: string, say: string): Promise<{ jobId: string; body: str
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const out = await runJob(db, job, pass.handlers, pass.review)
       if (out.finalState !== 'retrying') break
-      const again = await dequeue(db, WORKER, false, false, undefined, MINE)
+      const again = await dequeue(db, WORKER, false, false, kind, MINE)
+      if (again !== null && again.jobId !== jobId) await notThisAsk(again.jobId)
       if (again === null || again.jobId !== jobId) break
       job = again
     }

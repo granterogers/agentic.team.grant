@@ -203,7 +203,20 @@ try {
   /* --- C. a refresh ------------------------------------------------------ */
 
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 })
-  await page.waitForTimeout(2500)
+  /*
+    WAIT FOR THE PAGE TO SETTLE, NOT FOR A FIXED TIME (#370 item 7). A fixed
+    2.5 s read the page while its first office read was still in flight on 7
+    December (17/18, then 18/18 on a re-run with nothing changed). It waits up
+    to 20 s for the session to be held and the not-live strip to be gone; a page
+    that has really signed out never gets there, so this still fails on it.
+  */
+  await page
+    .waitForFunction(
+      `(localStorage.getItem('hq.session') || '') !== '' && document.querySelector('.bcnotlive') === null`,
+      undefined,
+      { timeout: 20000 },
+    )
+    .catch(() => undefined)
   const reloaded = (await page.evaluate(
     inPage(`
       return {

@@ -17,6 +17,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { describeSecrets, setFunctionSecrets } from './lib/function-secrets.ts'
 
 const supabaseToken = process.env.SUPABASE_ACCESS_TOKEN
 const vercelToken = process.env.VERCEL_TOKEN
@@ -52,12 +53,13 @@ if (token === '' || rotate) {
 }
 
 // --- the endpoint ----------------------------------------------------------
-const setSecrets = await fetch(`${api}/secrets`, {
-  method: 'POST',
-  headers: { Authorization: `Bearer ${supabaseToken}`, 'Content-Type': 'application/json' },
-  body: JSON.stringify([{ name: 'HQ_API_TOKEN', value: token }]),
-})
-console.log(`function secret set: http ${String(setSecrets.status)}`)
+// Written only when it differs (#370 items 5, 10): it is project-wide, so a re-post on every deploy rewrites what every
+// function compares.
+console.log(
+  describeSecrets(
+    await setFunctionSecrets(api, supabaseToken, [{ name: 'HQ_API_TOKEN', value: token }]),
+  ),
+)
 
 const entrypoint = await readFile('supabase/functions/hq-api/index.ts', 'utf8')
 const form = new FormData()

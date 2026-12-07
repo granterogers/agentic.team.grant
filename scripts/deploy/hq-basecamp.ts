@@ -30,6 +30,7 @@
 import '../../src/safety/require-production-writes.ts'
 import { readFile } from 'node:fs/promises'
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
+import { describeSecrets, setFunctionSecrets } from './lib/function-secrets.ts'
 
 const supabaseToken = process.env.SUPABASE_ACCESS_TOKEN
 if (supabaseToken === undefined || supabaseToken === '') {
@@ -63,12 +64,13 @@ if (token === '') {
 }
 
 // The same value the shared gateway compares. Never printed.
-const setSecrets = await fetch(`${api}/secrets`, {
-  method: 'POST',
-  headers: { Authorization: `Bearer ${supabaseToken}`, 'Content-Type': 'application/json' },
-  body: JSON.stringify([{ name: 'HQ_API_TOKEN', value: token }]),
-})
-console.log(`function secrets set: http ${String(setSecrets.status)}`)
+// Written only when it differs (#370 item 5): deploying the experiment's gateway must not rewrite the secret the
+// canonical hq-api reads.
+console.log(
+  describeSecrets(
+    await setFunctionSecrets(api, supabaseToken, [{ name: 'HQ_API_TOKEN', value: token }]),
+  ),
+)
 
 const entrypoint = await readFile('supabase/functions/hq-api/index.ts', 'utf8')
 const form = new FormData()

@@ -11,6 +11,7 @@
 import '../../src/safety/require-production-writes.ts'
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { bundleForm } from './lib/bundle.ts'
+import { describeSecrets, setFunctionSecrets } from './lib/function-secrets.ts'
 
 const supabaseToken = process.env.SUPABASE_ACCESS_TOKEN
 if (supabaseToken === undefined || supabaseToken === '') {
@@ -89,28 +90,25 @@ else console.log(`the turn starts the worker in ${region}`)
 
 // The function's own copy of the token, so it can compare. Never printed —
 // `npm run hq:token` is the only thing that ever puts it in front of Grant,
-// and it sends it to Telegram.
-const setSecrets = await fetch(`${api}/secrets`, {
-  method: 'POST',
-  headers: { Authorization: `Bearer ${supabaseToken}`, 'Content-Type': 'application/json' },
-  body: JSON.stringify([
-    { name: 'HQ_API_TOKEN', value: token },
-    // Set here, on every deploy, because setting it by hand is how it broke.
-    // It held one origin — the voice proof-of-concept's Vercel URL — while the
-    // page moved to `ai-team-hq.vercel.app`, so the browser refused every
-    // preflight and the phone button reported "Failed to fetch" on desktop and
-    // mobile alike. Nothing in the repository set it, so nothing could notice.
-    { name: 'VOICE_ALLOWED_ORIGIN', value: PAGE_ORIGINS.join(',') },
-    ...(kickSecret === ''
-      ? []
-      : [
-          { name: 'WORKER_URL', value: `https://${ref}.supabase.co/functions/v1/worker` },
-          { name: 'WORKER_KICK_SECRET', value: kickSecret },
-        ]),
-    ...(/^[a-z]{2}-[a-z]+-[0-9]$/.test(region) ? [{ name: 'WORKER_REGION', value: region }] : []),
-  ]),
-})
-console.log(`function secrets set: http ${String(setSecrets.status)}`)
+// and it sends it to Telegram. Written only when a value differs, and named
+// when it does (#370 item 10): the origin list is an authorisation boundary.
+const voiceSecrets = await setFunctionSecrets(api, supabaseToken, [
+  { name: 'HQ_API_TOKEN', value: token },
+  // Set here, on every deploy, because setting it by hand is how it broke.
+  // It held one origin — the voice proof-of-concept's Vercel URL — while the
+  // page moved to `ai-team-hq.vercel.app`, so the browser refused every
+  // preflight and the phone button reported "Failed to fetch" on desktop and
+  // mobile alike. Nothing in the repository set it, so nothing could notice.
+  { name: 'VOICE_ALLOWED_ORIGIN', value: PAGE_ORIGINS.join(',') },
+  ...(kickSecret === ''
+    ? []
+    : [
+        { name: 'WORKER_URL', value: `https://${ref}.supabase.co/functions/v1/worker` },
+        { name: 'WORKER_KICK_SECRET', value: kickSecret },
+      ]),
+  ...(/^[a-z]{2}-[a-z]+-[0-9]$/.test(region) ? [{ name: 'WORKER_REGION', value: region }] : []),
+])
+console.log(describeSecrets(voiceSecrets))
 
 const deployed = await fetch(`${api}/functions/deploy?slug=voice`, {
   method: 'POST',

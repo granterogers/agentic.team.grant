@@ -74,3 +74,20 @@ a **new** ADR superseding the old one — records are never edited away.
 sessions that each read the highest number and then wrote. They are left as
 they are rather than renumbered, because a renumber breaks every link already
 written to them and the filenames are unambiguous. Cite them by filename.
+
+**The same holds for every doubled number (decided 7 December 2026, #370 item 4).** Concurrent branches have produced
+eight doubled numbers in all, and each is kept as it is, for the same reason: a renumber breaks links already written,
+and an ADR is identified by its whole filename, not by its number. The doubles are:
+
+- 0012: `github-actions-for-the-sync-schedule`, `notebook-account-disabled`
+- 0020: `tasks-reach-the-diary-one-way`, `the-project-overview-is-a-map`
+- 0038: `the-office-may-hold-what-a-message-said`, `the-office-writes-pdfs-itself-because-jobs-run-in-deno`
+- 0043: `a-person-signs-in-a-machine-presents-a-key`, `supabase-is-the-task-list-and-a-provider-is-a-projection`
+- 0047: `migration-numbering-across-concurrent-branches`, `the-to-do-interface-talks-to-a-port-not-to-a-provider`
+- 0068: `a-restore-never-runs-against-production-and-a-backup-is-only-thinned-by-a-person`,
+  `team-hq-is-an-infinite-canvas-with-a-hamburger-menu`
+- 0076: `a-large-table-is-backed-up-in-parts`, `classic-address-redirects-to-team-hq`
+- 0077: `a-project-can-be-deleted-for-good-by-its-owner`, `the-nightly-backup-prunes-what-it-has-verified`
+
+A new ADR takes the next number above the highest in `docs/adr/` on `main` at the time it is merged, not at the time
+the branch began.

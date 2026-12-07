@@ -103,6 +103,27 @@ try {
   page.on('pageerror', (e) => errors.push(String(e.message)))
   await signIn(page, db, { ref, origin: SITE, back: `${SITE}/basecamp/p/${SLUG}/team` })
   await page.waitForSelector(`[data-bc-stopjob="${seeded}"]`, { timeout: 40000 })
+  /*
+    MEASURE ONCE THE BUTTON HAS STOPPED MOVING (#370 item 12). One run measured
+    the Stop control at 31x20 mid-draw and failed the touch-target floor; the
+    same deployment measured 58x32 a moment later. The size is read every
+    250 ms until two readings agree (at most 5 s), and the check below reads it
+    after that, so a control that is genuinely too small still fails.
+  */
+  let lastSize = ''
+  for (let i = 0; i < 20; i += 1) {
+    const size = String(
+      await page.evaluate(
+        inPage(`
+          const r = document.querySelector('[data-bc-stopjob="${seeded}"]')?.getBoundingClientRect()
+          return r === undefined ? '' : Math.round(r.width) + 'x' + Math.round(r.height)
+        `),
+      ),
+    )
+    if (size !== '' && size === lastSize) break
+    lastSize = size
+    await page.waitForTimeout(250)
+  }
   await page.screenshot({ path: '.out/running-team.png' })
 
   const row = (await page.evaluate(

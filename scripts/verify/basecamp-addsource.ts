@@ -269,11 +269,14 @@ try {
     the row must do is declare its KIND - the page marks a link with
     data-tone="link", distinct from a connected service ("on") and one in
     trouble - and say so in visible words beside its name.
+    It reads the Sources LIST row (bc/shell.js, .bcsource--press), never the
+    miniature (bc/miniatures.js), which is also a .bcsource but carries no
+    .bcsourcewhen: reading whichever came first made the check depend on order.
   */
   const row = JSON.parse(
     (await page.evaluate(
       inPage(`
-      for (const el of document.querySelectorAll('.bcsource')) {
+      for (const el of document.querySelectorAll('.bcsource--press')) {
         if (el.innerText.includes('verify-add-source-${RUN}')) {
           const when = el.querySelector('.bcsourcewhen')
           return JSON.stringify({

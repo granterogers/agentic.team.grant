@@ -14,6 +14,7 @@
 import '../../src/safety/require-production-writes.ts'
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { bundleForm } from './lib/bundle.ts'
+import { describeSecrets, setFunctionSecrets } from './lib/function-secrets.ts'
 import { SIGNIN_PAGE_ORIGINS } from './lib/signin-origins.ts'
 
 const supabaseToken = process.env.SUPABASE_ACCESS_TOKEN
@@ -54,17 +55,18 @@ if (token === '') {
   process.exit(1)
 }
 
-const setSecrets = await fetch(`${api}/secrets`, {
-  method: 'POST',
-  headers: { Authorization: `Bearer ${supabaseToken}`, 'Content-Type': 'application/json' },
-  body: JSON.stringify([
-    { name: 'HQ_API_TOKEN', value: token },
-    { name: 'SIGNIN_ALLOWED_ORIGIN', value: PAGE_ORIGINS.join(',') },
-    // Passwords are off (owner decision, 15 October 2026): sign-in is by the PIN the person chose.
-    { name: 'PASSWORD_SIGN_IN', value: '0' },
-  ]),
-})
-console.log(`function secrets set: http ${String(setSecrets.status)}`)
+// Written only when a value differs, and named when it does (#370 item 10): the origin list is an authorisation
+// boundary, so a change to it is said in the deploy log rather than made silently on every deploy.
+console.log(
+  describeSecrets(
+    await setFunctionSecrets(api, supabaseToken, [
+      { name: 'HQ_API_TOKEN', value: token },
+      { name: 'SIGNIN_ALLOWED_ORIGIN', value: PAGE_ORIGINS.join(',') },
+      // Passwords are off (owner decision, 15 October 2026): sign-in is by the PIN the person chose.
+      { name: 'PASSWORD_SIGN_IN', value: '0' },
+    ]),
+  ),
+)
 
 // No JWT: the browser asking to be signed in has, by definition, nothing to present (the bundle's metadata says so).
 const deployed = await fetch(`${api}/functions/deploy?slug=signin`, {

@@ -30,6 +30,7 @@
 import '../../src/safety/require-production-writes.ts'
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { bundleForm } from './lib/bundle.ts'
+import { describeSecrets, setFunctionSecrets } from './lib/function-secrets.ts'
 
 const supabaseToken = process.env.SUPABASE_ACCESS_TOKEN
 if (supabaseToken === undefined || supabaseToken === '') {
@@ -58,13 +59,12 @@ if (token === '') {
   process.exit(1)
 }
 
-// The same value the shared gateway compares. Never printed.
-const setSecrets = await fetch(`${api}/secrets`, {
-  method: 'POST',
-  headers: { Authorization: `Bearer ${supabaseToken}`, 'Content-Type': 'application/json' },
-  body: JSON.stringify([{ name: 'HQ_API_TOKEN', value: token }]),
-})
-console.log(`function secrets set: http ${String(setSecrets.status)}`)
+// The same value the shared gateway compares. Never printed. Written only when it differs (#370 item 5).
+console.log(
+  describeSecrets(
+    await setFunctionSecrets(api, supabaseToken, [{ name: 'HQ_API_TOKEN', value: token }]),
+  ),
+)
 
 const deployed = await fetch(`${api}/functions/deploy?slug=${SLUG}`, {
   method: 'POST',
