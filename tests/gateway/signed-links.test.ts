@@ -102,19 +102,15 @@ const answer = async (url: string | URL | Request): Promise<Response> => {
       status: 200,
     })
   }
-  // The office a project belongs to.
+  // One project, by id: the office it belongs to, or (with an office filter) whether it is that office's. There is
+  // deliberately no answer for a LIST of an office's projects: the real API caps a list at 1000 rows, and listing is the
+  // defect that refused the test office its links (7 December 2026), so a return to listing fails these tests.
   if (u.includes('/rest/v1/projects?project_id=eq.')) {
     const project = /project_id=eq\.([^&]+)/.exec(u)?.[1] ?? ''
+    const asked = /office_id=eq\.([^&]+)/.exec(u)?.[1]
     const office = projectOffice[project]
-    return new Response(JSON.stringify(office === undefined ? [] : [{ office_id: office }]), {
-      status: 200,
-    })
-  }
-  // Every project of an office, for the office's own membership.
-  if (u.includes('/rest/v1/projects?')) {
-    const office = /office_id=eq\.([^&]+)/.exec(u)?.[1] ?? ''
-    const projects = Object.keys(projectOffice).filter((p) => projectOffice[p] === office)
-    return new Response(JSON.stringify(projects.map((project_id) => ({ project_id }))), {
+    const hit = office !== undefined && (asked === undefined || asked === office)
+    return new Response(JSON.stringify(hit ? [{ project_id: project, office_id: office }] : []), {
       status: 200,
     })
   }

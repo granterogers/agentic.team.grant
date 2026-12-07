@@ -34,10 +34,7 @@ function lookupFor(
     },
     photoProject: async (path) => photos[path] ?? null,
     projectOffice: async (project) => projectOffices[project] ?? null,
-    officeProjects: async (office) =>
-      Object.entries(projectOffices)
-        .filter(([, o]) => o === office)
-        .map(([p]) => p),
+    officeHasProject: async (office, project) => projectOffices[project] === office,
   }
 }
 
@@ -78,8 +75,44 @@ describe('a signed link to a document', () => {
       {},
       { [PROJECT_A1]: OFFICE_A },
     )
-    const membershipWithout: LinkLookup = { ...outside, officeProjects: async () => [PROJECT_A2] }
+    const membershipWithout: LinkLookup = {
+      ...outside,
+      officeHasProject: async (_office, project) => project === PROJECT_A2,
+    }
     expect(await mayLinkDocument(membershipWithout, OFFICE_A, DOC_A)).toBe(false)
+  })
+
+  it('asks about the one project, so an office with more projects than a list can hold still gets its link', async () => {
+    // The test office had 1892 projects; the gateway listed them, the API returned the first 1000, and every upload to a
+    // newer project was refused its link (verify:upload, 7 December 2026). The decision now names the project it asks.
+    const asked: [string, string][] = []
+    const crowded: LinkLookup = {
+      ...database,
+      officeHasProject: async (office, project) => {
+        asked.push([office, project])
+        return office === OFFICE_A && project === PROJECT_A1
+      },
+    }
+    expect(await mayLinkDocument(crowded, OFFICE_A, DOC_A)).toBe(true)
+    expect(await mayLinkProjectFile(crowded, OFFICE_A, `${PROJECT_A1}/upload/x.txt`)).toBe(true)
+    expect(asked).toEqual([
+      [OFFICE_A, PROJECT_A1],
+      [OFFICE_A, PROJECT_A1],
+    ])
+  })
+
+  it('the gateway asks the database about one project by id, never for the office list', async () => {
+    const { readFileSync } = await import('node:fs')
+    const gateway = readFileSync('supabase/functions/hq-api/index.ts', 'utf8')
+    const lookup = gateway.slice(
+      gateway.indexOf('function linkLookup'),
+      gateway.indexOf('function linkLookup') + 3000,
+    )
+    expect(lookup).toMatch(/officeHasProject: async \(office, project\)/)
+    expect(lookup).toMatch(
+      /projects\?project_id=eq\.\$\{encodeURIComponent\(project\)\}&office_id=eq\./,
+    )
+    expect(lookup).not.toMatch(/officeProjects/)
   })
 
   it('is refused for a path no document row names, and for an empty path', async () => {

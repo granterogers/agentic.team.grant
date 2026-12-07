@@ -398,8 +398,9 @@ await db.execute(`
                           where project_id = ${lit(projectId)}::uuid);
   delete from public.collections where project_id = ${lit(projectId)}::uuid;
   delete from public.relations where project_id = ${lit(projectId)}::uuid;
-  delete from public.documents where project_id = ${lit(projectId)}::uuid;
-  delete from public.events where project_id = ${lit(projectId)}::uuid;`)
+  delete from public.documents where project_id = ${lit(projectId)}::uuid;`)
+// public.events is append-only (master spec §6), so a project with history is archived by app.project_delete, not
+// deleted (ADR-0022). Deleting events here would roll the whole teardown back (recovery.ts, 7 December 2026).
 let gone = 'not attempted'
 try {
   await db.execute(`select app.project_delete(${lit(slug)})`)
@@ -408,11 +409,13 @@ try {
   gone = `REFUSED: ${String(e).slice(0, 80)}`
 }
 const remaining = await one(
-  `select count(*)::int as n from public.projects where slug = ${lit(slug)}`,
+  `select count(*) filter (where status <> 'archived' or office_id <> app.test_office())::int as n,
+          count(*)::int as kept
+     from public.projects where slug = ${lit(slug)}`,
 )
 check(
-  'teardown — nothing of this run is left in Grant’s project list',
-  `${gone}, ${String(remaining.n)} remaining`,
+  'teardown — nothing of this run is left live: gone, or archived with its history in the test office',
+  `${gone}, ${String(remaining.n)} live, ${String(remaining.kept)} kept as history`,
   Number(remaining.n) === 0,
 )
 

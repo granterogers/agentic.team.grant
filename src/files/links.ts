@@ -23,8 +23,12 @@ export interface LinkLookup {
   photoProject(path: string): Promise<string | null>
   /** The office a project belongs to, or null when there is no such project. */
   projectOffice(project: string): Promise<string | null>
-  /** Every project in an office, for the office's membership. */
-  officeProjects(office: string): Promise<string[]>
+  /**
+   * Is this one project in this office? Asked about the single project, never answered by listing the office's
+   * projects: a list is capped by the database API at 1000 rows, and an office with more projects than that refused
+   * links to every project past the cap (the test office, 1892 projects, 7 December 2026).
+   */
+  officeHasProject(office: string, project: string): Promise<boolean>
 }
 
 /**
@@ -40,7 +44,7 @@ export async function mayLinkDocument(
   if (path === '') return false
   const owner = await lookup.documentOwner(path, office)
   if (owner === null) return false
-  const projects = await lookup.officeProjects(office)
+  const projects = (await lookup.officeHasProject(office, owner.project)) ? [owner.project] : []
   return canReadObject({ office: owner.office, project: owner.project }, { office, projects })
 }
 
@@ -57,7 +61,7 @@ export async function mayLinkProjectFile(
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(first)) return false
   const owner = await lookup.projectOffice(first)
   if (owner === null) return false
-  const projects = await lookup.officeProjects(office)
+  const projects = (await lookup.officeHasProject(office, first)) ? [first] : []
   return canReadObject({ office: owner, project: first }, { office, projects })
 }
 
@@ -72,6 +76,6 @@ export async function mayLinkPhoto(
   if (project === null) return false
   const owner = await lookup.projectOffice(project)
   if (owner === null) return false
-  const projects = await lookup.officeProjects(office)
+  const projects = (await lookup.officeHasProject(office, project)) ? [project] : []
   return canReadObject({ office: owner, project }, { office, projects })
 }

@@ -455,8 +455,10 @@ await db.execute(`
   delete from public.undoable_actions
    where reversal -> 'args' ->> 'p_slug' = ${lit(slug)};
   delete from public.tasks where project_id = ${lit(projectId)}::uuid;
-  delete from public.project_attachments where project_id = ${lit(projectId)}::uuid;
-  delete from public.events where project_id = ${lit(projectId)}::uuid;`)
+  delete from public.project_attachments where project_id = ${lit(projectId)}::uuid;`)
+// public.events is append-only (master spec §6): its rows are never deleted, so a project that gathered history cannot
+// be deleted either, and app.project_delete archives it instead (ADR-0022). Deleting them here once rolled back this
+// whole teardown and left the project ACTIVE in the test office (7 December 2026).
 let removed = 'not attempted'
 try {
   await db.execute(`select app.project_delete(${lit(slug)})`)
@@ -465,11 +467,13 @@ try {
   removed = `REFUSED: ${String(e).slice(0, 90)}`
 }
 const remaining = await one(
-  `select count(*)::int as n from public.projects where slug = ${lit(slug)}`,
+  `select count(*) filter (where status <> 'archived' or office_id <> app.test_office())::int as n,
+          count(*)::int as kept
+     from public.projects where slug = ${lit(slug)}`,
 )
 check(
-  'teardown — nothing of this run is left in Grant’s project list',
-  `${removed}, ${String(remaining.n)} remaining`,
+  'teardown — nothing of this run is left live: gone, or archived with its history in the test office',
+  `${removed}, ${String(remaining.n)} live, ${String(remaining.kept)} kept as history`,
   Number(remaining.n) === 0,
 )
 const leakedSecret = await one(

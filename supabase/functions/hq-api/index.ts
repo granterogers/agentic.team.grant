@@ -121,11 +121,13 @@ function linkLookup(): LinkLookup {
       )
       return text(rows[0]?.office_id)
     },
-    officeProjects: async (office) => {
+    // One project, asked by id within the office. Never a list of the office's projects: the API caps a list at 1000
+    // rows, and the test office (1892 projects) was refused links for every project past the cap (7 December 2026).
+    officeHasProject: async (office, project) => {
       const rows = await rowsOf(
-        `projects?office_id=eq.${encodeURIComponent(office)}&select=project_id`,
+        `projects?project_id=eq.${encodeURIComponent(project)}&office_id=eq.${encodeURIComponent(office)}&select=project_id&limit=1`,
       )
-      return rows.map((r) => text(r.project_id)).filter((p): p is string => p !== null)
+      return text(rows[0]?.project_id) === project
     },
   }
 }

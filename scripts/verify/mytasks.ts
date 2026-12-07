@@ -905,8 +905,9 @@ await db.execute(`
     state_reason = 'verify:mytasks teardown'
    where requested_by = ${lit(`teamhq:verify-mytasks-${run}`)}
      and state not in ('complete', 'cancelled', 'failed', 'committing', 'committed', 'notifying');
-  delete from public.blockers where project_id = ${lit(projectId)}::uuid;
-  delete from public.events where project_id = ${lit(projectId)}::uuid;`)
+  delete from public.blockers where project_id = ${lit(projectId)}::uuid;`)
+// public.events is append-only (master spec §6): deleting the project's events here would roll this whole teardown back
+// once the project has any (recovery.ts, 7 December 2026). The archive below keeps them as history.
 /*
   `app.project_delete` REFUSES rather than throwing, and this teardown called
   that success.
