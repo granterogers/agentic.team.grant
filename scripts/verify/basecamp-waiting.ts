@@ -54,7 +54,24 @@ const SITE =
 const ref = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
 const db = await suiteDb()
 
-const SLUG = 'ai-team-hq-test'
+/*
+  THE TEST OFFICE'S OWN PROJECT (#375 item 8). This named ai-team-hq-test, which is archived and in Grant's office,
+  which the signed-in test member cannot see. "Harness sources" is the TEST office's standing project, made by
+  verify:basecamp-addsource; a blocker raised there sits on no person's board.
+*/
+const harness = (
+  await db.execute(
+    `select slug from public.projects
+      where office_id = app.test_office() and name = 'Harness sources' and status = 'active' limit 1`,
+  )
+).rows[0] as { slug: string } | undefined
+if (harness === undefined) {
+  console.error(
+    'no "Harness sources" project in the test office: run verify:basecamp-addsource once, which makes it',
+  )
+  process.exit(1)
+}
+const SLUG = harness.slug
 const RUN = Math.random().toString(36).slice(2, 8)
 const ASK = `Approve the seating plan ${RUN}`
 const SECOND = `Choose a caterer ${RUN}`
@@ -62,7 +79,9 @@ const YES = 'Approve it'
 const NO = 'Not yet'
 
 const project = (
-  await db.execute(`select project_id::text as id from public.projects where slug = '${SLUG}'`)
+  await db.execute(
+    `select project_id::text as id from public.projects where slug = '${SLUG}' and office_id = app.test_office()`,
+  )
 ).rows[0] as { id: string } | undefined
 if (project === undefined) {
   console.error(`no project ${SLUG}`)
@@ -74,7 +93,7 @@ const raise = async (action: string): Promise<string> => {
     `insert into public.blockers
        (office_id, project_id, requested_action, why_needed, consequences_of_delay,
         approval_options, originating_agent, work_can_continue, real_deadline)
-     values ((select office_id from public.projects where project_id = '${project.id}'::uuid),
+     values (app.test_office(),
              '${project.id}'::uuid, '${action}',
              'The room holds forty and the list is forty-three, so three people need moving.',
              'The venue needs the final plan by Friday or they charge to redo it.',
@@ -264,10 +283,20 @@ try {
       )
     ).rows[0]?.r ?? '',
   )
+  /*
+    IN THE TEST OFFICE THE OFFICE'S AUTHORITY IS ASKED FIRST (1136, #390). Nobody may decide a real question in the
+    TEST office ("grant" is not its person, and its own actor is a test principal), so the refusal names the decider
+    before it ever reaches the answer's wording. The check is that the answer is refused and says why in words; the
+    "not one of the answers" message itself is proved where a person can answer: scripts/isolated/approval-consumed-once.ts.
+  */
   check(
-    'an answer the blocker never offered is refused, and says which it wants',
-    said.includes('not one of the answers') && said.includes(YES),
+    'an answer from somebody this office does not belong to is refused, and says why',
+    said.includes('not the person this office belongs to') ||
+      (said.includes('not one of the answers') && said.includes(YES)),
     said.slice(0, 140),
+  )
+  console.log(
+    'NOT PROVED HERE: the office naming the answers it wants for one it never offered (no person may decide in the TEST office; see approval-consumed-once).',
   )
   const afterRefusal = await stateOf(second)
   check(

@@ -297,7 +297,11 @@ export const EXTENDED: readonly Proof[] = [
 
   // ---- the seven policy decisions ------------------------------------------------------------------------------------
   p('policy-vikunja', 20, 'policy decision: Vikunja'),
-  p('policy-slack-channels', 18, 'policy decision: Slack channels'),
+  p(
+    'policy-slack-channels',
+    24,
+    "policy decision: Slack channels; another office's project is told Slack is not connected there, quietly (#406)",
+  ),
   p('policy-notion', 12, 'policy decision: Notion'),
   p('policy-slack-rotation', 15, 'policy decision: Slack token rotation'),
   p('policy-learning', 18, 'policy decision: what the office may learn and from whom'),

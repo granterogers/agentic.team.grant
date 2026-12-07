@@ -53,9 +53,23 @@ if (accessToken === '') {
 }
 const db = new ManagementApiExecutor(ref, accessToken)
 
+/*
+  THE SIGNED-IN MEMBER'S OWN OFFICE (#375 item 8). This listed every office's active projects, so "showing his office"
+  was satisfied by any office's name. The harness member belongs to the TEST office, so that is the office it must see;
+  and Grant's names (those not shared with the TEST office) are the control: none may appear.
+*/
 const realProjects = (
   await db.execute(
-    `select name from public.projects where status = 'active' and not is_fixture order by name`,
+    `select name from public.projects
+      where office_id = app.test_office() and status = 'active' and not is_fixture order by name`,
+  )
+).rows.map((r) => String((r as { name: string }).name))
+const othersOnly = (
+  await db.execute(
+    `select distinct name from public.projects
+      where office_id = app.operator_office() and status = 'active' and not is_fixture
+        and length(name) >= 6
+        and name not in (select name from public.projects where office_id = app.test_office())`,
   )
 ).rows.map((r) => String((r as { name: string }).name))
 
@@ -69,11 +83,17 @@ try {
   const page = await cleanCtx.newPage()
   page.on('pageerror', (e) => errors.push(String(e.message)))
   await page.goto(`${SITE}/basecamp`, { waitUntil: 'domcontentloaded', timeout: 45000 })
-  await page.waitForSelector('.bcsignin', { timeout: 30000 })
+  /*
+    THE ENTRY SCREEN (account.js `entry`) replaced the old `.bcsignin` box: a signed-out browser is offered the Sample
+    Office and a Sign in tab. The sign-in form is the `signin` entry form; what it asks for is checked there.
+  */
+  await page.waitForSelector('.bcsignin, [data-bc-entry-form="signin"], [data-bc-password-form]', {
+    timeout: 30000,
+  })
 
   const shown = (await page.evaluate(
     inPage(`
-      const box = document.querySelector('.bcsignin')
+      const box = document.querySelector('.bcsignin') ?? document.querySelector('.bcentry')
       const fields = [...box.querySelectorAll('input')].map((i) => ({
         type: i.type,
         name: i.name,
@@ -135,7 +155,9 @@ try {
   check(`signed in as ${who.email}`, true)
   check(
     'and the link landed on the page it came from',
-    who.landedOn.startsWith(`${SITE}/basecamp`),
+    // /basecamp redirects to / (ADR-0051): Team HQ is what every address renders, so / IS the page it came from.
+    who.landedOn.startsWith(`${SITE}/basecamp`) ||
+      who.landedOn.replace(/[?#].*$/, '') === `${SITE}/`,
     who.landedOn,
   )
 
@@ -167,9 +189,15 @@ try {
   )
   const seen = realProjects.filter((n) => after.body.includes(n))
   check(
-    'and it is showing his office rather than the prototype',
+    'and it is showing its own office rather than the prototype',
     seen.length > 0,
-    `looked for ${String(realProjects.length)} real project name(s)`,
+    `looked for ${String(realProjects.length)} project name(s) of the test office`,
+  )
+  const strays = othersOnly.filter((n) => after.body.includes(n))
+  check(
+    "CONTROL: and none of another office's projects",
+    strays.length === 0,
+    `${String(strays.length)} of ${String(othersOnly.length)} other-office name(s) on screen`,
   )
 
   /* --- C. a refresh ------------------------------------------------------ */
@@ -181,7 +209,7 @@ try {
       return {
         held: (localStorage.getItem('hq.session') || '') !== '',
         strip: document.querySelector('.bcnotlive') !== null,
-        asks: document.querySelector('.bcsignin input') !== null,
+        asks: document.querySelector('.bcsignin input, .bcentry input') !== null,
       }
     `),
   )) as { held: boolean; strip: boolean; asks: boolean }

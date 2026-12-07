@@ -45,6 +45,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   return reply({ ok: true })
 }) as typeof fetch
 
+// The bot token is the operator office's workspace: since #406 a project of an office with no Slack here is told so
+// and never reaches the provisioner, so the workspace this proof names must be on record as that office's.
+await db.execute(`insert into public.slack_workspaces (office_id, team_id, team_name, bot_user_id)
+  values (app.operator_office(), 'T0ISOLATED', 'isolated', 'U0ISOLATED') on conflict do nothing`)
 const name = `Taken ${run}`
 const project = String(
   json(

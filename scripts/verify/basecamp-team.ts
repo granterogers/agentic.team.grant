@@ -59,7 +59,30 @@ if (accessToken === '') {
   process.exit(1)
 }
 const db = new ManagementApiExecutor(ref, accessToken)
-const SLUG = 'legacy-coaching-course'
+/*
+  THE TEST OFFICE'S OWN PROJECT (#375 item 8). This named legacy-coaching-course, which is Grant's and which the
+  signed-in test member cannot see. "Harness sources" is the TEST office's standing project (made by
+  verify:basecamp-addsource).
+
+  AND THE PRESSES ARE NOW REFUSALS. The member is a test principal, and 0614/1136 let one change a team or a
+  specialist only on test traffic: Harness sources is a real (non-fixture) project, and staff rows are SHARED by every
+  office, so quality-director's words are Grant's router's words too. Each press must reach the office and change
+  nothing. That a person's press does change them is proved where a person can sign in:
+  scripts/isolated/authority-setters-390.ts.
+*/
+const harness = (
+  await db.execute(
+    `select slug from public.projects
+      where office_id = app.test_office() and name = 'Harness sources' and status = 'active' limit 1`,
+  )
+).rows[0] as { slug: string } | undefined
+if (harness === undefined) {
+  console.error(
+    'no "Harness sources" project in the test office: run verify:basecamp-addsource once, which makes it',
+  )
+  process.exit(1)
+}
+const SLUG = harness.slug
 
 /*
   THE SUBJECT, chosen so the restore is exact. The quality director is picked
@@ -71,8 +94,8 @@ const WORD = 'verify-routing-probe'
 
 const onProject = async (): Promise<string[]> => {
   const { rows } = await db.execute(
-    `select public.staff_on_project((select office_id as office from public.projects where slug = '${SLUG}'), project_id) as v
-       from public.projects where slug = '${SLUG}'`,
+    `select public.staff_on_project(app.test_office(), project_id) as v
+       from public.projects where slug = '${SLUG}' and office_id = app.test_office()`,
   )
   const v = (rows[0] as { v: unknown }).v
   return Array.isArray(v) ? v.map(String) : []
@@ -110,7 +133,12 @@ try {
   const page = await ctx.newPage()
   page.on('pageerror', (e) => errors.push(String(e.message)))
   await signIn(page, db, { ref, origin: SITE, back: `${SITE}/basecamp/p/${SLUG}/team` })
-  await page.waitForSelector(`[data-bc-person="${WHO}"]`, { timeout: 40000 })
+  const drewTeam = await page.waitForSelector(`[data-bc-person="${WHO}"]`, { timeout: 40000 }).then(
+    () => true,
+    () => false,
+  )
+  await page.screenshot({ path: '.out/team-harness.png' })
+  if (!drewTeam) throw new Error(`no row for ${WHO} on the team page: see .out/team-harness.png`)
 
   /* --- 1. it shows the team the OFFICE says is on the project ------------- */
   const shown = (await page.evaluate(
@@ -149,16 +177,21 @@ try {
     words.join(', '),
   )
 
-  /* --- 2. taking somebody off changes project_staff ----------------------- */
+  /* --- 2. taking somebody off reaches the office, which refuses a test member on a real project --- */
+  check(
+    'the row offers a way to take them off the project',
+    (await page.locator(`[data-bc-person="${WHO}"] [data-bc-person-off]`).count()) > 0,
+  )
   await page.locator(`[data-bc-person="${WHO}"] [data-bc-person-off]`).first().click()
-  const cameOff = await settles(async () => !(await onProject()).includes(WHO))
-  check('taking somebody off writes it to the office', cameOff, (await onProject()).join(', '))
-
-  /* --- 3. and putting them back on ---------------------------------------- */
-  await page.waitForSelector(`[data-bc-person="${WHO}"] [data-bc-person-on]`, { timeout: 20000 })
-  await page.locator(`[data-bc-person="${WHO}"] [data-bc-person-on]`).first().click()
-  const wentBack = await settles(async () => (await onProject()).includes(WHO))
-  check('and putting them back on writes that too', wentBack, (await onProject()).join(', '))
+  const cameOff = await settles(async () => !(await onProject()).includes(WHO), 8000)
+  check(
+    "a test member's press is refused: the specialist is still on the project (0614)",
+    !cameOff,
+    (await onProject()).join(', '),
+  )
+  console.log(
+    "NOT PROVED HERE: a person's press taking a specialist off and putting them back (proved in authority-setters-390).",
+  )
 
   /*
     --- 4. THE ROUTING REQUIREMENT -----------------------------------------
@@ -167,17 +200,22 @@ try {
     is the column the router matches a request against. This is the difference
     between §16 being satisfied and being decorated.
   */
+  await page.goto(`${SITE}/basecamp/p/${SLUG}/team`, { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector(`[data-bc-person="${WHO}"] [data-bc-person-edit]`, { timeout: 40000 })
   await page.locator(`[data-bc-person="${WHO}"] [data-bc-person-edit]`).first().click()
   await page.waitForSelector('[data-bc-personform]', { timeout: 20000 })
   const box = page.locator('#bc-p-skills')
   check('the editor opens with the words it is about to change', (await box.count()) > 0)
   await box.fill([...wasWords, WORD].join(', '))
   await page.locator('[data-bc-person-save]').first().click()
-  const landed = await settles(async () => (await wordsOf()).includes(WORD))
+  const landed = await settles(async () => (await wordsOf()).includes(WORD), 8000)
   check(
-    'a subject word typed here reaches the column the router reads',
-    landed,
+    "a test member's subject word is refused: the router's column is unchanged (a specialist is shared by every office)",
+    !landed,
     (await wordsOf()).join(', '),
+  )
+  console.log(
+    "NOT PROVED HERE: a person's subject word reaching staff.expertise, the column the router reads.",
   )
 
   /* --- 5. the hire form exists, and is deliberately not driven ------------ */
@@ -204,13 +242,21 @@ try {
     the run, through the office's own writers, and the restore is asserted --
     a teardown that matches nothing looks exactly like a teardown that worked.
   */
-  await db.execute(
-    `select app.hq_staff_update('${WHO}', null, null, null, null,
-       ${wasWords.length === 0 ? `''` : `'${wasWords.join(', ').replace(/'/g, "''")}'`}, null)`,
-  )
-  if (wasOn.includes(WHO)) {
+  /*
+    Only if something changed: a staff row is shared by every office, so a restore that rewrites it when nothing moved
+    is a write to Grant's specialists for no reason.
+  */
+  const same = (a: string[], b: string[]): boolean =>
+    a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|')
+  if (!same(await wordsOf(), wasWords)) {
     await db.execute(
-      `select public.set_project_staff((select office_id as office from public.projects where slug = '${SLUG}'), '${SLUG}', '${WHO}', true, 'verify:basecamp-team')`,
+      `select app.hq_staff_update('${WHO}', null, null, null, null,
+         ${wasWords.length === 0 ? `''` : `'${wasWords.join(', ').replace(/'/g, "''")}'`}, null)`,
+    )
+  }
+  if (wasOn.includes(WHO) && !(await onProject()).includes(WHO)) {
+    await db.execute(
+      `select public.set_project_staff(app.test_office(), '${SLUG}', '${WHO}', true, 'verify:basecamp-team')`,
     )
   }
   const nowWords = await wordsOf()
@@ -224,8 +270,6 @@ try {
     instrument being wrong about the product, for the fourth time tonight.
     The set is what a restore means here; the order is the office's business.
   */
-  const same = (a: string[], b: string[]): boolean =>
-    a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|')
   check(
     'the subject words are exactly the ones that were found',
     same(nowWords, wasWords),

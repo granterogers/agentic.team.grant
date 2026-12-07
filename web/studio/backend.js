@@ -63,10 +63,13 @@ export const configured = () => HQ_API !== ''
   with an override apiece because the experiment runs its own copies under
   different slugs (ADR-0043). A regex anchored on `/hq-api` quietly returns the
   GATEWAY url when the slug is `hq-api-basecamp`, so the optional suffix in
-  these patterns is load-bearing.
+  these patterns is load-bearing. Digits and hyphens are allowed in it (#370 item 1): with a gateway called
+  `hq-api-trial3` a letters-only suffix did not match, and sign-in, chat and the voice token were all posted to the
+  gateway, silently.
 */
-const sibling = (name) =>
-  HQ_API === '' ? '' : HQ_API.replace(/\/hq-api(-[a-z]+)?\/?$/, `/${name}`)
+export const siblingOf = (api, name) =>
+  api === '' ? '' : api.replace(/\/hq-api(-[a-z0-9-]+)?\/?$/, `/${name}`)
+const sibling = (name) => siblingOf(HQ_API, name)
 
 /** Where a magic link is asked for. Beside the gateway, whatever it is. */
 export const SIGNIN = named('HQ_SIGNIN') || sibling('signin')

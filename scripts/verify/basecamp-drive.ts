@@ -90,10 +90,13 @@ const INSIDE = [
 ]
 
 const browser = await chromium.launch({ args: ['--lang=en-GB'] })
+/*
+  NO STORED TOKEN. Since #426 a page that holds one and whose office read fails
+  draws no projects at all ("nothing here is made up"), so there is no project
+  to add a file to. Without one the page draws its prototype projects, and the
+  Drive panel still asks hq-api, which the route below answers.
+*/
 const ctx = await browser.newContext({ viewport: { width: 1400, height: 950 } })
-await ctx.addInitScript(
-  `try { localStorage.setItem('hq.token', 'not-a-credential-local-test-only') } catch {}`,
-)
 const asked: string[] = []
 const linked: Record<string, unknown>[] = []
 await ctx.route('**/hq-api**', async (route) => {
@@ -295,9 +298,6 @@ check(
   ]
   for (const [what, status, sentence] of troubles) {
     const ctx2 = await browser.newContext({ viewport: { width: 1400, height: 950 } })
-    await ctx2.addInitScript(
-      `try { localStorage.setItem('hq.token', 'not-a-credential-local-test-only') } catch {}`,
-    )
     await ctx2.route('**/hq-api**', async (route) => {
       const target = new URL(route.request().url())
       if (route.request().method() === 'OPTIONS') {

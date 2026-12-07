@@ -47,7 +47,25 @@ if (accessToken === '') {
 }
 const db = new ManagementApiExecutor(ref, accessToken)
 
-const SLUG = 'ai-team-hq-test'
+/*
+  THE TEST OFFICE'S OWN PROJECT (#375 item 8). This named ai-team-hq-test, which is archived and in Grant's office, and
+  read the layout stored for 'grant'. The signed-in member belongs to the TEST office, so the board is "Harness sources"
+  and the arrangement is the one stored for that office's actor (app.office_actor, which is whose layout the save
+  writes, 1040).
+*/
+const harness = (
+  await db.execute(
+    `select slug from public.projects
+      where office_id = app.test_office() and name = 'Harness sources' and status = 'active' limit 1`,
+  )
+).rows[0] as { slug: string } | undefined
+if (harness === undefined) {
+  console.error(
+    'no "Harness sources" project in the test office: run verify:basecamp-addsource once, which makes it',
+  )
+  process.exit(1)
+}
+const SLUG = harness.slug
 const BOARD = `${SITE}/basecamp/p/${SLUG}`
 
 /** What the office is holding for this surface, read at the office. */
@@ -55,7 +73,8 @@ const stored = async (): Promise<{ id: string; x: number; w: number }[]> => {
   const { rows } = await db.execute(
     `select l.panels from public.dashboard_layouts l
        join public.projects p using (project_id)
-      where p.slug = '${SLUG}' and l.owner = 'grant' and l.surface = 'basecamp'`,
+      where p.slug = '${SLUG}' and p.office_id = app.test_office()
+        and l.owner = app.office_actor(app.test_office()) and l.surface = 'basecamp'`,
   )
   const panels = (rows[0] as { panels?: unknown } | undefined)?.panels
   const parsed = typeof panels === 'string' ? JSON.parse(panels) : panels
@@ -182,11 +201,11 @@ try {
   */
   if (before.length === 0) {
     await db.execute(
-      `select app.hq_dashboard_layout_reset((select office_id as office from public.projects where slug = '${SLUG}'), '${SLUG}', 'basecamp')`,
+      `select app.hq_dashboard_layout_reset(app.test_office(), '${SLUG}', 'basecamp')`,
     )
   } else {
     await db.execute(
-      `select app.hq_dashboard_layout_set((select office_id as office from public.projects where slug = '${SLUG}'), '${SLUG}', '${JSON.stringify(before).replace(/'/g, "''")}'::jsonb, 'basecamp')`,
+      `select app.hq_dashboard_layout_set(app.test_office(), '${SLUG}', '${JSON.stringify(before).replace(/'/g, "''")}'::jsonb, 'basecamp')`,
     )
   }
   const after = await stored()

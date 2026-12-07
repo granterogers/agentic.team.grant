@@ -306,6 +306,14 @@ check(
   could not exercise the paging path at all. #45's question, answered the
   other way round.
 */
+/*
+  The requests THIS drive enqueued (#370 item 11). Counting the whole queue raced pg_cron's worker heartbeat: its
+  request to the worker commits every minute and is visible inside this transaction, so a run landing on the minute
+  failed "1 request(s) queued". q0 is the queue's highest id before the drive, and only later requests that are not the
+  worker kick are counted.
+*/
+const MINE = `(select count(*)::int from net.http_request_queue zq
+  where zq.id > q0 and zq.url::text not like '%/functions/v1/worker%')`
 const PAGER = `
 do $pager$
 declare
@@ -330,11 +338,11 @@ begin
           'verify:backups', 5, 5, 'failed', 'a harness backup that failed',
           now() + interval '1 minute', now() + interval '1 minute', true)
   returning job_id into jh;
-  select count(*) into q0 from net.http_request_queue;
+  select coalesce(max(id), 0) into q0 from net.http_request_queue;
   rh := app.page_backup_failure();
   if (rh->>'paged')::int <> 0 then
     raise exception 'PAGER-FAIL A HARNESS FAILURE PAGED GRANT: %', rh; end if;
-  if (select count(*) from net.http_request_queue) <> q0 then
+  if ${MINE} <> 0 then
     raise exception 'PAGER-FAIL a harness failure enqueued an HTTP request'; end if;
 
   -- 2. RECOVERY. A real failure that a later backup made good must not page.
@@ -353,7 +361,7 @@ begin
   rr := app.page_backup_failure();
   if (rr->>'paged')::int <> 0 then
     raise exception 'PAGER-FAIL it paged about a failure already made good: %', rr; end if;
-  if (select count(*) from net.http_request_queue) <> q0 then
+  if ${MINE} <> 0 then
     raise exception 'PAGER-FAIL a recovered failure enqueued an HTTP request'; end if;
 
   -- 3. THE REAL THING. A terminal failure nothing has made good since.
@@ -365,16 +373,19 @@ begin
           now() + interval '4 minutes', now() + interval '4 minutes')
   returning job_id into j1;
   r1 := app.page_backup_failure();
-  select count(*) into q1 from net.http_request_queue;
+  select ${MINE} into q1;
   select convert_from(q.body, 'utf8') into body
-    from net.http_request_queue q order by q.id desc limit 1;
+    from net.http_request_queue q
+   where q.id > q0 and q.url::text not like '%/functions/v1/worker%'
+   order by q.id desc limit 1;
 
   if (r1->>'paged')::int <> 1 then
     raise exception 'PAGER-FAIL a real unrecovered terminal failure did not page: %', r1; end if;
-  if q1 <> q0 + 1 then
-    raise exception 'PAGER-FAIL no HTTP request was enqueued (% -> %)', q0, q1; end if;
+  if q1 <> 1 then
+    raise exception 'PAGER-FAIL exactly one HTTP request should be enqueued, found %', q1; end if;
   if coalesce(body, '') not like '%api.telegram.org%' and
-     coalesce((select convert_from(q.url::bytea, 'utf8') from net.http_request_queue q
+     coalesce((select q.url::text from net.http_request_queue q
+                where q.id > q0 and q.url::text not like '%/functions/v1/worker%'
                 order by q.id desc limit 1), '') not like '%api.telegram.org%' then
     raise exception 'PAGER-FAIL the request does not go to Telegram'; end if;
   if coalesce(body, '') not like '%1386648496%' then
@@ -386,7 +397,7 @@ begin
 
   -- 4. EXACTLY ONCE.
   r2 := app.page_backup_failure();
-  select count(*) into q2 from net.http_request_queue;
+  select ${MINE} into q2;
   if (r2->>'why') <> 'already paged' then
     raise exception 'PAGER-FAIL a second call said [%] rather than already paged', r2->>'why'; end if;
   if q2 <> q1 then
@@ -403,7 +414,7 @@ begin
   if (r3->>'why') <> 'cooling down' then
     raise exception 'PAGER-FAIL a second failed night said [%] rather than cooling down',
       r3->>'why'; end if;
-  if (select count(*) from net.http_request_queue) <> q1 then
+  if ${MINE} <> q1 then
     raise exception 'PAGER-FAIL the cooldown still enqueued a request'; end if;
 
   /*
@@ -429,6 +440,10 @@ begin
 end
 $pager$;`
 
+// The queue's highest id before the drive: only what came after it, and is not the worker heartbeat, is the drive's.
+const queueBefore = Number(
+  (await one(`select coalesce(max(id), 0)::bigint as m from net.http_request_queue`)).m ?? 0,
+)
 let pagerSaid = ''
 try {
   await db.execute(PAGER)
@@ -443,7 +458,10 @@ check(
   paged ? pagerSaid.slice(pagerSaid.indexOf('PAGER-PASS')).slice(0, 190) : pagerSaid.slice(0, 320),
 )
 
-const nothingSent = await one(`select count(*)::int as n from net.http_request_queue`)
+const nothingSent = await one(
+  `select count(*)::int as n from net.http_request_queue
+    where id > ${String(queueBefore)} and url::text not like '%/functions/v1/worker%'`,
+)
 check(
   Number(nothingSent.n ?? -1) === 0,
   'and the drive sent nothing — every request it made was rolled back',

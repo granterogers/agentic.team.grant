@@ -53,7 +53,24 @@ if (accessToken === '') {
   process.exit(1)
 }
 const db = new ManagementApiExecutor(ref, accessToken)
-const SLUG = 'legacy-coaching-course'
+/*
+  THE TEST OFFICE'S OWN PROJECT (#375 item 8). This named legacy-coaching-course, which is Grant's and which the
+  signed-in test member cannot see. "Harness sources" is the TEST office's standing project (made by
+  verify:basecamp-addsource), with an upload source attached.
+*/
+const harness = (
+  await db.execute(
+    `select slug from public.projects
+      where office_id = app.test_office() and name = 'Harness sources' and status = 'active' limit 1`,
+  )
+).rows[0] as { slug: string } | undefined
+if (harness === undefined) {
+  console.error(
+    'no "Harness sources" project in the test office: run verify:basecamp-addsource once, which makes it',
+  )
+  process.exit(1)
+}
+const SLUG = harness.slug
 
 /*
   WHAT THE OFFICE HOLDS, read first so the page can be compared against it
@@ -65,7 +82,7 @@ const held = await db.execute(
   `select a.connector, coalesce(nullif(a.display_name, ''), '') as name, a.role
      from public.project_attachments a
      join public.projects p using (project_id)
-    where p.slug = '${SLUG}'`,
+    where p.slug = '${SLUG}' and p.office_id = app.test_office()`,
 )
 const attachments = held.rows as { connector: string; name: string; role: string }[]
 check(
@@ -167,15 +184,25 @@ try {
       `return (document.querySelector('[data-bc-expanded]')?.innerText ?? '').replace(/\\s+/g, ' ')`,
     ),
   )) as string
+  /*
+    THE RECORD WAS REDUCED ON PURPOSE (shell.js, 21 October 2026): it shows what is visible through this connection, the
+    same list Docs & Files shows, and "the facts that were here are not shown". The service is named on the row (checked
+    above). So the record is held to what it now promises: it is THIS source's record, it says whether it is connected,
+    and it answers what this project holds from it, as a count or as the plain sentence for none.
+  */
+  const firstName = drawn[0]?.name ?? ''
   check(
-    'opening one says which service it is, not just that it is connected',
-    /notebooklm|notion|google drive|github/i.test(record),
+    'opening one shows that source by name and says whether it is connected',
+    firstName !== '' && record.includes(firstName) && /Connected|Needs attention/.test(record),
     record.slice(0, 160),
   )
   check(
-    'and how much this project has actually had out of it',
-    /documents it has contributed/i.test(record),
-    record.slice(0, 160),
+    'and says what this project holds from it',
+    /In this project/.test(record) &&
+      /\d+ items?\b|Nothing from this connection is in this project|counts \d+ documents/.test(
+        record,
+      ),
+    record.slice(0, 200),
   )
 
   /*

@@ -11,10 +11,12 @@
  *   Cross-view                           — reorder one, the other agrees
  *   Sort preservation                    — custom → Name → dates → custom
  *
- * WHAT IT DOES TO GRANT'S DOCUMENTS. Nothing. It arranges, asserts, and puts
- * the office back exactly as it found it — including deleting the order row if
- * there was not one before, because leaving an arrangement behind IS changing
- * his workspace even when every document is untouched.
+ * WHAT IT DOES TO GRANT'S DOCUMENTS. Nothing: it never opens his office. It runs
+ * on the TEST office's "Harness sources" project, seeds four short documents
+ * there (under 600 characters, so nothing is asked to read them), arranges,
+ * asserts, and puts the office back exactly as it found it -- the seeded
+ * documents and their signals deleted, and the order row deleted if there was
+ * not one before.
  *
  * WHY THE DRAG IS DISPATCHED. Headless Chromium will not start a native drag
  * from a synthesised pointer gesture; `page.dragAndDrop` and a button-down
@@ -56,7 +58,21 @@ if (accessToken === '') {
 }
 const db = new ManagementApiExecutor(ref, accessToken)
 
-const SLUG = 'legacy-coaching-course'
+const RUN = Math.random().toString(36).slice(2, 8)
+const found = (
+  await db.execute(
+    `select slug, project_id::text as id from public.projects
+      where office_id = app.test_office() and name = 'Harness sources' and status = 'active'`,
+  )
+).rows[0] as { slug?: string; id?: string } | undefined
+if (found?.slug === undefined || found.id === undefined) {
+  console.error(
+    'no "Harness sources" project in the test office: run verify:basecamp-addsource once, which makes it',
+  )
+  process.exit(1)
+}
+const SLUG = found.slug
+const PROJECT = found.id
 
 /** The ids on screen, in the order drawn. */
 const drawn = (page: Page): Promise<string[]> =>
@@ -71,7 +87,8 @@ const atTheOffice = async (): Promise<string[]> => {
   const { rows } = await db.execute(
     `select o.doc_ids from public.document_orders o
        join public.projects p using (project_id)
-      where p.slug = '${SLUG}' and o.owner = 'grant'`,
+      where p.slug = '${SLUG}' and p.office_id = app.test_office()
+        and o.owner = app.office_actor(app.test_office())`,
   )
   const held = (rows[0] as { doc_ids?: unknown } | undefined)?.doc_ids
   const parsed = typeof held === 'string' ? JSON.parse(held) : held
@@ -121,6 +138,25 @@ const dragOnto = async (page: Page, moved: string, onto: string): Promise<string
   )) as string
 
 const before = await atTheOffice()
+
+/*
+  SEED what the office needs to order: four short documents, titled so Name
+  has an order to find. Short on purpose: notice_new_document starts reading
+  work only from 600 characters, and no event trigger listens for
+  document.added, so the only trace is the signal row, deleted in teardown.
+*/
+const seeded = (
+  await db.execute(
+    `insert into public.documents (office_id, project_id, title, doc_type, content, content_fingerprint,
+                                   content_chars, fetched_at, added_by)
+     select app.test_office(), '${PROJECT}'::uuid, t.title, 'note', 'An ordering probe.',
+            encode(sha256(convert_to('An ordering probe.', 'UTF8')), 'hex'), 18,
+            app.now_utc() - (t.n || ' minutes')::interval, 'verify:docorder-live:${RUN}'
+       from (values (1, 'Order probe D ${RUN}'), (2, 'Order probe B ${RUN}'),
+                    (3, 'Order probe A ${RUN}'), (4, 'Order probe C ${RUN}')) as t(n, title)
+     returning document_id::text as id`,
+  )
+).rows.map((r) => String((r as { id: string }).id))
 const browser = await chromium.launch({ args: ['--lang=en-GB'] })
 /*
   WAIT FOR THE DOCUMENTS, AND SAY WHAT THE PAGE HAD IF THEY NEVER CAME.
@@ -186,7 +222,7 @@ try {
               d.fetched_at as uploaded,
               case when d.origin = 'made' then d.created_at else null end as created
          from public.documents d join public.projects p using (project_id)
-        where p.slug = '${SLUG}'`,
+        where p.slug = '${SLUG}' and p.office_id = app.test_office()`,
     )
   ).rows as { id: string; title: string; uploaded: string | null; created: string | null }[]
   check('the office holds documents to order', truth.length > 2, `${String(truth.length)}`)
@@ -355,15 +391,39 @@ try {
   await ctx.close()
 } finally {
   await browser.close()
-  if (before.length === 0) {
+  /*
+    Restored by the project's id, not its slug: app.project_in_office raises
+    22P02 for every slug (its uuid cast is not guarded against the planner),
+    and a teardown that throws would leave the seeded documents behind.
+  */
+  try {
+    if (before.length === 0) {
+      await db.execute(`select app.hq_document_order_reset(app.test_office(), '${PROJECT}')`)
+    } else {
+      await db.execute(
+        `select app.hq_document_order_set(app.test_office(), '${PROJECT}', '${JSON.stringify(before)}'::jsonb)`,
+      )
+    }
+  } catch (e) {
+    console.log(`teardown: the order could not be restored: ${String((e as Error).message)}`)
+  }
+  if (seeded.length > 0) {
+    const ids = seeded.map((id) => `'${id}'`).join(',')
     await db.execute(
-      `select app.hq_document_order_reset((select office_id from public.projects where slug = '${SLUG}'), '${SLUG}')`,
+      `delete from public.signals where office_id = app.test_office()
+          and event_type = 'document.added' and external_ref in (${ids})`,
     )
-  } else {
     await db.execute(
-      `select app.hq_document_order_set((select office_id from public.projects where slug = '${SLUG}'), '${SLUG}', '${JSON.stringify(before)}'::jsonb)`,
+      `delete from public.documents where office_id = app.test_office() and document_id::text in (${ids})`,
     )
   }
+  const left = (
+    await db.execute(
+      `select count(*)::int as n from public.documents
+        where office_id = app.test_office() and added_by = 'verify:docorder-live:${RUN}'`,
+    )
+  ).rows[0] as { n: number }
+  console.log(`teardown: ${String(left.n)} seeded document(s) left behind`)
   const now = await atTheOffice()
   console.log(
     `\nteardown: the office is back to ${now.length === 0 ? 'no stored order' : `${String(now.length)} document(s)`}, as found`,

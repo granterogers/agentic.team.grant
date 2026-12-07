@@ -21,10 +21,10 @@
  * -- rather than the path that was convenient to test. A check that enters
  * halfway proves the half nobody doubted.
  *
- * WHAT IT DOES TO GRANT'S DATA. It adds one contact of its own, photographs
- * it, and deletes it, asserting the deletion. His five are read and never
- * written. The project is real (`ai-team-hq-test`) because it is the only one
- * holding contacts at all, and a fixture project would not be drawn.
+ * WHAT IT DOES TO GRANT'S DATA. Nothing: it never opens his office. It runs on
+ * the TEST office's "Harness sources" project (real, not a fixture, because a
+ * fixture project would not be drawn), adds two contacts of its own,
+ * photographs one, and deletes both, asserting the deletion.
  *
  * Browser code travels as a STRING. tsconfig has no DOM lib on purpose.
  */
@@ -58,7 +58,6 @@ if (accessToken === '') {
 }
 const db = new ManagementApiExecutor(ref, accessToken)
 
-const SLUG = 'ai-team-hq-test'
 const RUN = Math.random().toString(36).slice(2, 8)
 const NAME = `Face probe ${RUN}`
 const PLAIN = `Face probe ${RUN} unphotographed`
@@ -67,12 +66,18 @@ const FACE = new URL('./fixtures/contact-face.png', import.meta.url).pathname
 const q = (s: string): string => s.replace(/'/g, "''")
 
 const project = (
-  await db.execute(`select project_id::text as id from public.projects where slug = '${SLUG}'`)
-).rows[0] as { id: string } | undefined
+  await db.execute(
+    `select slug, project_id::text as id from public.projects
+      where office_id = app.test_office() and name = 'Harness sources' and status = 'active'`,
+  )
+).rows[0] as { slug: string; id: string } | undefined
 if (project === undefined) {
-  console.error(`no project ${SLUG}`)
+  console.error(
+    'no "Harness sources" project in the test office: run verify:basecamp-addsource once, which makes it',
+  )
   process.exit(1)
 }
+const SLUG = project.slug
 
 /*
   TWO CONTACTS, BOTH OURS.
@@ -151,77 +156,42 @@ try {
   check('the record offers a way to add an image', (await picker.count()) > 0)
   await picker.first().setInputFiles(FACE)
 
-  const path = await officeHasAPhoto()
-  check('choosing a file puts a photograph in the office', path !== '', path.slice(0, 48))
+  /*
+    THE SIGNED-IN MEMBER IS A TEST PRINCIPAL, and this is not a fixture
+    project. hq_upload_target asks app.authority_refusal before a byte is
+    decoded or stored, and answers a test member on a real project with the
+    same "no such contact" it gives a missing one (0614, #385). That refusal is
+    the control working, so it is asserted as one: nothing reaches the office.
+    The photograph appearing in the record, the miniature and after a refresh,
+    and the signed URL it is served through, are not proved here.
+  */
+  const path = await officeHasAPhoto(10000)
+  check(
+    "a test member's photograph is refused: the office holds no photograph for the contact (0614)",
+    path === '',
+    path.slice(0, 48),
+  )
+  console.log(
+    'NOT PROVED HERE: a chosen photograph reaching the office, the record, the minimised Contacts module and a refresh, through a signed URL (the signed-in member is a test principal; run it as a person to prove it)',
+  )
 
-  /* --- 3. the record shows it -------------------------------------------- *
-   *
-   * WAIT FOR THE PAGE, not for the office. These are two different clocks and
-   * the second is much the slower: the row was written within a second, and
-   * the open record redraws on the payload's own refresh cycle, about ten. A
-   * first draft read 1.5s after the office confirmed and reported "no image in
-   * the record" -- the exact words of the defect it had just fixed, about a
-   * product that was working. A fixed pause here is a coin flip, and the side
-   * it lands on is "the thing you set out to prove is broken".
-   */
-  const recordDraws = async (within = 30000): Promise<string> => {
-    const until = Date.now() + within
-    let saw = 'no image in the record'
-    while (Date.now() < until) {
-      saw = (await page.evaluate(
-        inPage(`
-          const img = document.querySelector('img.bcface--photo')
-          if (img === null) return 'no image in the record'
-          return img.complete && img.naturalWidth > 0 ? 'drawn ' + img.naturalWidth : 'not drawn yet'
-        `),
-      )) as string
-      if (saw.startsWith('drawn')) return saw
-      await page.waitForTimeout(500)
-    }
-    return saw
-  }
-  const inRecord = await recordDraws()
-  check('and the record draws it', inRecord.startsWith('drawn'), inRecord)
-
-  /* --- 4. the miniature, which is what §11 actually asked about ----------- */
+  /* --- 3. the refusal leaves the board honest ----------------------------- */
   await page.goto(`${SITE}/basecamp/p/${SLUG}`, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector(`[data-bc-contact="${id}"]`, { timeout: 30000 })
   await page.waitForTimeout(1500)
   const inMini = (await page.evaluate(
     inPage(`
-      const img = document.querySelector('[data-bc-contact="${id}"] img.bcmateface')
-      if (img === null) return 'the miniature still shows no image'
-      return img.complete && img.naturalWidth > 0 ? 'drawn ' + img.naturalWidth : 'not drawn: ' + img.currentSrc.slice(0, 60)
+      const b = document.querySelector('[data-bc-contact="${id}"]')
+      if (b === null) return 'the contact is not on the board'
+      if (b.querySelector('img.bcmateface') !== null) return 'an image, with nothing stored'
+      const none = b.querySelector('.bcmateface--none')
+      return none === null ? 'no face at all' : 'initials: ' + none.textContent.trim()
     `),
-  )) as string
-  check('the minimised Contacts module draws it too', inMini.startsWith('drawn'), inMini)
-
-  /* --- 5. and it survives a refresh, which is §11's own test -------------- */
-  await page.reload({ waitUntil: 'domcontentloaded' })
-  await page.waitForSelector(`[data-bc-contact="${id}"]`, { timeout: 30000 })
-  await page.waitForTimeout(1500)
-  const afterReload = (await page.evaluate(
-    inPage(`
-      const img = document.querySelector('[data-bc-contact="${id}"] img.bcmateface')
-      return img !== null && img.complete && img.naturalWidth > 0 ? 'drawn' : 'gone'
-    `),
-  )) as string
-  check('and it is still there after a refresh', afterReload === 'drawn', afterReload)
-
-  /*
-    THE URL IS SIGNED AND TEMPORARY, not a public bucket path. A photograph of
-    a person is the most private thing on this board, and an image that renders
-    from a permanent public URL renders identically.
-  */
-  const src = (await page.evaluate(
-    inPage(
-      `const img = document.querySelector('[data-bc-contact="${id}"] img.bcmateface'); return img === null ? '' : img.getAttribute('src')`,
-    ),
   )) as string
   check(
-    'through a signed URL rather than a public one',
-    src.includes('/object/sign/') && src.includes('token='),
-    src.slice(0, 70),
+    'and the minimised Contacts module still shows initials, not a picture the office never took',
+    inMini.startsWith('initials:') && inMini.length > 'initials:'.length + 1,
+    inMini,
   )
 
   /* --- 6. the control: the one we did NOT photograph ---------------------- */

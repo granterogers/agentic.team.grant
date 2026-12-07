@@ -36,7 +36,7 @@
 
 import '../../src/safety/require-production-site.ts'
 import { chromium } from 'playwright'
-import { officeKey } from './lib/sign-in.ts'
+import { officeKey, signIn } from './lib/sign-in.ts'
 import { suiteDb } from './suite-db.ts'
 
 const inPage = (body: string): string => `(() => { ${body} })()`
@@ -59,20 +59,55 @@ const ref = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
 const db = await suiteDb()
 
 /* --- 1. the list and the control, on the page ---------------------------- */
+/*
+  SIGNED IN, ON THE TEST OFFICE'S OWN PROJECT, WITH A JOB OF ITS OWN (#375 item 8).
+
+  This used to open legacy-coaching-course signed out and read the prototype's running item. A signed-out visitor now
+  gets the entry screen, and that project is Grant's. So the test member signs in on "Harness sources" (the TEST
+  office's standing project) and the suite puts one job there for the page to draw: state waiting_external, which the
+  worker never dequeues, from no command, so nothing runs it. A job cannot be deleted (job_state_transitions is
+  append-only), so the teardown CANCELS it with a stated reason, which 1139 treats as a deliberate cancel and owes
+  nobody a word. Each run therefore leaves one cancelled job in the TEST office and none anywhere else.
+*/
+const harness = (
+  await db.execute(
+    `select slug, project_id::text as id from public.projects
+      where office_id = app.test_office() and name = 'Harness sources' and status = 'active' limit 1`,
+  )
+).rows[0] as { slug: string; id: string } | undefined
+if (harness === undefined) {
+  console.error(
+    'no "Harness sources" project in the test office: run verify:basecamp-addsource once, which makes it',
+  )
+  process.exit(1)
+}
+const SLUG = harness.slug
+const RUN = Math.random().toString(36).slice(2, 8)
+const WORK = `Draft the module three workbook ${RUN}`
+const seeded = String(
+  (
+    await db.execute(
+      `insert into public.jobs (office_id, project_id, kind, state, requested_by, understood_as,
+                                correlation_id, idempotency_key, recipient_agent)
+       values (app.test_office(), '${harness.id}'::uuid, 'office.instruction', 'waiting_external', 'hq',
+               '${WORK}', gen_random_uuid(), 'verify:running-ui:${RUN}', 'communications-director')
+       returning job_id::text as id`,
+    )
+  ).rows[0]?.id ?? '',
+)
 const browser = await chromium.launch({ args: ['--lang=en-GB'] })
 const errors: string[] = []
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   const page = await ctx.newPage()
   page.on('pageerror', (e) => errors.push(String(e.message)))
-  await page.goto(`${SITE}/basecamp/p/legacy-coaching-course/team`, {
-    waitUntil: 'domcontentloaded',
-  })
-  await page.waitForSelector('[data-bc-stopjob]', { timeout: 30000 })
+  await signIn(page, db, { ref, origin: SITE, back: `${SITE}/basecamp/p/${SLUG}/team` })
+  await page.waitForSelector(`[data-bc-stopjob="${seeded}"]`, { timeout: 40000 })
+  await page.screenshot({ path: '.out/running-team.png' })
 
   const row = (await page.evaluate(
     inPage(`
-      const b = document.querySelector('[data-bc-stopjob]')
+      const b = document.querySelector('[data-bc-stopjob="${seeded}"]')
       if (b === null) return JSON.stringify({ why: 'no stop control' })
       const item = b.closest('.bcitem')
       const r = b.getBoundingClientRect()
@@ -86,15 +121,20 @@ try {
   )) as string
   const seen = JSON.parse(row) as { text?: string; label?: string; w?: number; h?: number }
   check('running work is listed with a stop control', seen.label === 'Stop', row.slice(0, 120))
+  /*
+    WHAT THE WORK IS, IN WORDS. The office sends the job's KIND as `ask` (0905), and the Team page says a kind in words
+    everywhere else (shell.js ASKED_IN_WORDS: "office.instruction" is "your message"). A row headed with the machine's
+    name ("office.instruction") is the internal-name leak B1-6 was about.
+  */
+  check('the row says who has the work, by name', /oliver/i.test(seen.text ?? ''), seen.text ?? '')
   check(
-    'the row says what the work is and who has it',
-    (seen.text ?? '').includes('Draft the module three workbook') &&
-      /oliver|communications/i.test(seen.text ?? ''),
+    "and says what the work is in words, not the office's internal kind name",
+    !/\boffice\.[a-z_]+\b/.test(seen.text ?? ''),
     seen.text ?? '',
   )
   check(
     'and how long it has been going, rather than only that it is going',
-    /ago|minute|hour/i.test(seen.text ?? ''),
+    /ago|minute|hour|just now/i.test(seen.text ?? ''),
     seen.text ?? '',
   )
   /*
@@ -114,7 +154,23 @@ try {
   check('nothing threw while drawing it', errors.length === 0, errors.join(' | '))
 } finally {
   await browser.close()
+  await db.execute(
+    `update public.jobs set state = 'cancelled', state_reason = 'verify:basecamp-running teardown: a probe job, never run'
+      where job_id = '${seeded}'::uuid and office_id = app.test_office()`,
+  )
 }
+const after = String(
+  (
+    await db.execute(
+      `select state::text as s from public.jobs where job_id = '${seeded}'::uuid and office_id = app.test_office()`,
+    )
+  ).rows[0]?.s ?? 'gone',
+)
+check(
+  'the probe job is cancelled with a reason, so nothing will ever run it',
+  after === 'cancelled',
+  after,
+)
 
 /* --- 2. the action is reachable through the deployed gateway ------------- */
 const key = await officeKey(db)
@@ -149,7 +205,7 @@ try {
     v_said    jsonb;
   begin
     select project_id into v_project
-      from public.projects where status = 'active' and not is_fixture
+      from public.projects where office_id = app.test_office() and status = 'active' and not is_fixture
       order by created_at limit 1;
     if v_project is null then
       raise exception 'no active project to drive against';
@@ -164,7 +220,7 @@ try {
     -- 403: the borrowed project's office, and the whole probe is rolled back.
     insert into public.jobs (office_id, project_id, kind, state, requested_by, understood_as,
                              correlation_id, idempotency_key)
-    values ((select office_id from public.projects where project_id = v_project),
+    values (app.test_office(),
             v_project, 'office.instruction', 'queued', 'verify:running-probe',
             'a probe job that is rolled back', gen_random_uuid(),
             'verify:running-probe:' || gen_random_uuid()::text)

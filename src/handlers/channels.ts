@@ -130,6 +130,32 @@ export function channelsHandler(deps: ChannelsDeps, kind: string): Handler {
         }
       }
 
+      /*
+        #406 item 2. The bot token is the workspace of ONE office. A project made in another office (a second person
+        with no Slack) used to reach the provisioner, which reads another office's project as no project at all and
+        failed with "no_such_project", announced, as if something were broken. Nothing is: that office has no Slack
+        here. Said as the outcome it is, quietly, and nothing is asked in a Slack that is not theirs.
+      */
+      const theirs = Number(
+        (
+          (
+            await db.execute(`
+              select count(*)::int as n from public.slack_workspaces w
+               where w.team_id = ${lit(teamId)}
+                 and w.office_id = app.job_office(${lit(job.jobId)}::uuid)`)
+          ).rows[0] as { n?: number } | undefined
+        )?.n ?? 0,
+      )
+      if (theirs === 0) {
+        await quiet()
+        return {
+          ...base,
+          facts: { changed: false, looked_at: 1 },
+          body: 'Slack is not connected for this office, so there is no channel to make.',
+          announce: false,
+        }
+      }
+
       const provisioner = new ChannelProvisioner(
         db,
         deps.slack ?? new SlackClient(botToken),

@@ -394,4 +394,30 @@ check(
   (await channelsFor(L)) === 0 && (await questionsFor(L)) === 1,
   lapsed.body.slice(0, 90),
 )
+
+// ---- #406 item 2: a project of an office with no Slack here says so, quietly, and touches nothing -----------------
+const otherName = `Channel proof elsewhere ${w.run}`
+await one(
+  `select app.hq_create_project(app.test_office(), ${lit(otherName)}, 'upload', ${lit(`r-else-${w.run}`)}, ${lit(otherName)}, true) as r`,
+)
+const OTHER = String(
+  (await one(`select project_id::text as id from public.projects where name = ${lit(otherName)}`))
+    .id,
+)
+const madeBefore = created.length
+const eJob = await sweepJob(OTHER)
+const elsewhere = await handler().handle(eJob, db)
+const eAnnounce = (
+  await one(`select announce from public.jobs where job_id = ${lit(eJob.jobId)}::uuid`)
+).announce
+check(
+  "#406: another office's project says Slack is not connected for that office, quietly; nothing made or asked",
+  /not connected for this office/.test(elsewhere.body) &&
+    elsewhere.announce === false &&
+    eAnnounce === false &&
+    created.length === madeBefore &&
+    (await channelsFor(OTHER)) === 0 &&
+    (await questionsFor(OTHER)) === 0,
+  elsewhere.body.slice(0, 90),
+)
 await w.finish()

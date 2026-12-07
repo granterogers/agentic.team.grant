@@ -107,9 +107,14 @@ export const scan = async (): Promise<Hit[]> => {
 const proveIt = async (): Promise<number> => {
   const victim = 'web/studio/office.js'
   const before = await readFile(victim, 'utf8')
+  /*
+    Anchored on the import's SHAPE, not its exact words (#370 item 3): office.js gained a second name in that import
+    (`UNCONFIGURED`) and a literal anchor stopped matching, so the control reported "did not apply" while the check
+    itself still worked. The fallback is placed on its own line after the import, which is what a regression looks like.
+  */
   const sabotaged = before.replace(
-    "import { HQ_API as API } from './backend.js'",
-    "import { HQ_API } from './backend.js'\nconst API = HQ_API || 'https://someoffice.supabase.co/functions/v1/hq-api'",
+    /^(import \{[^}]*\bHQ_API\b[^}]*\} from '\.\/backend\.js'\s*\n)/m,
+    "$1const BACKEND_FALLBACK_PROBE = 'https://someoffice.supabase.co/functions/v1/hq-api'\n",
   )
   if (sabotaged === before) {
     console.error('SABOTAGE DID NOT APPLY — the import line in office.js has been reworded.')
