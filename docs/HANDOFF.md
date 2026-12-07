@@ -1,4 +1,28 @@
-> ## 2026-12-07 (latest) - THE OWNER'S DECISIONS: REMOVED TO-DOS, ASK AGAIN, THE BACKUP-MODEL NOTE (0.178.0 to 0.181.0)
+> ## 2026-12-07 (latest) - OFF-PROJECT BACKUP, LIVE SUITES ON THE TEST OFFICE, #375 AND #370 CLOSED (0.182.0 to 0.192.0)
+>
+> Live now: page 0.192.0 (`ai-team-me34lau0w`), hq-api v1130, worker v1179, migrations to 1145. Details per release are
+> in `docs/ops/deployment-state.json`.
+>
+> - **Weekly off-project backup** (#510, ADR-0084, migrations 1143 and 1144). `office.offsite_backup` seals the newest
+>   verified nightly run with the vault passphrase and uploads it to a Team HQ folder in the owner's Drive (drive.file),
+>   reads it back, and keeps four. **Waiting on Grant:** the Google card in Settings shows "Allow in Google", because the
+>   live sign-in lacks drive.file. One press. The first real upload is unproved until then.
+> - **Every live Team HQ suite runs on the TEST office** ("Harness sources" project), never the owner's (#375 item 8).
+>   On 7 December: waiting 15/15, running 11/11, todos-live 23/23, sources 9/9, team 12/12, addsource 13/13, signin
+>   18/18, arrangement-live 8/8, docorder-live 21/21, drive 26/26, photo 8/8, live 25/25.
+> - **Two product bugs the suites found:** `app.project_in_office` raised invalid-uuid on a slug under Postgres 17, so a
+>   custom document order never saved (migration 1145). And the Running row now says the work in words.
+> - **Slack:** a channel request for an office with no Slack workspace is answered quietly, not failed (#406 item 2).
+> - **Deploys write a shared function secret only when its value changed**, and name it when they do
+>   (`scripts/deploy/lib/function-secrets.ts`, #370 items 5 and 10).
+> - **The Python function bundles no longer carry the site** (`vercel.json` excludeFiles, #427 item 1).
+> - **Closed:** #375, #370, #367 (the suite cancelled its own child), #281, #358.
+> - **Decisions waiting on Grant:**
+>   - #406 item 5: the sample project names are in about 150 files of a public repository. Make it private, or accept it.
+>   - #427: read the Vercel Usage page; the deletion list.
+>   - #353, #300 and #387 are product decisions, as their own text says.
+>
+> ## 2026-12-07 - THE OWNER'S DECISIONS: REMOVED TO-DOS, ASK AGAIN, THE BACKUP-MODEL NOTE (0.178.0 to 0.181.0)
 >
 > - **A removed to-do is not drawn as done** (#375 item 6). Migration 1141: `app.studio_tasks` leaves out `cancelled`
 >   rows. The row is kept. Applied and checked live. Proof: `scripts/isolated/removed-todo-375.ts` (extended gate).
