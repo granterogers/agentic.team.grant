@@ -889,5 +889,6 @@
   "1140_a_new_project_says_once_that_you_created_it.sql": "d0abdd1d70a65523ab5c2b0af1f44d341181daa6306a90751161a05cde3bbca0",
   "1141_a_removed_todo_is_not_a_done_one.sql": "928ae00ce03f9852238582c33433398cf4ca9f57dbc89f0ec1747fb6ffd7f7ca",
   "1142_the_daily_series_reads_only_its_window.sql": "bbb4c4245ef68cf32c0ddf55429c2b2838e49291e5b2ff073a9d4313eb7d5819",
-  "1143_a_weekly_copy_leaves_the_project.sql": "ba89e77925ed8a6c2d511fcf80e2b1e135b8779cdf88d73315f2257af261f519"
+  "1143_a_weekly_copy_leaves_the_project.sql": "ba89e77925ed8a6c2d511fcf80e2b1e135b8779cdf88d73315f2257af261f519",
+  "1144_the_google_card_says_which_permission_is_missing.sql": "025d56be811c46ad6b0b4874e3eb3694cf0e54e92a6187fe930492b4927963d5"
 }
