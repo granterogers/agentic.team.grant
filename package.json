@@ -1,6 +1,6 @@
 {
   "name": "ai-team-hq",
-  "version": "0.170.0",
+  "version": "0.171.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -470,6 +470,7 @@
     "verify:team-hq-journey": "tsx scripts/verify/team-hq-journey.ts",
     "verify:basecamp-stale-answer": "tsx scripts/verify/basecamp-stale-answer.ts",
     "verify:todo-tick-truth": "tsx scripts/verify/todo-tick-truth.ts",
+    "verify:drafts-and-phone-title": "tsx scripts/verify/drafts-and-phone-title.ts",
     "verify:basecamp-voicenote": "tsx scripts/verify/basecamp-voicenote.ts",
     "verify:basecamp-touch": "tsx scripts/verify/basecamp-touch.ts",
     "verify:basecamp-failures": "tsx scripts/verify/basecamp-failures.ts",

@@ -761,3 +761,46 @@ html:not([data-scheme='dark']) [data-modmode='edge'] .bcmod.bcmod--tinted .bcmod
   [data-experience='basecamp'] .bctask > .bctasktitle ~ * { margin-top: -10px; margin-bottom: 8px; line-height: 18px; }
   [data-experience='basecamp'] .bctask > .bctasktitle + * { margin-left: 48px; }
 }
+
+/*
+  99. Docs & Files says when drafts are held back (#411). It is one quiet line with its way to the drafts on the same row,
+  and the button wraps under the sentence on a phone.
+*/
+[data-experience='basecamp'] .bcheldback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--bc-line, color-mix(in srgb, currentColor 14%, transparent));
+  border-radius: 10px;
+}
+[data-experience='basecamp'] .bcheldback > p { margin: 0; flex: 1 1 260px; }
+/* An outlined button, so it reads as the way to the drafts and not as more of the sentence. */
+[data-experience='basecamp'] .bcheldback > .bcbtn {
+  flex: 0 0 auto;
+  border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+  border-radius: 8px;
+}
+
+/*
+  98. The project's name in a phone's top bar wraps onto a second line instead of ending in an ellipsis (#411, 7 December
+  2026). Centred between the menu and the project's "…", the name has about 120px at 390px wide, and one line of 18px
+  showed "2027 Finan…". At 16px on up to two lines it reads "2027 Financial / Plan". A longer name still ends in an
+  ellipsis, now on its second line. Two lines of 16px fit inside the 44px row, so the bar does not grow. The full name
+  stays in the switcher's title and the bar's accessible label.
+*/
+@media (max-width: 600px) {
+  [data-experience='basecamp'] header.bctop .bchere-link .bcjumpname {
+    font-size: 16px;
+    line-height: 1.15;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    text-align: left;
+  }
+}

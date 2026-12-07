@@ -1,4 +1,15 @@
-> ## 2026-12-07 (latest) - THE COWORK SESSION'S FINDINGS (0.168.0 to 0.170.0)
+> ## 2026-12-07 (latest) - #411'S LAST TWO ITEMS (0.171.0)
+>
+> - **Docs & Files says when drafts are held back.** Drafts stay out of the project on purpose (#28). The page now says
+>   "N drafts the team made are not here yet", with "Review them on Team", which opens the project's Team page where each
+>   has Add to project. It counts the rows the Team page offers Add to project for: state `review` and not imported. The
+>   page only; no server change.
+> - **A phone's top bar shows the project's name.** It is 16px on up to two lines (`bc/ux-quick.css` §98), not one line
+>   of 18px. "2027 Financial Plan" is shown whole at 390px and 360px, a longer name ends in an ellipsis, and the bar does
+>   not grow.
+> - Proof: `npm run verify:drafts-and-phone-title` (fake office), 41/41. With the old page it fails 4.
+>
+> ## 2026-12-07 - THE COWORK SESSION'S FINDINGS (0.168.0 to 0.170.0)
 >
 > From the cowork session of 7 December (Grant's own office, 800×600, v0.167.0), worst first:
 >

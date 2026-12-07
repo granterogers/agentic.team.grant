@@ -705,6 +705,23 @@ const teamPreview = (p) => {
 const outputsOf = (p) =>
   (p.requests ?? []).filter((r) => r.output !== undefined && r.output !== null && r.output.id)
 
+/*
+  WHAT THE TEAM MADE THAT IS NOT IN THE PROJECT YET (#411). A draft is held back from Docs & Files on purpose (#28: an output
+  nobody has approved is not in the project), but the page said nothing about it, so four of eight documents in one project
+  looked lost. These are exactly the rows the Team page offers "Add to project" for, counted by the same test outputRow uses.
+*/
+const heldBackOf = (p) => outputsOf(p).filter((r) => r.state === 'review' && r.output.imported !== true)
+
+const heldBackNote = (p) => {
+  const n = heldBackOf(p).length
+  if (n === 0) return ''
+  const what = n === 1 ? 'One draft the team made is' : `${String(n)} drafts the team made are`
+  return `<div class="bcheldback" role="note" data-bc-heldback="${String(n)}">
+    <p class="bcpmeta bcprose">${what} not here yet. Nothing is added to the project until you add it.</p>
+    ${button(n === 1 ? 'Review it on Team' : 'Review them on Team', { 'data-bc-go': at(`/p/${p.slug}/team`) })}
+  </div>`
+}
+
 /**
  * WORK IN FLIGHT, which is the other half of the same list (§20.2).
  *
@@ -2129,6 +2146,7 @@ const documentsSurface = (p) => {
     <p class="bcpmeta bcprose bcgap-l">
       What the team wrote, what you uploaded, and what came in from connected sources.
     </p>
+    ${scopeAll ? '' : heldBackNote(p)}
     ${docFilterBar(p, every, f)}
     <!--
       WHERE THE FILE IS COMING FROM.
