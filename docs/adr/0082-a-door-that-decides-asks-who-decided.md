@@ -73,3 +73,25 @@ through) and is green with it (14/14). It has its own sabotage control. The gate
 edits `app.may_act_in`, and is still caught.
 
 **Do not** give either old function its own policy logic again. A change to the policy belongs in the `_in` functions.
+
+## Addendum: what the person's door decides, and no second question (7 December 2026, #386)
+
+#386 asked for every consequential effect to go through `app.authorize_effect`. As of `ba636c1bc`, these go through it:
+- the notebook doors (ADR-0081);
+- `office.execute_plan`, through `mayStart` → `mayAct`, before any step runs;
+- `tasks.sync`, through `governEffect` per effect;
+- `office.notion_import`, through `governEffect`.
+
+Four were reviewed and are deliberately NOT given an approval question. The owner accepted this on 7 December 2026
+("do them all", on the audit in #386):
+
+| Effect | Why there is no second question |
+|---|---|
+| `google.revoke` | Enqueued only by `app.google_revoke_begin`, which no role can call directly. Its callers are `hq_disconnect` and `hq_forget_google`, which this ADR made refuse anyone but the office's own person. The person pressing Disconnect IS the decision, and the effect destroys a credential rather than using one. |
+| `office.provision_channels` / `rename_channels` | The consequence of a project the person created (#187), authorised by the one-use `slack_channel_authority` record (ADR-0059). An unprompted channel still asks at every dial setting (`slack.channel`, level 3). Containment guards it as an external Slack effect. |
+| `office.vault_export` | The owner's own command, with the recipient pinned (0616 to 0618). |
+| `telegram-webhook`: `answerCallbackQuery` and the voice refusal notice | Replies to the person who pressed or spoke, in their own chat. They act on nobody else. |
+
+Asking again would ask twice: "Disconnect", then "may I disconnect?". **Do not** add an approval question to these
+four. A new route that can START one of them without the person's door is the defect to look for. Containment stays the
+independent witness for all of them.
