@@ -67,6 +67,7 @@ function orderedSetParts(files) {
 import * as live from './livevoice.js'
 import * as stopping from './stopping.js'
 import * as notes from './notestore.js'
+import { askThenKeep } from './notesend.js'
 import * as recorder from './voicenote.js'
 import * as docbytes from '../docbytes.js'
 import * as pdf from '../pdf.js'
@@ -467,10 +468,13 @@ const voiceNote = (getScope, projectOf = () => ctx.state.project) => {
     */
     const said = ctx.chatSend?.(project, heard) ?? []
     const mine = [...said].reverse().find((m) => (m.who ?? m.from) === 'grant')
-    if (mine !== undefined) await notes.keep(mine.id, note.blob, { seconds: note.seconds })
     letGo()
     noteShut()
-    await askTheTeam(project, heard, { alreadySaid: true })
+    /* Ask first, then keep the recording: notesend.js says why (#375 item 7). */
+    await askThenKeep(
+      () => askTheTeam(project, heard, { alreadySaid: true }),
+      mine === undefined ? undefined : () => notes.keep(mine.id, note.blob, { seconds: note.seconds }),
+    )
   }
 
   /*

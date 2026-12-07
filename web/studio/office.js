@@ -503,14 +503,33 @@ export async function attempt(el, working, run, done = 'Saved.') {
   say(el, working)
   try {
     const result = await run()
-    say(el, typeof done === 'function' ? done(result) : done)
+    say(stillHere(el), typeof done === 'function' ? done(result) : done)
     return result
   } catch (error) {
-    say(el, error instanceof Error ? error.message : String(error), 'warn')
+    say(stillHere(el), error instanceof Error ? error.message : String(error), 'warn')
     return null
   } finally {
-    if (el) el.disabled = was
+    const now = stillHere(el)
+    if (now) now.disabled = was
   }
+}
+
+/*
+  The control a write was pressed on, as it is NOW (#375 item 11, 7 December 2026).
+
+  A lazy read can land while a write is out and redraw the screen, so the button pressed is no longer in the page and the
+  sentence saying what happened was written beside a node nobody can see: a refusal read as nothing at all. The same
+  control on the new screen is found by its first data- attribute, which is what the page wires it by. Not found, or
+  not found exactly once, the original is kept (nothing worse than before).
+*/
+function stillHere(el) {
+  if (!el || el.isConnected) return el
+  const attr = [...(el.attributes ?? [])].find((a) => a.name.startsWith('data-'))
+  if (attr === undefined) return el
+  const selector = `[${attr.name}${attr.value === '' ? '' : `="${CSS.escape(attr.value)}"`}]`
+  // Exactly one: a list's rows share attributes, and a sentence beside the wrong row is worse than one beside none.
+  const found = document.querySelectorAll(selector)
+  return found.length === 1 ? found[0] : el
 }
 
 /**

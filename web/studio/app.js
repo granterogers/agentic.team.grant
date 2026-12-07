@@ -10455,6 +10455,72 @@ function wirePlane(root) {
   }
 }
 
+/*
+  WHAT A PERSON TYPED SURVIVES A REDRAW (#375 item 11, 7 December 2026).
+
+  `drawShell` replaces every node, and a lazy read that lands later (needTasks, needRepeating and the rest each end in
+  render()) redrew the screen under a half-filled form: the address typed into Add Source and the sentence saying why it
+  was refused both vanished, so a refusal read as nothing happening at all. #197's rule, applied once here rather than in
+  every form: what must survive a redraw is put back after it.
+
+  Narrow on purpose. A field is carried only when it has an id, holds text the person changed (value differs from what
+  the page drew), and the redraw drew it unchanged; a composer that restores its own draft has already changed its value
+  by then and is left alone. A feedback line (`say`'s [data-said], the source form's own line) is carried by the control
+  it sits beside.
+*/
+const TYPED = 'input[id]:not([type]), input[id][type="text"], input[id][type="url"], input[id][type="email"], input[id][type="search"], textarea[id]'
+const SAID_KEYS = ['data-bc-source-save', 'data-bc-source-said']
+
+function keepTyped(root) {
+  const fields = []
+  for (const el of root.querySelectorAll(TYPED)) {
+    if (el.value !== el.defaultValue && el.value !== '') {
+      fields.push({
+        id: el.id,
+        value: el.value,
+        focused: document.activeElement === el,
+        start: el.selectionStart,
+        end: el.selectionEnd,
+      })
+    }
+  }
+  const said = []
+  for (const name of SAID_KEYS) {
+    const el = root.querySelector(`[${name}]`)
+    if (el === null) continue
+    const line = name === 'data-bc-source-said' ? el : el.parentElement?.querySelector('[data-said]')
+    const text = line?.textContent?.trim() ?? ''
+    if (text !== '') said.push({ name, text, className: line.className })
+  }
+  return { fields, said }
+}
+
+function putTypedBack(root, kept) {
+  for (const f of kept.fields) {
+    const el = document.getElementById(f.id)
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) continue
+    if (!root.contains(el) || el.value !== el.defaultValue) continue
+    el.value = f.value
+    if (f.focused) {
+      el.focus()
+      try {
+        el.setSelectionRange(f.start ?? f.value.length, f.end ?? f.value.length)
+      } catch {
+        // a field type without a caret: focus is enough
+      }
+    }
+  }
+  for (const s of kept.said) {
+    const el = root.querySelector(`[${s.name}]`)
+    if (el === null) continue
+    if (s.name === 'data-bc-source-said') {
+      if ((el.textContent ?? '').trim() === '') el.textContent = s.text
+      continue
+    }
+    say(el, s.text, /\bwarn\b/.test(s.className) ? 'warn' : '')
+  }
+}
+
 function drawShell() {
   const root = $('#root')
   /*
@@ -10473,8 +10539,10 @@ function drawShell() {
   if (state.experience === 'basecamp') {
     document.documentElement.dataset.experience = 'basecamp'
     root.classList.remove('shut')
+    const kept = keepTyped(root)
     root.innerHTML = bc.html()
     bcWire.wire(root)
+    putTypedBack(root, kept)
     /*
       Repaint the dock too, so its header says "Filed under" when the page
       behind it has moved. It cannot move the thread: that is the pin (#376).

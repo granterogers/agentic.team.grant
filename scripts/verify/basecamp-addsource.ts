@@ -64,7 +64,36 @@ if (accessToken === '') {
   process.exit(1)
 }
 const db = new ManagementApiExecutor(ref, accessToken)
-const SLUG = 'legacy-coaching-course'
+/*
+  THE TEST OFFICE'S OWN PROJECT (#375 item 11, 7 December 2026). This was one of the owner's real projects, written to
+  and cleaned up on every run, from before offices. The signed-in member is the harness member, who belongs to the test
+  office, so the suite now adds its source where that member works and reads it back only from there.
+
+  The test office keeps one standing project for this, made through the office's own creation function the first time
+  and reused after: a project per run would be debris (#437). The test office is not a person's office, so no Slack
+  channel is offered for it (0898).
+*/
+const STANDING = 'Harness sources'
+const SLUG = await (async (): Promise<string> => {
+  const found = (
+    await db.execute(
+      `select slug from public.projects
+        where office_id = app.test_office() and name = '${STANDING}' and status = 'active'
+        order by created_at limit 1`,
+    )
+  ).rows[0] as { slug?: string } | undefined
+  if (typeof found?.slug === 'string' && found.slug !== '') return found.slug
+  const made = (
+    await db.execute(
+      `select app.hq_create_project(app.test_office(), '${STANDING}', 'upload', 'harness-sources', '${STANDING}', true) as r`,
+    )
+  ).rows[0] as { r?: { slug?: string; error?: string } | string } | undefined
+  const r = (typeof made?.r === 'string' ? JSON.parse(made.r) : made?.r) as
+    | { slug?: string; error?: string }
+    | undefined
+  if (typeof r?.slug !== 'string') throw new Error(`no standing test project: ${String(r?.error)}`)
+  return r.slug
+})()
 const RUN = Math.random().toString(36).slice(2, 8)
 const ADDRESS = `innergy.com/verify-add-source-${RUN}`
 
@@ -75,7 +104,8 @@ const stored = async (): Promise<Reference[]> => {
     `select r.reference_id::text as id, r.url, r.kind, coalesce(r.title, '') as title
        from public.project_references r
        join public.projects p using (project_id)
-      where p.slug = '${SLUG}' and r.url like '%verify-add-source-${RUN}%'`,
+      where p.slug = '${SLUG}' and p.office_id = app.test_office()
+        and r.url like '%verify-add-source-${RUN}%'`,
   )
   return rows as Reference[]
 }
@@ -153,19 +183,67 @@ try {
     `${String((await stored()).length)} row(s)`,
   )
 
-  /* --- 2. the real thing ------------------------------------------------- */
+  /*
+    --- 2. the signed-in member here is a TEST member, so the add is refused (#385) --------------------------------------
+
+    A test member may only decide test traffic, and adding a source is a person's decision, so the gateway refuses it
+    (person_required). That is the control working and is asserted as such: the form must SAY so in words, keep what
+    was typed, and write nothing. Before 7 December 2026 it did none of the first two - a lazy read landing during the
+    write redrew the screen and took the address and the sentence with it, so the refusal read as nothing happening.
+    The accepted path's writer, public.add_project_reference, is proven on the replica (scripts/isolated/p3-cases/
+    20-projects.ts); a person's own press cannot be driven from here without signing in as one.
+  */
   await page.locator('#bc-src-url').fill(ADDRESS)
   await page.locator('[data-bc-source-save]').first().click()
+  const refusedWith = async (within = 15000): Promise<string> => {
+    const until = Date.now() + within
+    let words = ''
+    while (Date.now() < until) {
+      words = (await page.evaluate(
+        inPage(
+          `return (document.querySelector('[data-bc-source-save]')?.parentElement?.querySelector('[data-said]')?.textContent ?? '').trim()`,
+        ),
+      )) as string
+      if (words !== '' && !/…$/.test(words)) return words
+      await page.waitForTimeout(250)
+    }
+    return words
+  }
+  const refusal = await refusedWith()
+  check(
+    "a test member's add is refused, and the form says why in words (#385)",
+    /signed-in person/i.test(refusal),
+    refusal || '(it said nothing)',
+  )
+  // Given time for the lazy reads to land, which is when the old page lost it.
+  await page.waitForTimeout(4000)
+  const stillTyped = await page
+    .locator('#bc-src-url')
+    .inputValue()
+    .catch(() => '(no field)')
+  check(
+    'what was typed is still in the field after the refusal, through any redraw',
+    stillTyped === ADDRESS,
+    stillTyped,
+  )
+  check('and the refused add wrote nothing', (await landed(3000)).length === 0)
+
+  /*
+    --- 3. a link on the project is listed, through a reload ----------------------------------------------------------
+
+    Put there through the office's own writer, in the test office, so what follows reads a real row the way a person's
+    page would; removed through the office's own remover at the end.
+  */
+  await db.execute(
+    `select public.add_project_reference(app.test_office(), '${SLUG}', 'https://${ADDRESS}', 'verify-add-source-${RUN}')`,
+  )
   const rows = await landed()
   made = rows.map((r) => r.id)
-  check('a real address is written to the office', rows.length === 1, JSON.stringify(rows))
   check(
-    'and the office worked out what kind of thing it is',
+    "the office's writer stored it and worked out what kind of thing it is",
     rows.length === 1 && (rows[0]?.kind ?? '') !== '',
     rows[0]?.kind ?? '(none)',
   )
-
-  /* --- 3. persistence, which is §23's own word --------------------------- */
   await page.goto(`${SITE}/basecamp/p/${SLUG}/sources`, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('.bcsource', { timeout: 30000 })
   const onScreen = await page

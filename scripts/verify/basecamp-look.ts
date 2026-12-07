@@ -116,6 +116,8 @@ const sheet = (await page.evaluate(
      return {
        shown: getComputedStyle(v).display !== 'none' && r.width > 100,
        title: (v.querySelector('h2')?.textContent ?? '').trim(),
+       sheetClass: v.querySelector('.sheet')?.className ?? '',
+       heroClass: v.querySelector('.sheet .chead .hero')?.className ?? '',
        hues: v.querySelectorAll('[data-look-hue]').length,
        marks: v.querySelectorAll('[data-look-icon]').length,
        picture: v.querySelectorAll('input[type=file]').length,
@@ -124,6 +126,8 @@ const sheet = (await page.evaluate(
 )) as {
   shown: boolean
   title: string
+  sheetClass: string
+  heroClass: string
   hues: number
   marks: number
   picture: number
@@ -133,20 +137,29 @@ const sheet = (await page.evaluate(
 // biome-ignore lint/complexity/useOptionalChain: the explicit check keeps a boolean result and a null-safe read; optional chaining would change the value
 check('pressing it opens the picker', sheet !== null && sheet.shown, JSON.stringify(sheet))
 if (sheet !== null) {
-  const name = (await page.evaluate(
+  const hue = (await page.evaluate(
     inPage(
-      `return (window.__shots.projects.find((p) => location.pathname.endsWith(p.slug))?.name ?? '')`,
+      `return (window.__shots.projects.find((p) => location.pathname.endsWith(p.slug))?.hue ?? '')`,
     ),
   )) as string
   /*
-    PER PROJECT, AND IT SAYS SO. A global appearance control that happened to
+    PER PROJECT, AND IT SHOWS IT. A global appearance control that happened to
     be reached from a project page would look identical until the second
     project, which is exactly the defect worth checking for.
+
+    The sheet used to say so in its heading ("How <project> looks"). Since
+    1383aac1a (21 October) the heading is "Appearance", by design, and the
+    project is identified by its own mark drawn at the top of the sheet in its
+    own colour. So the check is that the sheet and that mark carry THIS
+    project's hue, read from the project the page is showing.
   */
+  check('the picker is headed Appearance', sheet.title === 'Appearance', sheet.title)
   check(
-    'and the picker is about THIS project, by name',
-    name !== '' && sheet.title.includes(name),
-    `title "${sheet.title}" vs project "${name}"`,
+    'and it is about THIS project: its mark, in its colour',
+    hue !== '' &&
+      sheet.sheetClass.split(/\s+/).includes(hue) &&
+      sheet.heroClass.split(/\s+/).includes(hue),
+    `project hue "${hue}", sheet "${sheet.sheetClass}", mark "${sheet.heroClass}"`,
   )
   check('it offers a colour', sheet.hues >= 4, String(sheet.hues))
   check('it offers marks to choose from', sheet.marks >= 30, String(sheet.marks))
@@ -216,7 +229,7 @@ const same = (await wpage.evaluate(
        return (v.querySelector('h2')?.textContent ?? '').trim()
          + '|' + v.querySelectorAll('[data-look-icon]').length`),
 )) as string
-check('and it opens the picker, with its icon library', /^How .+\|\d{2,}$/.test(same), same)
+check('and it opens the picker, with its icon library', /^Appearance\|\d{2,}$/.test(same), same)
 await wpage.goto(url(`${slug}/settings`), { waitUntil: 'domcontentloaded' })
 await wpage.waitForTimeout(1200)
 check(
@@ -366,22 +379,26 @@ if (db === null) {
       do $look$
       declare s text; r jsonb; got record;
       begin
+        -- The TEST office's own project: the write is made as the TEST office,
+        -- and a slug from another office is not one it can change.
         select p.slug into s from public.projects p
-         where p.status = 'active' and not p.is_fixture order by p.created_at limit 1;
-        if s is null then raise exception 'no real project to test with'; end if;
+         where p.office_id = app.test_office() and p.status = 'active' and not p.is_fixture
+           and p.slug is not null
+         order by p.created_at limit 1;
+        if s is null then raise exception 'the TEST office has no project to test with'; end if;
 
         perform app.hq_project_look(app.test_office(), s, 'rocket', 'p-plum', null, null);
-        select icon, icon_hue into got from public.projects where slug = s;
+        select icon, icon_hue into got from public.projects where slug = s and office_id = app.test_office();
         if got.icon is distinct from 'rocket' or got.icon_hue is distinct from 'p-plum' then
           raise exception 'a mark and a colour did not persist: % / %', got.icon, got.icon_hue;
         end if;
 
         perform app.hq_project_look(app.test_office(), s, null, null, 'data:image/png;base64,iVBORw0KGgo=', null);
-        select image into got from public.projects where slug = s;
+        select image into got from public.projects where slug = s and office_id = app.test_office();
         if coalesce(got.image, '') = '' then raise exception 'a picture did not persist'; end if;
 
         perform app.hq_project_look(app.test_office(), s, null, null, null, array['icon','image']);
-        select icon, image into got from public.projects where slug = s;
+        select icon, image into got from public.projects where slug = s and office_id = app.test_office();
         if got.icon is not null or coalesce(got.image, '') <> '' then
           raise exception 'going back to the generated art did not clear it: % / %',
             got.icon, left(coalesce(got.image, ''), 20);

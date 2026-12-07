@@ -118,10 +118,15 @@ const token = String(
 check('the office has a token in the vault', token !== '')
 if (token === '') process.exit(1)
 
-/* What HIS office actually holds, so "live" is checked against the office. */
+/*
+  What the signed-in member's office actually holds, so "live" is checked against it. The member `signIn` uses is the
+  harness member of the TEST office (#385), so that is the office whose projects the page shows; before offices this read
+  every project in the database, the owner's included (#375 item 12, 7 December 2026).
+*/
 const realProjects = (
   await db.execute(
-    `select name from public.projects where status = 'active' and not is_fixture order by name`,
+    `select name from public.projects
+      where status = 'active' and not is_fixture and office_id = app.test_office() order by name`,
   )
 ).rows.map((r) => String((r as { name: string }).name))
 check(
@@ -166,7 +171,8 @@ check(
   landed !== null && landed.status() < 400,
   landed === null ? 'no response' : `http ${String(landed.status())}`,
 )
-await page.waitForSelector('.bcpanes, .bchome, .bcmain', { timeout: 30000 })
+// Signed out, the deployed page opens on its entry screen (Sample or sign in), not on a board.
+await page.waitForSelector('.bcpanes, .bchome, .bcmain, [data-bc-sample-start]', { timeout: 30000 })
 await page.waitForTimeout(1200)
 
 /* --- 2. without a token it says so, rather than inventing an office ------ */
@@ -175,10 +181,11 @@ const strip = await page
   .locator('.bcnotlive')
   .innerText()
   .catch(() => '')
+const entry = (await page.locator('[data-bc-sample-start]').count()) > 0
 check(
-  'with no token the deployed page says it is showing the prototype',
-  /prototype|sign in/i.test(strip),
-  strip.replace(/\n/g, ' / ').slice(0, 120),
+  'signed out, the deployed page offers sign-in or the Sample rather than an office',
+  entry || /prototype|sign in/i.test(strip),
+  entry ? 'entry screen' : strip.replace(/\n/g, ' / ').slice(0, 120),
 )
 
 /* --- 3. signing in flips it to HIS office ------------------------------- */
@@ -261,15 +268,16 @@ const realDocs = (
        from public.documents d
        join public.projects p on p.project_id = d.project_id
       where p.status = 'active' and not p.is_fixture and d.state = 'approved'
+        and p.office_id = app.test_office()
       order by d.created_at desc
       limit 40`,
   )
 ).rows.map((r) => String((r as { title: string }).title))
 const onlyRealDocs = realDocs.filter((t) => t.length > 8 && !inventedBody.includes(t))
-check(
-  'the office holds documents the prototype does not',
-  onlyRealDocs.length > 0,
-  `${String(realDocs.length)} real document title(s)`,
+// A discriminator, not a property: the test office may hold no approved document, and the project names above already
+// tell the real page from an invented one. Said, not counted, so an empty office is not a failure and not a pass.
+console.log(
+  `note: the test office holds ${String(realDocs.length)} approved document(s) to tell the pages apart by`,
 )
 
 const body = (await page.evaluate(
@@ -328,6 +336,7 @@ const withFiles = Number(
          from public.documents d
          join public.projects p on p.project_id = d.project_id
         where p.status = 'active' and not p.is_fixture and d.state = 'approved'
+          and p.office_id = app.test_office()
           and coalesce(d.storage_path, '') <> ''`,
     )
   ).rows[0]?.n ?? 0,
@@ -342,11 +351,17 @@ const painted = (await page.evaluate(
      }`),
 )) as { tiles: number; real: number; blank: number }
 
-check(
-  'every document tile on the live page drew something',
-  painted.tiles > 0 && painted.blank === 0,
-  `${String(painted.tiles)} tile(s), ${String(painted.blank)} blank`,
-)
+if (realDocs.length === 0) {
+  console.log(
+    'NOT PROVED HERE: document tiles. The test office holds no approved document, so there is no tile to draw; a tile check would pass or fail on an absence.',
+  )
+} else {
+  check(
+    'every document tile on the live page drew something',
+    painted.tiles > 0 && painted.blank === 0,
+    `${String(painted.tiles)} tile(s), ${String(painted.blank)} blank`,
+  )
+}
 if (withFiles > 0) {
   check(
     'a document thumbnail painted from a real signed URL out of private storage',
@@ -386,10 +401,12 @@ check(
 
   The response is inspected for SHAPE. Its value is never returned to Node.
 */
+// Signed, as the page asks: since #400 the minter authenticates before anything is read or spent, so an anonymous
+// request is refused (401) and that is the control, not a fault (#375 item 12, 7 December 2026).
 const mint = (await page.evaluate(
   inPage(`return fetch('https://${ref}.supabase.co/functions/v1/voice-token', {
        method: 'POST',
-       headers: { 'Content-Type': 'application/json' },
+       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ${PRESENTS} },
        body: JSON.stringify({ about: 'harness: origin allowlist check' }),
      })
        .then(async (r) => {
@@ -548,11 +565,25 @@ check(
   restore is asserted. Changing how one of Grant's projects looks and leaving
   it changed would be a suite redecorating his office.
 */
-const SUBJECT = 'ai-team-hq-test'
+// The test office's standing project (the one verify:basecamp-addsource keeps), read by name, never one of the owner's.
+const SUBJECT = String(
+  (
+    await db.execute(
+      `select slug from public.projects
+        where office_id = app.test_office() and name = 'Harness sources' and status = 'active'
+        order by created_at limit 1`,
+    )
+  ).rows[0]?.slug ?? '',
+)
+if (SUBJECT === '') {
+  console.error('no standing test project: run verify:basecamp-addsource once, which makes it')
+  process.exit(1)
+}
 const lookOf = async (): Promise<{ icon: string | null; hue: string | null }> => {
   const row = (
     await db.execute(
-      `select icon, icon_hue from public.projects where slug = ${JSON.stringify(SUBJECT).replace(/"/g, "'")}`,
+      `select icon, icon_hue from public.projects
+        where office_id = app.test_office() and slug = ${JSON.stringify(SUBJECT).replace(/"/g, "'")}`,
     )
   ).rows[0] as { icon: string | null; icon_hue: string | null } | undefined
   return { icon: row?.icon ?? null, hue: row?.icon_hue ?? null }
@@ -604,11 +635,11 @@ if (pick !== '') {
   /* And it is back exactly as it was, through the sanctioned writer. */
   if (was.hue === null) {
     await db.execute(
-      `select app.hq_project_look((select office_id as office from public.projects where slug = '${SUBJECT}'), '${SUBJECT}', null, null, null, array['hue'])`,
+      `select app.hq_project_look(app.test_office(), '${SUBJECT}', null, null, null, array['hue'])`,
     )
   } else {
     await db.execute(
-      `select app.hq_project_look((select office_id as office from public.projects where slug = '${SUBJECT}'), '${SUBJECT}', null, '${was.hue}', null, array[]::text[])`,
+      `select app.hq_project_look(app.test_office(), '${SUBJECT}', null, '${was.hue}', null, array[]::text[])`,
     )
   }
   const now = await lookOf()
@@ -645,16 +676,16 @@ const candidates = (
   await db.execute(
     `select p.slug
        from public.projects p
-      where p.status = 'active' and not p.is_fixture
+      where p.status = 'active' and not p.is_fixture and p.office_id = app.test_office()
         and jsonb_path_exists(app.studio_requests(p.project_id), '$[*].output.id')
       limit 4`,
   )
 ).rows.map((r) => String((r as { slug: string }).slug))
-check(
-  'the office has projects that might have outputs',
-  candidates.length > 0,
-  candidates.join(','),
-)
+if (candidates.length === 0) {
+  console.log(
+    'NOT PROVED HERE: opening what the team made. The test office holds no output, and the signed-in member cannot see another office (#385); a check here would pass or fail on an absence.',
+  )
+}
 
 let madeOn = ''
 let madeOffered = 0
@@ -675,11 +706,13 @@ for (const slug of candidates) {
   }
 }
 
-check(
-  'the team surface lists what the team has made',
-  madeOffered > 0,
-  `looked at ${candidates.join(', ')}`,
-)
+if (candidates.length > 0) {
+  check(
+    'the team surface lists what the team has made',
+    madeOffered > 0,
+    `looked at ${candidates.join(', ')}`,
+  )
+}
 if (madeOffered > 0) {
   await page.click('[data-bc-output-open]')
   const opened = await page
