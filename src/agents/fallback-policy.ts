@@ -263,3 +263,25 @@ export const degradeForFallback = (
 
 export const FALLBACK_BECAUSE =
   'This was worked out by a backup model, which I do not let act on its own. Please confirm and I will go ahead.'
+
+/**
+ * THE READER IS TOLD WHEN A BACKUP MODEL WROTE THE ANSWER (#444, owner decision 7 December 2026).
+ *
+ * An admitted backup answer passed the checks above, but it still came from a weaker model, and before this only the trace
+ * (`fallback_answer_admitted`) said so: nobody reading it could tell. One sentence, composed in code, goes after the answer,
+ * on every channel, because the answer travels to Slack and Telegram as text and a marker drawn only on the page would not.
+ *
+ * Added only when a backup model's words are what he reads: not to the limitation composed in code (it already says the usual
+ * model was unavailable) and not to a sentence composed from the office's own rows. Never twice.
+ */
+export const BACKUP_MODEL_NOTE =
+  'A backup model wrote this answer because the usual one was unavailable. Ask again later if you want a second look.'
+export const withBackupModelNote = (
+  answer: string,
+  facts: { readonly backupWrote: boolean; readonly composedInCode: boolean },
+): string => {
+  const body = answer.trimEnd()
+  if (!facts.backupWrote || facts.composedInCode || body === '') return answer
+  if (body.includes(BACKUP_MODEL_NOTE)) return answer
+  return `${body}\n\n${BACKUP_MODEL_NOTE}`
+}

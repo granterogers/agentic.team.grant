@@ -30,6 +30,11 @@ describe('the answer', () => {
       /if \(\(redo\.servedBy\?\.rank \?\? 0\) > 0 && !admit\(rewritten\)\.ok\) return ''/,
     )
   })
+  it('tells the reader when a backup model wrote what they read, and not for text composed in code (#444)', () => {
+    expect(handler).toMatch(
+      /const answer = withBackupModelNote\(held\.answer, \{\s*backupWrote: !wroteInCode && \(answeredBy\.servedBy\?\.rank \?\? 0\) > 0,\s*composedInCode: held\.outcome === 'fell_back',\s*\}\)/,
+    )
+  })
   it('records the model that actually wrote the delivered answer, and none for the text composed in code', () => {
     expect(handler).toMatch(/model: wroteInCode \? null : answeredBy\.model,/)
   })

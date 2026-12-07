@@ -132,7 +132,11 @@ import {
 const entitled = allEntitled
 
 import { asksAboutHisOwnList, extractionRequest } from '../agents/extract.ts'
-import { admitFallbackAnswer, limitationAnswer } from '../agents/fallback-policy.ts'
+import {
+  admitFallbackAnswer,
+  limitationAnswer,
+  withBackupModelNote,
+} from '../agents/fallback-policy.ts'
 import { answerOutranks, decideEarlyGate, type EarlyGate } from '../agents/gates.ts'
 import { type Capability, planFor, planningCatalogue } from '../agents/goal.ts'
 import { guidanceBrief, guidanceFor, guidanceSql, recordSkillUse } from '../agents/guidance.ts'
@@ -8088,7 +8092,14 @@ export function instructionHandler(outer: InstructionDeps): Handler {
               ${lit('the rewrite still committed the office to unqueued work')})`)
           .catch(() => undefined)
       }
-      const answer = held.answer
+      /*
+        A backup model's admitted answer says so, in one sentence composed in code (#444). Not when the words are the
+        limitation composed in code, nor when the commitment rewrite fell back to a sentence composed from the rows.
+      */
+      const answer = withBackupModelNote(held.answer, {
+        backupWrote: !wroteInCode && (answeredBy.servedBy?.rank ?? 0) > 0,
+        composedInCode: held.outcome === 'fell_back',
+      })
 
       /*
         The context, tagged. Assembled from the same values that went into the
