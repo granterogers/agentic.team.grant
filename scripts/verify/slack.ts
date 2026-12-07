@@ -144,21 +144,35 @@ const message = (body: string): ResultMessage => ({
 
 const auth = (await slack.call('auth.test')).body
 const TEAM_ID = String(auth.team_id)
-const BOT_USER = String(auth.user_id)
 
-await db.execute(`
-  insert into public.slack_workspaces (team_id, team_name, bot_user_id, app_id)
-  values (${lit(TEAM_ID)}, ${lit(String(auth.team ?? 'unknown'))}, ${lit(BOT_USER)},
-          ${lit(process.env.SLACK_APP_ID ?? 'A0BUFRVSSLD')})
-  on conflict (team_id) do update
-    set bot_user_id = excluded.bot_user_id, installed = true,
-        uninstalled_at = null, revocation_reason = null
+/*
+  THE WORKSPACE IS READ, NEVER WRITTEN (#403, 7 December 2026). This upserted the real workspace row, setting it
+  installed and clearing its uninstall and revocation fields on the owner's live install. A test does not repair the
+  thing it is testing. The row must already be there, installed, in the office that owns it; if it is not, the run stops
+  here having written nothing.
+
+  WHICH OFFICE. Every press and every inbound message reaches the live Slack door, which files it in the office that
+  owns this workspace: the operator's. So this suite runs in that office by construction, and moving it to the test
+  office needs a second Slack workspace (#414). Its rows name that office explicitly (rows have required one since 0860),
+  and they are fixtures (`fixture-slack-office-*`, requested_by verify:slack), archived and swept as before.
+*/
+const RUN_OFFICE = String(
+  (await one<{ o: string }>('select app.operator_office()::text as o'))?.o ?? '',
+)
+const workspace = await one<{ office: string; installed: boolean }>(`
+  select office_id::text as office, installed from public.slack_workspaces where team_id = ${lit(TEAM_ID)}
 `)
+if (workspace === undefined || workspace.office !== RUN_OFFICE || workspace.installed !== true) {
+  console.error(
+    `REFUSED: workspace ${TEAM_ID} is ${workspace === undefined ? 'not recorded' : `recorded in another office or not installed (installed=${String(workspace.installed)})`}; this suite writes nothing until the owner's install is in place`,
+  )
+  process.exit(2)
+}
 
 const project = await one<{ id: string }>(`
   with created as (
-    insert into public.projects (slug, name)
-    values (${lit(PROJECT_SLUG)}, ${lit(PROJECT_NAME)})
+    insert into public.projects (slug, name, office_id)
+    values (${lit(PROJECT_SLUG)}, ${lit(PROJECT_NAME)}, ${lit(RUN_OFFICE)}::uuid)
     returning project_id
   ),
   attached as (
@@ -325,9 +339,21 @@ record(
 // The routing. Without this the channels exist and nothing uses them.
 // A job shape is all `resolveTarget` needs: it looks the destination up by
 // project, and the correlation branch above it finds nothing for a fresh id.
+// A REAL job (#403): `resolveTarget` asks the job's office (app.job_office), which refuses an id that names no job, so
+// the made-up all-zeros id this used to pass now stops the run. A fresh correlation still finds no command row, which
+// is the branch this probe is for; the teardown cancels the job with the project's others.
+const probeJob = await one<{ id: string; corr: string }>(`
+  insert into public.jobs
+    (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority, state,
+     finished_at, state_reason)
+  values (${lit(RUN_OFFICE)}::uuid, extensions.gen_random_uuid(), ${lit(PROJECT_ID)}::uuid,
+          ${lit(`slack-routing-probe-${stamp}`)}, 'research.conclusion', 'verify:slack', 100, 'cancelled',
+          app.now_utc(), 'verify:slack routing probe: never meant to run')
+  returning job_id::text as id, correlation_id::text as corr
+`)
 const routingProbe = {
-  jobId: '00000000-0000-4000-8000-000000000000',
-  correlationId: '00000000-0000-4000-8000-000000000000',
+  jobId: String(probeJob?.id),
+  correlationId: String(probeJob?.corr),
   projectId: PROJECT_ID,
 } as unknown as Job
 const routedToDiscipline = await resolveTarget(db, routingProbe, 'research-director')
@@ -451,7 +477,7 @@ record(
 
 const earlyKey = `verify:${stamp}:suppressed-early`
 const tombstone = await one<{ r: string }>(
-  `select app.suppress_delivery(app.operator_office(), ${lit(earlyKey)}, 'undo arrived first', 'slack', ${lit(TEAM_ID)}, ${lit(CHANNEL)}) as r`,
+  `select app.suppress_delivery(app.delivery_office(null, 'slack', ${lit(CHANNEL)}, ${lit(earlyKey)}), ${lit(earlyKey)}, 'undo arrived first', 'slack', ${lit(TEAM_ID)}, ${lit(CHANNEL)}) as r`,
 )
 const afterSuppression = await office.deliver(
   deliverOpts(earlyKey, CHANNEL, 'This must never be posted.'),
@@ -469,7 +495,7 @@ const sentThenSuppressed = await office.deliver(
   deliverOpts(lateKey, CHANNEL, 'Posted, then undone. It must be deleted, not forgotten.'),
 )
 const tooLate = await one<{ r: string }>(
-  `select app.suppress_delivery(app.operator_office(), ${lit(lateKey)}, 'undo arrived after the post') as r`,
+  `select app.suppress_delivery(app.delivery_office(null, 'slack', ${lit(CHANNEL)}, ${lit(lateKey)}), ${lit(lateKey)}, 'undo arrived after the post') as r`,
 )
 record(
   'an undo that loses the race is told so, rather than silently succeeding',
@@ -609,8 +635,8 @@ const E2E_CORRELATION = String(
 )
 const e2eJob = await one<{ id: string }>(`
   insert into public.jobs
-    (correlation_id, project_id, idempotency_key, kind, requested_by, priority)
-  values (${lit(E2E_CORRELATION)}::uuid, ${lit(PROJECT_ID)}::uuid,
+    (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority)
+  values (${lit(RUN_OFFICE)}::uuid, ${lit(E2E_CORRELATION)}::uuid, ${lit(PROJECT_ID)}::uuid,
           ${lit(`slack-e2e-${stamp}`)}, 'research.conclusion', 'verify:slack', 100)
   returning job_id::text as id
 `)
@@ -621,8 +647,8 @@ const E2E_JOB = String(e2eJob?.id)
 // is a specific, checkable thread rather than "the channel".
 const command = await one<{ id: string }>(`
   insert into public.inbound_commands
-    (origin_channel, origin_ref, actor, instruction, dedupe_key, job_id, processed_at)
-  values ('slack', ${lit(`${CHANNEL}:${String(first.messageTs)}`)}, 'grant',
+    (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, job_id, processed_at)
+  values (${lit(RUN_OFFICE)}::uuid, 'slack', ${lit(`${CHANNEL}:${String(first.messageTs)}`)}, 'grant',
           'What did the three suppliers quote?',
           ${lit(`slack:message:${stamp}e2e`)}, ${lit(E2E_JOB)}::uuid, app.now_utc())
   returning command_id::text as id
@@ -669,8 +695,8 @@ await db.execute(`
   delete from public.notification_preferences
    where subject = 'grant' and project_id = ${lit(PROJECT_ID)}::uuid;
   insert into public.notification_preferences
-    (subject, project_id, muted_channels, min_severity, blockers_always)
-  values ('grant', ${lit(PROJECT_ID)}::uuid, '{}'::text[], 'trivial', true)
+    (office_id, subject, project_id, muted_channels, min_severity, blockers_always)
+  values (${lit(RUN_OFFICE)}::uuid, 'grant', ${lit(PROJECT_ID)}::uuid, '{}'::text[], 'trivial', true)
 `)
 
 // Both channels, through the one notifier the worker calls. Running the pager
@@ -787,8 +813,8 @@ record(
 // a layer below the one that changed.
 const topLevelJob = await one<{ id: string }>(`
   insert into public.jobs
-    (correlation_id, project_id, idempotency_key, kind, requested_by, priority)
-  values (extensions.gen_random_uuid(), ${lit(PROJECT_ID)}::uuid,
+    (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority)
+  values (${lit(RUN_OFFICE)}::uuid, extensions.gen_random_uuid(), ${lit(PROJECT_ID)}::uuid,
           ${lit(`slack-toplevel-${stamp}`)}, 'research.conclusion', 'verify:slack', 100)
   returning job_id::text as id, correlation_id::text as corr
 `)
@@ -799,8 +825,8 @@ const topLevel = await one<{ id: string; corr: string }>(`
 const ASKED_AT = '1789252035.147200'
 const topCommand = await one<{ id: string }>(`
   insert into public.inbound_commands
-    (origin_channel, origin_ref, actor, instruction, dedupe_key, job_id, processed_at)
-  values ('slack', ${lit(`${CHANNEL}:${ASKED_AT}`)}, 'grant',
+    (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key, job_id, processed_at)
+  values (${lit(RUN_OFFICE)}::uuid, 'slack', ${lit(`${CHANNEL}:${ASKED_AT}`)}, 'grant',
           'Give me one sentence on whether we should switch supplier.',
           ${lit(`slack:message:${stamp}top`)}, ${lit(String(topLevel?.id))}::uuid, app.now_utc())
   returning command_id::text as id
@@ -908,8 +934,8 @@ record(
 // here would be checking a layer below the one that changed.
 const dutyJob = await one<{ id: string; corr: string }>(`
   insert into public.jobs
-    (correlation_id, project_id, idempotency_key, kind, requested_by, priority, state)
-  values (extensions.gen_random_uuid(), ${lit(PROJECT_ID)}::uuid,
+    (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority, state)
+  values (${lit(RUN_OFFICE)}::uuid, extensions.gen_random_uuid(), ${lit(PROJECT_ID)}::uuid,
           ${lit(`slack-duty-${stamp}`)}, 'drive.watch', 'verify:slack', 100, 'queued')
   returning job_id::text as id, correlation_id::text as corr
 `)
@@ -1022,13 +1048,13 @@ record(
 await db.execute(`
   delete from public.notification_preferences
    where subject = 'grant' and project_id = ${lit(PROJECT_ID)}::uuid;
-  insert into public.notification_preferences (subject, project_id, muted_channels)
-  values ('grant', ${lit(PROJECT_ID)}::uuid, array['slack'])
+  insert into public.notification_preferences (office_id, subject, project_id, muted_channels)
+  values (${lit(RUN_OFFICE)}::uuid, 'grant', ${lit(PROJECT_ID)}::uuid, array['slack'])
 `)
 const mutedJob = await one<{ id: string }>(`
   insert into public.jobs
-    (correlation_id, project_id, idempotency_key, kind, requested_by, priority)
-  values (${lit(E2E_CORRELATION)}::uuid, ${lit(PROJECT_ID)}::uuid,
+    (office_id, correlation_id, project_id, idempotency_key, kind, requested_by, priority)
+  values (${lit(RUN_OFFICE)}::uuid, ${lit(E2E_CORRELATION)}::uuid, ${lit(PROJECT_ID)}::uuid,
           ${lit(`slack-e2e-muted-${stamp}`)}, 'research.conclusion', 'verify:slack', 100)
   returning job_id::text as id
 `)
@@ -1211,12 +1237,22 @@ record(
 // and `notification_events` has an outcome column that 0031's learning weighs
 // and that nothing outside its own fixtures had ever moved past `delivered`.
 
+/*
+  WHO PRESSED (#388, 0608; reshaped #403, 7 December 2026). The presser here is a Slack user the office does not know
+  (U0GRANTVERIFY), and since 0608 only a person the office knows can give feedback, undo or mute: a stranger's press is
+  recorded and refused. So these checks now prove the REFUSAL live, against the deployed door, which is the property
+  that matters most (a stranger cannot spend the owner's undo offer). The ACCEPTED path - a known person's press acted
+  on - is proven where it can be without pressing as Grant: scripts/isolated/approver-identity.ts on the replica
+  (verify:critical) and tests/channels/callbacks.test.ts. Pressing with the owner's real Slack id would write feedback
+  and preferences in his name, which this suite does not do.
+*/
+const STRANGER = 'unresolvable'
 const processed = await processCallbacks(db, { subject: 'grant' })
 const usefulPress = processed.find((p) => p.action === 'useful')
 record(
-  'a 👍 press becomes a feedback row against the output it was about',
+  'a 👍 press from somebody the office does not know is refused, and says so (#388)',
   `outcome=${String(usefulPress?.outcome)} note=${String(usefulPress?.note).slice(0, 70)}`,
-  usefulPress?.outcome === 'acted' && String(usefulPress.note).includes('recorded against output'),
+  usefulPress?.outcome === STRANGER,
 )
 
 // Scoped to THIS run's output rather than counted globally. Counting by
@@ -1231,19 +1267,23 @@ const feedbackRow = await one<{ n: number; kind: string }>(`
   where signal = 'positive' and subject_ref = ${lit(String(e2eOutput?.id))}::uuid
 `)
 record(
-  'and the feedback names the RIGHT output — the job the message reported on, not the correlation',
-  `${String(feedbackRow?.n)} row(s) against the end-to-end output, subject_kind=${String(feedbackRow?.kind)}`,
-  Number(feedbackRow?.n) === 1 && feedbackRow?.kind === 'output',
+  "and the stranger's press writes no feedback against the output (the accepted path: approver-identity, callbacks.test)",
+  `${String(feedbackRow?.n)} row(s) against the end-to-end output`,
+  Number(feedbackRow?.n) === 0,
 )
 
 const acted = await one<{ n: number }>(`
   select count(*)::int as n from public.notification_events
   where project_id = ${lit(PROJECT_ID)}::uuid and outcome = 'acted' and resolved_at is not null
 `)
+const pressOutcomes = await one<{ s: string | null }>(`
+  select string_agg(outcome::text, ',' order by outcome::text) as s from public.notification_events
+  where project_id = ${lit(PROJECT_ID)}::uuid
+`)
 record(
-  'the notification moves past `delivered`, which is what learning reads and nothing wrote',
-  `${String(acted?.n)} notification(s) now acted`,
-  Number(acted?.n) === 1,
+  "the notification is not marked acted: a stranger's press teaches learning nothing",
+  `${String(acted?.n)} acted; outcomes now: ${String(pressOutcomes?.s ?? 'none')}`,
+  Number(acted?.n) === 0,
 )
 
 const secondPass = await processCallbacks(db, { subject: 'grant' })
@@ -1261,16 +1301,16 @@ const staleUndo = (await processCallbacks(db, { subject: 'grant' })).find(
   (p) => p.action === 'undo',
 )
 record(
-  'a stale Undo says there is nothing left to undo rather than silently succeeding',
+  "a stranger's Undo is refused before anything is looked up, and says so",
   `outcome=${String(staleUndo?.outcome)} note=${String(staleUndo?.note).slice(0, 60)}`,
-  staleUndo?.outcome === 'nothing_to_undo',
+  staleUndo?.outcome === STRANGER,
 )
 
 // Undo with a live offer. The offer is created the way the system creates them.
 await db.execute(`
   insert into public.undoable_actions
-    (correlation_id, kind, description, reversal, status, undo_deadline)
-  values (${lit(CORRELATION)}::uuid, 'slack.post',
+    (office_id, correlation_id, kind, description, reversal, status, undo_deadline)
+  values (${lit(RUN_OFFICE)}::uuid, ${lit(CORRELATION)}::uuid, 'slack.post',
           'A fixture action offered for undo by verify:slack.',
           ${lit(JSON.stringify({ channel: CHANNEL, ts: PRESS_TS }))}::jsonb,
           'available', app.now_utc() + interval '1 hour')
@@ -1285,14 +1325,33 @@ const undone = await one<{ status: string }>(`
   where correlation_id = ${lit(CORRELATION)}::uuid
 `)
 record(
-  'an Undo with a live offer actually undoes it, through the same function every caller uses',
+  "a stranger's Undo cannot spend a live offer: it is still available for the person it was made for",
   `outcome=${String(realUndo?.outcome)} action status=${String(undone?.status)}`,
-  realUndo?.outcome === 'acted' && undone?.status === 'undone',
+  realUndo?.outcome === STRANGER && undone?.status === 'available',
 )
 
 // Mute goes through the same parse and the same store as a typed instruction,
 // so there is one implementation of what a mute means.
-await pressButton('mute_24h', secondTs)
+/*
+  NEVER THE OWNER'S OWN SETTING (#403, 7 December 2026). The cleanup below used to delete every global preference row
+  for 'grant', which would take a setting he made himself along with the mute this run made. So the run notes the time
+  and whether he has a global row first: with one present, the press is not made and the check says so; without one,
+  only rows written since the run began are removed.
+*/
+const MUTE_STARTED = String((await one<{ t: string }>('select app.now_utc()::text as t'))?.t ?? '')
+const ownGlobal = Number(
+  (
+    await one<{ n: number }>(`
+  select count(*)::int as n from public.notification_preferences
+   where office_id = ${lit(RUN_OFFICE)}::uuid and subject = 'grant' and project_id is null
+`)
+  )?.n ?? 0,
+)
+if (ownGlobal > 0) {
+  console.log(
+    'note: the owner has a global notification preference of his own, so Mute 24h is not pressed (it would overwrite it)',
+  )
+} else await pressButton('mute_24h', secondTs)
 const muted = (await processCallbacks(db, { subject: 'grant' })).find(
   (p) => p.action === 'mute_24h',
 )
@@ -1304,21 +1363,31 @@ const quiet = await one<{ quiet_until: string | null }>(`
   where subject = 'grant' and project_id is null
 `)
 record(
-  'Mute 24h writes a real GLOBAL preference, by the same route a typed instruction takes',
-  `outcome=${String(muted?.outcome)} quiet_until=${quiet === undefined ? 'NO ROW' : String(quiet.quiet_until)}`,
-  muted?.outcome === 'acted' && quiet !== undefined && quiet.quiet_until !== null,
+  "a stranger's Mute 24h is refused and writes no preference for the owner",
+  ownGlobal > 0
+    ? 'not pressed: the owner has a global preference of his own (see the note above)'
+    : `outcome=${String(muted?.outcome)} quiet_until=${quiet === undefined ? 'NO ROW' : String(quiet.quiet_until)}`,
+  ownGlobal > 0 || (muted?.outcome === STRANGER && quiet === undefined),
 )
 
 // Cleared immediately, and checked. A verification run that leaves a live
 // global mute behind is precisely what migration 0036 had to undo three days
 // after gate-3 did it, and this suite is not going to be the second instance.
-await db.execute(`
-  delete from public.preference_instructions where instruction like 'mute 24h (button)%';
-  delete from public.notification_preferences where subject = 'grant' and project_id is null;
-`)
+// Only what this run wrote: this office, since the press, and only when he had no global row of his own.
+if (ownGlobal === 0) {
+  await db.execute(`
+    delete from public.preference_instructions
+     where office_id = ${lit(RUN_OFFICE)}::uuid and instruction like 'mute 24h (button)%'
+       and applied_at >= ${lit(MUTE_STARTED)}::timestamptz;
+    delete from public.notification_preferences
+     where office_id = ${lit(RUN_OFFICE)}::uuid and subject = 'grant' and project_id is null
+       and created_at >= ${lit(MUTE_STARTED)}::timestamptz;
+  `)
+}
 const stillMuted = await one<{ n: number }>(`
   select count(*)::int as n from public.notification_preferences
-  where subject = 'grant' and project_id is null
+  where office_id = ${lit(RUN_OFFICE)}::uuid and subject = 'grant' and project_id is null
+    and created_at >= ${lit(MUTE_STARTED)}::timestamptz
 `)
 record(
   'and this suite clears its own global mute — a test must not leave the system quiet',
@@ -1557,13 +1626,28 @@ record(
   canRead.slice(0, 80),
   canRead.includes('no error'),
 )
+// The office is passed as a value: the app role may not call app.test_office() (only the harness may name it), and a
+// refusal of THAT would be read as the claim being refused (#403, 7 December 2026).
+const TEST_OFFICE = String(
+  (await one<{ o: string }>('select app.test_office()::text as o'))?.o ?? '',
+)
 const canClaim = await asApp(
-  `select * from app.claim_delivery(app.test_office(),'slack', ${lit(`verify:${stamp}:asapp`)}, ${lit(TEAM_ID)}, ${lit(CHANNEL)}, 'notice')`,
+  `select * from app.claim_delivery(${lit(TEST_OFFICE)}::uuid,'slack', ${lit(`verify:${stamp}:asapp`)}, ${lit(TEAM_ID)}, ${lit(CHANNEL)}, 'notice')`,
 )
 record(
-  'CONTROL: and it CAN claim through the function, so the office is not locked out',
+  'nor may it claim one: since 0781 only the owner (the worker) claims, for one named office',
   canClaim.slice(0, 80),
-  canClaim.includes('no error'),
+  canClaim.includes('permission denied for function claim_delivery'),
+)
+// The control for both refusals: the OWNER can claim through the function, so the office is not locked out.
+const ownerClaim = await one<{ outcome: string }>(`
+  select outcome from app.claim_delivery(${lit(TEST_OFFICE)}::uuid, 'slack', ${lit(`verify:${stamp}:asowner`)},
+    ${lit(TEAM_ID)}, ${lit(CHANNEL)}, 'notice')
+`)
+record(
+  'CONTROL: the owner CAN claim through the function, so the refusals above are about the role',
+  `outcome=${String(ownerClaim?.outcome)}`,
+  ownerClaim?.outcome === 'claimed',
 )
 
 // ===========================================================================
@@ -1662,9 +1746,9 @@ for (const row of health.rows) console.log(`  ${JSON.stringify(row)}`)
     try {
       await db.execute(`
       insert into public.inbound_commands
-        (origin_channel, origin_ref, actor, instruction, dedupe_key,
+        (office_id, origin_channel, origin_ref, actor, instruction, dedupe_key,
          callback_action, received_at)
-      values ('slack', 'CVOCAB:1.0', 'UVOCAB', '', ${lit(key)},
+      values (${lit(RUN_OFFICE)}::uuid, 'slack', 'CVOCAB:1.0', 'UVOCAB', '', ${lit(key)},
               ${lit(action)}, app.now_utc())
     `)
       await db.execute(`delete from public.inbound_commands where dedupe_key = ${lit(key)}`)
@@ -1701,23 +1785,35 @@ for (const row of health.rows) console.log(`  ${JSON.stringify(row)}`)
       select p.name
         from public.projects p
        where p.status = 'active' and not p.is_fixture
+         -- The office this workspace belongs to: other offices have no Slack of theirs here (#403).
+         and p.office_id = ${lit(RUN_OFFICE)}::uuid
          and not exists (select 1 from public.slack_channel_map m
                           where m.project_id = p.project_id and m.active)
+         -- D2 (21 November 2026): the owner chose to be asked before any channel is made, so a project with no
+         -- channel is right while the question is open with him, or after he said no. What must never happen is a
+         -- project with neither a room nor a question about one (#403, 7 December 2026).
+         and not exists (select 1 from public.blockers b
+                          where b.project_id = p.project_id and b.office_id = p.office_id
+                            and b.requested_action like 'Create the Slack channel #%'
+                            and (b.state = 'open' or b.answered_option is not null))
+         -- 0419: a project is offered a room only once it has stayed fifteen minutes, and the sweep runs after that.
+         -- A younger one is not yet owed the question.
+         and p.created_at < app.now_utc() - interval '1 hour'
        order by p.name`)
   ).rows as { name: string }[]
   const total = Number(
     (
       await db.execute(
         `select count(*)::int as n from public.projects
-          where status = 'active' and not is_fixture`,
+          where status = 'active' and not is_fixture and office_id = ${lit(RUN_OFFICE)}::uuid`,
       )
     ).rows[0]?.n ?? 0,
   )
   record(
-    'every active dashboard project has a Slack channel of its own',
+    'every active dashboard project has a Slack channel of its own, or the owner has been asked for one (D2)',
     without.length === 0
       ? `${String(total)}/${String(total)}`
-      : `${String(total - without.length)}/${String(total)} — missing: ${without.map((w) => w.name).join(', ')}`,
+      : `${String(total - without.length)}/${String(total)} — neither a channel nor a question: ${without.map((w) => w.name).join(', ')}`,
     without.length === 0,
   )
 }
