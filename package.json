@@ -1,6 +1,6 @@
 {
   "name": "ai-team-hq",
-  "version": "0.186.0",
+  "version": "0.187.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -318,6 +318,7 @@
     "verify:slack-link": "tsx scripts/verify/slack-link.ts",
     "verify:phone-header": "tsx scripts/verify/phone-header-local.ts",
     "verify:startup": "tsx scripts/verify/startup-requests.ts",
+    "verify:google-permission": "tsx scripts/verify/google-permission.ts",
     "verify:google-signin": "tsx scripts/verify/google-signin-local.ts",
     "verify:archive-browser": "tsx scripts/verify/archive-browser-local.ts",
     "verify:arrangement-local": "tsx scripts/verify/arrangement-local.ts",

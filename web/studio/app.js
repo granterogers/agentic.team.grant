@@ -39,6 +39,7 @@ import { mountSetPassword } from './set-password.js'
 import * as bcExpand from './bc/expand.js'
 import * as bcGrid from './bc/layout.js'
 import { connectorFor } from './source-kind.js'
+import { missingLine, missingOf } from './googleperm.js'
 import * as backdropUi from './bc/backdrop-ui.js'
 import * as backdropStore from './bc/backdrop.js'
 import * as bcDocOrder from './bc/docorder.js'
@@ -7068,7 +7069,7 @@ function connectionsTab() {
   // Every tile is the same size. A tile with set-up steps shows a Set up button; the steps open in one panel above the grid
   // (see `setups` below), so no tile grows to fit them.
   const setups = {}
-  const tile = ({ key, name, svg = '', tint = '', tone, word, detail = '', action = '', body = '' }) => {
+  const tile = ({ key, name, svg = '', tint = '', tone, word, detail = '', notice = '', action = '', body = '' }) => {
     if (body !== '') setups[key] = { name, body }
     const setUpAction =
       body !== '' && action === '' ? ui.button({ label: state.svcOpen === key ? 'Hide set-up' : 'Set up', tone: 'primary', a: { 'data-svc-open': key } }) : ''
@@ -7080,6 +7081,7 @@ function connectionsTab() {
       </div>
       <p class="svc-tile__name">${esc(name)}</p>
       <p class="svc-tile__word svc-tile__word--${esc(tone)}">${esc(word)}</p>
+      ${notice ? `<p class="svc-tile__notice">${esc(notice)}</p>` : ''}
       ${detail ? `<p class="svc-tile__detail">${esc(detail)}</p>` : ''}
       ${action || setUpAction ? `<div class="svc-tile__action">${action || setUpAction}</div>` : ''}
     </article>`
@@ -7099,10 +7101,13 @@ function connectionsTab() {
   }
   const gTone = ledGoogle === null ? ['off', 'Checking…'] : copy.state[ledGoogle.state] ?? ['off', 'Not checked']
   const gOn = ledGoogle?.state === 'ok'
+  // #510: a healthy sign-in made before the office asked for a new permission keeps working without it; say so and
+  // offer to ask Google again (the same consent, which keeps every permission already given).
+  const gMissing = gOn ? missingOf(ledGoogle) : []
   const gAction = !canWrite() || !operator
     ? ''
     : gOn
-      ? ui.button({ label: 'Disconnect Google', tone: 'quiet', a: { 'data-disconnect': 'google', 'data-service': 'Google' } })
+      ? `${gMissing.length > 0 ? ui.button({ label: 'Allow in Google', tone: 'primary', a: { 'data-google-connect': true } }) : ''}${ui.button({ label: 'Disconnect Google', tone: 'quiet', a: { 'data-disconnect': 'google', 'data-service': 'Google' } })}`
       : ui.button({ label: ledGoogle?.state === 'dead' ? 'Reconnect Google' : 'Connect Google', tone: 'primary', a: { 'data-google-connect': true } })
   const nbTone = ledNotebook === null ? ['off', 'Checking…'] : copy.state[ledNotebook.state] ?? ['off', 'Not checked']
   const nbOk = ledNotebook?.state === 'ok'
@@ -7145,6 +7150,7 @@ function connectionsTab() {
       tone: gTone[0],
       word: gTone[1],
       detail: [plainDetail(ledGoogle?.detail ?? ''), 'One Google sign-in covers Gmail, Google Drive and Google Calendar.'].filter((x) => x !== '').join(' '),
+      notice: missingLine(gMissing),
       action: gAction,
     }),
     tile({

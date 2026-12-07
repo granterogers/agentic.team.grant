@@ -52,8 +52,8 @@ const mb = (n: number): string => `${(n / 1_000_000).toFixed(1)} MB`
 
 export const RECONNECT_STEPS =
   'To switch it on: open https://ai-team-hq.vercel.app, sign in, press the menu button at the top left, then ' +
-  'Settings; under Google press Reconnect Google, and on Google\'s screen allow "See, edit, create and delete only ' +
-  'the specific Google Drive files you use with this app".'
+  'Settings; on the Google card press Allow in Google (Reconnect Google if the sign-in has expired), and on ' +
+  'Google\'s screen allow "See, edit, create and delete only the specific Google Drive files you use with this app".'
 
 export function offsiteBackupHandler(deps: OffsiteDeps): Handler {
   const fetchImpl = deps.fetchImpl ?? fetch

@@ -29,6 +29,10 @@ const fakeDrive = (opts: { corrupt?: boolean } = {}) => {
   const calls: string[] = []
   let n = 0
   let clock = Date.parse('2026-12-01T00:00:00Z')
+  const tick = (): string => {
+    clock += 1000
+    return new Date(clock).toISOString()
+  }
   const pending = new Map<string, Omit<File, 'bytes'>>()
   const json = (v: unknown, init: ResponseInit = {}) =>
     new Response(JSON.stringify(v), {
@@ -71,7 +75,7 @@ const fakeDrive = (opts: { corrupt?: boolean } = {}) => {
         mimeType: String(meta.mimeType),
         parents: meta.parents ?? [],
         appProperties: meta.appProperties ?? {},
-        createdTime: new Date((clock += 1000)).toISOString(),
+        createdTime: tick(),
         bytes: new Uint8Array(),
       })
       return json({ id })
@@ -85,7 +89,7 @@ const fakeDrive = (opts: { corrupt?: boolean } = {}) => {
         mimeType: String(meta.mimeType),
         parents: meta.parents ?? [],
         appProperties: meta.appProperties ?? {},
-        createdTime: new Date((clock += 1000)).toISOString(),
+        createdTime: tick(),
       })
       return new Response(null, {
         status: 200,

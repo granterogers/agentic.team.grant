@@ -290,8 +290,8 @@ export const EXTENDED: readonly Proof[] = [
   ),
   p(
     'offsite-drive-510',
-    6,
-    'the weekly off-project copy is registered, the consent asks for drive.file beside drive.readonly and nothing else new, a passphrase of 24+ characters is in the vault and re-applying the migration keeps it; with it removed a new one is made (control) (#510, 1143)',
+    9,
+    'the weekly off-project copy is registered, the consent asks for drive.file beside drive.readonly and nothing else new, a passphrase of 24+ characters is in the vault and re-applying the migration keeps it; with it removed a new one is made (control) (#510, 1143); a healthy sign-in made before drive.file reports exactly it missing, the same sign-in with every permission reports nothing (control), a dead one claims no gap (1144)',
   ),
   p('enumeration-agreement', 7, 'two readers of one list agree on what is in it'),
 

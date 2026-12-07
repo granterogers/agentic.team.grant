@@ -1130,6 +1130,12 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* Something the person must act on (#510: a permission the sign-in lacks). Never clamped: it is the reason for the button. */
+#settings .svc-tile__notice {
+  margin: 0;
+  font: 500 12px/18px var(--st-font);
+  color: var(--st-text-2);
+}
 #settings .svc-tile__action {
   margin-top: auto;
   padding-top: 6px;

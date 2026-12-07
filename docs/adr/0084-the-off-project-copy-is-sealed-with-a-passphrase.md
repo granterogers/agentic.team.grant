@@ -47,7 +47,19 @@ The age path stays in `offsite.ts` for a store the owner may add later from a ma
   keep this passphrase only to open the copies already in Drive.
 - A second store (R2, B2): add it beside Drive; do not replace the read-back or the marker-only pruning.
 
+## Addendum, 7 December 2026: how the owner gives the new permission (1144)
+
+Google grants permissions at consent. A healthy sign-in made before 1143 keeps working without drive.file, and Settings
+offered only "Disconnect Google" for a healthy sign-in, so the only visible route to the new permission was to
+disconnect. Migration 1144 has the gateway's `google_connection` compare what the health check recorded as granted
+with `app.google_scopes_in_use()` and return the addresses still `missing`; the Google card then says, unclamped, which
+permission is needed and offers **Allow in Google** beside Disconnect, which runs the same consent as Connect (every
+scope in use, `include_granted_scopes`), so nothing already granted is lost. `missing` is empty unless the sign-in is
+healthy and the check recorded its scopes, so the card never claims a gap it cannot see. Do not hard-code drive.file in
+the page: the next permission the office asks for appears the same way. Proof: `offsite-drive-510` (with a control) and
+`npm run verify:google-permission` (desktop and phone, with a control).
+
 ## Not yet proved
 
-The live upload. It needs the owner's one reconnect of Google (steps in #510). The size of a weekly copy (about 53 MB)
+The live upload. It needs the owner's one consent in Google (steps in #510). The size of a weekly copy (about 53 MB)
 against the edge worker's memory and time limits is UNVERIFIED until that first run.

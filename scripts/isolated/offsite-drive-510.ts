@@ -10,6 +10,8 @@
  *     in Drive), compared by digest inside the database;
  *   - the weekly responsibility exists, is enabled, runs office.offsite_backup every 10,080 minutes;
  *   - CONTROL: with the passphrase removed, re-applying 1143 makes a new one, so the "only if absent" guard is what kept it.
+ *   - 1144: a healthy sign-in recorded without drive.file reports exactly drive.file missing; with every permission,
+ *     nothing (CONTROL); a dead sign-in claims no gap.
  *
  * Run on a disposable clone (`create database x template gate_cand`).
  */
@@ -97,6 +99,46 @@ check(
   'CONTROL: with no passphrase, re-applying makes a new one (the guard, not chance, kept it)',
   fresh !== '' && fresh !== before,
   fresh === '' ? 'none made' : 'a new digest',
+)
+
+/*
+  Migration 1144: the Google card names the permission a healthy sign-in made before 1143 lacks, so the owner can give it
+  without disconnecting. A sign-in recorded with every scope but drive.file must report exactly drive.file missing.
+*/
+const office = String((await one('select app.test_office() as o')).o)
+const health = async (state: string, detail: string): Promise<string[]> => {
+  await db.execute(
+    `insert into public.connection_health (office_id, service, credential, state, detail, owner, action, checked_at)
+     values ('${office}'::uuid, 'google_calendar', 'oauth_client', '${state}', '${detail}', 'proof', '', now())
+     on conflict (office_id, service, credential) do update
+       set state = excluded.state, detail = excluded.detail, checked_at = excluded.checked_at`,
+  )
+  const g = (await one(`select app.hq_google_connection('${office}'::uuid) as g`)).g as {
+    missing?: string[]
+  }
+  return g.missing ?? ['(no missing field)']
+}
+const all = scopes.split(' ').filter((s) => s !== '')
+const lacking = await health(
+  'ok',
+  `connected; scopes: ${all.filter((s) => !s.endsWith('/drive.file')).join(' ')}`,
+)
+check(
+  'a healthy sign-in made before drive.file reports exactly that permission missing',
+  lacking.length === 1 && lacking[0] === 'https://www.googleapis.com/auth/drive.file',
+  JSON.stringify(lacking),
+)
+const whole = await health('ok', `connected; scopes: ${all.join(' ')}`)
+check(
+  'CONTROL: the same sign-in given every permission reports nothing missing',
+  whole.length === 0,
+  JSON.stringify(whole),
+)
+const dead = await health('dead', 'token_expired')
+check(
+  'a sign-in that is not healthy claims no gap it cannot see (Reconnect covers it)',
+  dead.length === 0,
+  JSON.stringify(dead),
 )
 
 const failed = results.filter((r) => !r.ok).length
