@@ -1,4 +1,4 @@
-> ## 2026-12-07 (latest) - THE COWORK SESSION'S FINDINGS (0.168.0, 0.169.0)
+> ## 2026-12-07 (latest) - THE COWORK SESSION'S FINDINGS (0.168.0 to 0.170.0)
 >
 > From the cowork session of 7 December (Grant's own office, 800×600, v0.167.0), worst first:
 >
@@ -20,7 +20,15 @@
 > - **F09:** My Tasks asks its four reads together and says "Reading your list…".
 > - **F12:** the chat drawer starts below the top bar's real height (`--bc-top-h`), so a wrapped Chat with Team is never
 >   under it. It reproduced at 900 and 1024px.
-> - **Not fixed here:** F08 (two "created" lines for a new project) is #508.
+> - **F08 is fixed (migration 1140, 0.170.0, #508).** A new project's Activity said "Team HQ created a project" and "You
+>   created this project" in the same second. The project feed, `app.studio_activity` (last defined in 0920), drew its
+>   own "you created this project" line, and since 1105 it also listed that trigger's `project.created` event, crediting
+>   it to actor "Team HQ". 1127 had fixed the crediting for the office feed only. 1140 makes two changes:
+>   1. a person's row (`actor_kind = 'user'`) is "you";
+>   2. `project.created` is not listed, because every project already has the line from `projects.created_at`.
+>
+>   `public.events` is not touched. Proof: `scripts/isolated/created-once-508.ts` (extended tier), 10/10. Its sabotage
+>   control restores 0920's body and sees the two lines come back.
 > - **F10 and F11 are cleared (0.169.0, #509), on Grant's "yes, remove them".** `scripts/p4/clear-cowork-residue.ts`, signed in
 >   as him, cancelled exactly nine rows through `task_state`, the writer the page's tick uses: four "Chase the printers
 >   <suffix>", "Projected <suffix> edited", "Cowork test: My Tasks item", "write the brief for Grant" (QA throwaway 7),

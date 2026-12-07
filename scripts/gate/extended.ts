@@ -273,6 +273,11 @@ export const EXTENDED: readonly Proof[] = [
     16,
     'a turn cancelled with nobody asking and no reason given owes the person one sentence, once; a stop he asked for, a reasoned teardown, a child step and a test turn stay silent; the old failed-only sweep is shown missing it (sabotage control) (#365)',
   ),
+  p(
+    'created-once-508',
+    10,
+    'a new project’s Activity says once that you created it, a studio rename is credited to you, a project older than its creation event still says it once, a specialist keeps their name; 0920’s reader is shown saying it twice (sabotage control) (#508)',
+  ),
   p('enumeration-agreement', 7, 'two readers of one list agree on what is in it'),
 
   // ---- the seven policy decisions ------------------------------------------------------------------------------------
