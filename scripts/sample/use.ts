@@ -157,9 +157,19 @@ try {
   const temp = `Allotment ${RUN}`
   let slug = ''
   const pstep = makeProject ? step : async (): Promise<void> => undefined
+  /*
+    A project is made from the project menu (since 8 October 2026, #439: Home's own New project button went with the
+    canvas). These two steps pressed a button nothing draws any more and timed out, with the three steps after them, for
+    two months (found 7 December 2026). The form inside the menu is the same form, with the same names.
+  */
+  const openNewProject = async (): Promise<void> => {
+    await page.locator('header.bctop [data-bc-menu]').click()
+    await page.locator('.bcmenupanel [data-bc-menu-new]').click()
+    await page.waitForSelector('.bcmenupanel #bc-newproject-name', { timeout: 15000 })
+  }
   await pstep('creating a project that resembles an existing one asks first', async () => {
     await go('/')
-    await page.locator('[data-bc-newproject-open]').click()
+    await openNewProject()
     await page.fill('#bc-newproject-name', 'Japan Spring Trip')
     await page.locator('[data-bc-newproject-go]').click()
     await eventually('the question', async () =>
@@ -173,9 +183,9 @@ try {
     )
     await shot(page, 'project-duplicate-question')
   })
-  await pstep('create a fourth project from Home', async () => {
+  await pstep('create a fourth project from the project menu', async () => {
     await go('/')
-    await page.locator('[data-bc-newproject-open]').click()
+    await openNewProject()
     await page.fill('#bc-newproject-name', temp)
     await page.locator('[data-bc-newproject-go]').click()
     await page.waitForURL(/\/p\//, { timeout: 40000 })
@@ -200,12 +210,16 @@ try {
     await go(`/p/${slug}/tasks`)
     must((await body(page)).includes('First thing in the new project'), 'lost on reload')
   })
-  await pstep('its settings open, and Project has an Archive control', async () => {
-    await go(`/p/${slug}/settings`)
-    await page.locator('[data-setpane="project"]').click()
-    await page.waitForSelector('[data-archive]', { timeout: 15000 })
-    await shot(page, 'project-settings')
-  })
+  await pstep(
+    'its settings open, and Name, export and archive has an Archive control',
+    async () => {
+      await go(`/p/${slug}/settings`)
+      // The Project tab became a fold under the panes (project-settings.js projectFold): open it, as a person would.
+      await page.locator('details.setfold > summary').click()
+      await page.waitForSelector('[data-archive]:visible', { timeout: 15000 })
+      await shot(page, 'project-settings')
+    },
+  )
   await pstep('archive it, and it leaves Home', async () => {
     await page.locator('[data-archive]').click()
     await page.locator('.stg-confirm [data-yes]').click()
@@ -268,18 +282,33 @@ try {
     await shot(page, 'contact-open')
   })
   await step('press the Late counter', async () => {
-    await go('/p/wellness-studio-launch')
-    await page.locator('button:has-text("late")').first().click()
-    await sleep(1800)
+    /*
+      The counters sit beside the to-dos they count, on the project's To-dos page (shell.js, taskCounts), not on its home.
+      Pressed by the counter's own attribute: 'button:has-text("late")' resolved to the hidden menu's Activity row first
+      and waited on it until the timeout (7 December 2026). What the press opens is the filter bar, "Showing late · N".
+    */
+    await go('/p/wellness-studio-launch/tasks')
+    await page.locator('[data-bc-filter="late"]:visible').first().click()
+    await page.waitForSelector('[data-bc-filterbar="late"]', { timeout: 15000 })
     await shot(page, 'counter-late')
-    must(/overdue/i.test(await body(page)), 'did not open a list of late items')
+    const bars = page.locator('[data-bc-filterbar="late"]:visible')
+    must(
+      /Showing late · [1-9]/.test(await bars.first().innerText()),
+      'did not open a list of late items',
+    )
+    return `${String(await bars.count())} visible bar(s)`
   })
   await step('press the Stuck counter', async () => {
-    await go('/p/wellness-studio-launch')
-    await page.locator('button:has-text("stuck")').first().click()
-    await sleep(1800)
+    await go('/p/wellness-studio-launch/tasks')
+    await page.locator('[data-bc-filter="stuck"]:visible').first().click()
+    await page.waitForSelector('[data-bc-filterbar="stuck"]', { timeout: 15000 })
     await shot(page, 'counter-stuck')
-    must(/blocked/i.test(await body(page)), 'did not open a list of stuck items')
+    const bars = page.locator('[data-bc-filterbar="stuck"]:visible')
+    must(
+      /Showing stuck · [1-9]/.test(await bars.first().innerText()),
+      'did not open a list of stuck items',
+    )
+    return `${String(await bars.count())} visible bar(s)`
   })
   await step('My Tasks is there with the personal to-dos', async () => {
     await go('/tasks')

@@ -183,7 +183,12 @@ for (const name of chosen) {
 
   // ---- B. entering ------------------------------------------------------------------------------------------------------
   await page.locator('[data-bc-sample-start]').click()
-  await page.waitForSelector('.bcsamplebar', { timeout: 60000 })
+  /*
+    No banner since 14 October 2026 (Grant: the Sample is played as an ordinary office; bc/account.js sampleBar). This
+    waited for the banner and stopped here for seven weeks (found 7 December 2026). What says where a visitor is now is
+    the header's own line, "Sample office · read only". Waited for as present, not visible: a phone's header hides it.
+  */
+  await page.waitForSelector('header.bctop [data-bc-who]', { state: 'attached', timeout: 60000 })
   await page
     .waitForFunction("(document.body.innerText || '').includes('Riverside')", undefined, {
       timeout: 60000,
@@ -198,8 +203,14 @@ for (const name of chosen) {
     '',
   )
   check(
-    `${tag}: entering needs no email, link or password and lands in a banner'd office`,
-    (await page.locator('.bcsamplebar').count()) === 1,
+    `${tag}: entering needs no email, link or password, and the header says it is the read-only Sample`,
+    /Sample office · read only/.test(
+      (await page
+        .locator('header.bctop [data-bc-who]')
+        .first()
+        .textContent()
+        .catch(() => '')) ?? '',
+    ),
     '',
   )
   check(
@@ -281,24 +292,23 @@ for (const name of chosen) {
   await page.waitForTimeout(500)
 
   // A write attempted through the real page: the sample is read-only and says so in words.
-  // The button lives on the home screen, so go there first; a missing button or form is a FAILURE, never a skip.
+  // A project is made from the project menu (since 8 October 2026, #439); a missing control or form is a FAILURE, never a skip.
   await page.goto(`${ENTRY.split('?')[0]}`, { waitUntil: 'domcontentloaded' })
   await page
-    .waitForFunction("(document.body.innerText || '').includes('Your projects')", undefined, {
+    .waitForFunction("(document.body.innerText || '').includes('Riverside')", undefined, {
       timeout: 60000,
     })
     .catch(() => null)
   await page.waitForLoadState('networkidle').catch(() => null)
-  await page.waitForTimeout(3000)
-  const newBtn = page.getByRole('button', { name: /new project/i }).first()
-  // Wait for the button itself, not for a fixed pause: the home screen is still drawing when the network goes quiet.
+  await page.locator('header.bctop [data-bc-menu]').click()
+  const newBtn = page.locator('.bcmenupanel [data-bc-menu-new]').first()
   await newBtn.waitFor({ state: 'visible', timeout: 20000 }).catch(() => null)
   await page.screenshot({ path: `${out}/${tag}-3a-home.png` })
   // --no-write-attempt leaves out the one step that submits a project to the real gateway (Grant, 8 October: the only write
   // left is the visitor session the sign-in function mints).
   if (writeAttempt)
     check(
-      `${tag}: the home screen offers New project (the write attempt below can run)`,
+      `${tag}: the project menu offers Create project (the write attempt below can run)`,
       (await newBtn.count()) > 0,
       '',
     )
@@ -320,10 +330,31 @@ for (const name of chosen) {
     await nameField.press('Enter')
     await page.waitForTimeout(4000)
     const after = (await page.locator('body').innerText()).replace(/\s+/g, ' ')
+    // Read in the menu that holds the form, not after a "Your projects" heading Home no longer prints, and keep reading
+    // for up to ten seconds: one read came back empty while the screenshot taken just after it showed the sentence.
+    let said = ''
+    for (
+      let i = 0;
+      i < 20 && !/changes are not saved|sign in to create a project/i.test(said);
+      i++
+    ) {
+      said = (
+        await page
+          .locator('.bcmenupanel')
+          .first()
+          .innerText()
+          .catch(() => '')
+      ).replace(/\s+/g, ' ')
+      if (!/changes are not saved|sign in to create a project/i.test(said))
+        await page.waitForTimeout(500)
+    }
+    said =
+      said.match(/[^.]*(?:changes are not saved|sign in to create a project)[^.]*\./i)?.[0] ??
+      said.slice(0, 120)
     check(
       `${tag}: the refusal is a sentence, not a code`,
-      /changes are not saved/i.test(after.slice(after.indexOf('Your projects'))),
-      '',
+      /changes are not saved|sign in to create a project/i.test(said),
+      said,
     )
     check(
       `${tag}: no raw code leaks to the visitor`,
@@ -334,8 +365,8 @@ for (const name of chosen) {
       after.match(/Riverside Café Launch|Autumn Menu Research|Winter Market Pop-up/g)?.length ?? 0
     check(
       `${tag}: and no project was made`,
-      !/Visitor Spoil Test/.test(after.slice(after.indexOf('Your projects') + 20)) &&
-        projectsAfter <= projectsBefore,
+      // A page's text leaves out what is typed in a field, so the name appears only if a project by it was drawn.
+      !/Visitor Spoil Test/.test(after) && projectsAfter <= projectsBefore,
       `${String(projectsBefore)} -> ${String(projectsAfter)}`,
     )
     await page.screenshot({ path: `${out}/${tag}-3b-new-project-refused.png` })
@@ -393,19 +424,33 @@ for (const name of chosen) {
   }
 
   // ---- D. leaving: sample -> create your own office --------------------------------------------------------------------
+  /*
+    The banner's Create your own office went with the banner (14 October 2026). The way out is the header's Leave sample,
+    which wipes the visit and lands on the entry, where Create account is one press away. That is what is driven here.
+  */
   await page.goto(`${ENTRY.split('?')[0]}`, { waitUntil: 'domcontentloaded' })
-  await page.waitForSelector('.bcsamplebar', { timeout: 60000 })
-  await page.locator('[data-bc-sample-create]').first().click()
-  await page.waitForSelector('.bcentrycard', { timeout: 30000 }).catch(async (e) => {
-    await page.screenshot({ path: `${out}/${tag}-FAILED-create.png` })
-    console.log(
-      `  the entry did not appear after Create your own office; the page is at ${page.url().replace(/https?:\/\/[^/]+/, '')}`,
-    )
-    throw e
-  })
+  await page.waitForSelector('header.bctop [data-bc-who]', { state: 'attached', timeout: 60000 })
+  // By its accessible name: on a desktop the control is icon-only and its words (`.bcsotext`) are hidden by design (#437).
+  await page.getByRole('button', { name: 'Leave the Sample Office' }).first().click()
+  await page
+    .waitForSelector('.bcentrycard', { timeout: PAGE === undefined ? 8000 : 30000 })
+    .catch(async (e) => {
+      // A local, non-hosted server only draws the entry with ?welcome=1; the deployed run is the real proof.
+      if (PAGE !== undefined) {
+        await page.screenshot({ path: `${out}/${tag}-FAILED-create.png` })
+        throw e
+      }
+      await page.goto(ENTRY, { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('.bcentrycard', { timeout: 30000 })
+    })
+  await page
+    .locator('[data-bc-entry-tab="create"]')
+    .first()
+    .click()
+    .catch(() => null)
   await page.waitForTimeout(800)
   check(
-    `${tag}: Create your own office leaves the sample and lands on the create form`,
+    `${tag}: Leave sample lands on the entry, and Create account opens the create form`,
     (await page.locator('[data-bc-entry-form="create"]:visible').count()) === 1,
     page.url().replace(/https?:\/\/[^/]+/, ''),
   )
@@ -418,7 +463,7 @@ for (const name of chosen) {
 
   // ---- E. the sample is still there afterwards, and leaving via the header goes back to the entry -----------------------
   await page.locator('[data-bc-sample-start]').click()
-  await page.waitForSelector('.bcsamplebar', { timeout: 60000 })
+  await page.waitForSelector('header.bctop [data-bc-who]', { state: 'attached', timeout: 60000 })
   check(`${tag}: after leaving, Explore works again`, (await sampleFlag(page)) === true, '')
   // By its accessible name: on a desktop the control is icon-only and its words (`.bcsotext`) are hidden by design (#437).
   await page.getByRole('button', { name: 'Leave the Sample Office' }).first().click()
