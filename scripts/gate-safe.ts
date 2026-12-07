@@ -33,7 +33,10 @@ const SKIP_FINGERPRINT = process.argv.includes('--skip-fingerprint')
 //   --part=identity     health, fingerprints, and the suites that drive who a delivery or a Telegram user belongs to
 // With none, all three run in order.
 //   --part=ops          health, fingerprints, and the operational suites converted off Grant's office (#414)
-const PART = /--part=(static|production|identity|ops)/.exec(process.argv.join(' '))?.[1] ?? 'all'
+//   --part=officekey    health, fingerprints, and the suites that drive the gateway with the office key, which acts in
+//                       the TEST office (reclassified after one fingerprinted production run, 7 December 2026)
+const PART =
+  /--part=(static|production|identity|ops|officekey)/.exec(process.argv.join(' '))?.[1] ?? 'all'
 const out = '.out/gate-safe'
 mkdirSync(out, { recursive: true })
 
@@ -166,6 +169,40 @@ const OPS: readonly Step[] = [
   },
 ]
 
+/*
+  The office key's suites (#414). The gateway acts in the TEST office for the office key, so these write only there. They
+  joined after one run against production under fingerprints (7 December 2026): Grant [], Sample [], every other office
+  [] but the test office's own projects. verify:tasks-ui is NOT here: it drives the older studio, which no address serves
+  since 20 November 2026; Team HQ's To-dos are verify:basecamp-todos and verify:basecamp-todos-live.
+*/
+const OFFICE_KEY: readonly Step[] = [
+  {
+    name: 'verify:stop',
+    why: 'stopping a running job stops it, through the gateway; test office',
+    env: { HQ_PRODUCTION_INTENT: '1' },
+  },
+  {
+    name: 'verify:organising',
+    why: 'tagging documents and putting them in collections, through the gateway; test office',
+    env: { HQ_PRODUCTION_INTENT: '1' },
+  },
+  {
+    name: 'verify:recovery',
+    why: 'the three ways back: unarchive, reconnect, forget a session; test office',
+    env: { HQ_PRODUCTION_INTENT: '1' },
+  },
+  {
+    name: 'verify:security',
+    why: 'the public functions and PostgREST, probed as an attacker would',
+    env: { HQ_PRODUCTION_INTENT: '1' },
+  },
+  {
+    name: 'verify:upload',
+    why: 'a dropped file is stored and its signed link serves the same bytes; test office',
+    env: { HQ_PRODUCTION_INTENT: '1' },
+  },
+]
+
 const results: { name: string; ok: boolean; seconds: number }[] = []
 const run = (step: Step, n: number): boolean => {
   const started = Date.now()
@@ -228,9 +265,11 @@ if (healthy && PART !== 'static') {
       ? IDENTITY
       : PART === 'ops'
         ? OPS
-        : PART === 'production'
-          ? SAMPLE
-          : [...SAMPLE, ...IDENTITY, ...OPS]
+        : PART === 'officekey'
+          ? OFFICE_KEY
+          : PART === 'production'
+            ? SAMPLE
+            : [...SAMPLE, ...IDENTITY, ...OPS, ...OFFICE_KEY]
   for (const s of chosen) run(s, ++n)
   if (!SKIP_FINGERPRINT && fingerprinted) {
     run(

@@ -15,7 +15,12 @@
     "verify:slack-link",
     "verify:drains",
     "verify:dryrun",
-    "verify:proposes"
+    "verify:proposes",
+    "verify:stop",
+    "verify:organising",
+    "verify:recovery",
+    "verify:security",
+    "verify:upload"
   ],
   "smoke": ["verify:pulse", "verify:wrappers", "verify:schema", "verify:ui", "verify:hq"],
   "local": [

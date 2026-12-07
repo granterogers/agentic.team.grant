@@ -18,11 +18,21 @@
 > - `verify:mytasks` runs a job in-process (`runJob`), which can call a model, so it stays out of the model-free
 >   `gate:safe`.
 >
-> **Not done, and why:** the six model-free office-key suites (`stop`, `organising`, `recovery`, `security`,
-> `tasks-ui`, `upload`) are still classed `production-heavy`, so the suite guard refuses them inside `gate:safe`.
-> Reclassifying them needs one run under fingerprints (every office before and after, Grant unchanged). That run was not
-> made: running production-heavy suites against production needs the owner's explicit go-ahead. Once it passes, they
-> join `gate:safe` as their own part and are reclassified `smoke` in `docs/testing/suite-classes.json`.
+> **Done, 7 December 2026, with Grant's go-ahead:** the six model-free office-key suites were run against production
+> under fingerprints. Five (`stop`, `organising`, `recovery`, `security`, `upload`) are now `npm run gate:safe --
+> --part=officekey` and are classed `sample` in `docs/testing/suite-classes.json`, like `verify:history` and
+> `verify:connectors`, which also write only in the test office. The part's first run: 9/9, GRANT [], SAMPLE [], every
+> other office [] except the test office's own projects.
+>
+> - The run found a real product bug. The gateway's signed-link rule listed the office's projects, the API caps a list at
+>   1000 rows, and the test office has 1892, so uploads to newer projects got no link (`verify:upload` 12/17). The rule
+>   now asks about the one project (0.175.0, deployed). `verify:upload` is 17/17.
+> - `verify:recovery` passed every product check, then its teardown deleted from the append-only `public.events`, which
+>   rolled the whole teardown back and left its project active in the test office. The teardown (and the same line in
+>   `organising` and `mytasks`) now keeps the history and accepts the project archived. The leftover was archived.
+> - `verify:tasks-ui` is **retired, not reclassified**: it drives the older studio at `/classic`, which no address serves
+>   since 20 November 2026, so it cannot pass. Team HQ's To-dos are covered by `verify:basecamp-todos` and
+>   `verify:basecamp-todos-live`.
 
 Two gates exist, and they answer different questions.
 

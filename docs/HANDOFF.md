@@ -1,4 +1,15 @@
-> ## 2026-12-07 (latest) - TWO ASKS ARE NOT A CONTESTED READING (0.173.0, #319, ADR-0083)
+> ## 2026-12-07 (latest) - SIGNED LINKS PAST 1000 PROJECTS; THE OFFICE-KEY SUITES JOIN GATE:SAFE (0.175.0, #468, #414)
+>
+> - **Bug, fixed and deployed.** The gateway decided a signed link by listing the asking office's projects. The API caps
+>   a list at 1000 rows and the test office has 1892, so uploads to its newer projects got no link. It now asks about the
+>   one project by id (`src/files/links.ts`, `officeHasProject`). `verify:upload` against production: 12/17 before, 17/17
+>   after.
+> - **`npm run gate:safe -- --part=officekey`** runs `stop`, `organising`, `recovery`, `security` and `upload` (classed
+>   `sample`). First run 9/9, Grant and the Sample unchanged. `verify:tasks-ui` is retired: it drives `/classic`, which no
+>   address serves. See `docs/testing/gate-reach.md`.
+> - Three suite teardowns no longer delete from the append-only `public.events` (it rolled the whole teardown back).
+>
+> ## 2026-12-07 - TWO ASKS ARE NOT A CONTESTED READING (0.173.0, #319, ADR-0083)
 >
 > - "Find out X, and then tell me whether we should Y" read as contested, so the roster was capped at one specialist.
 >   `classifyIntent` now treats two asks in one sentence, each in its own clause, as confident. A suggestion inside
