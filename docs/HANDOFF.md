@@ -1,4 +1,30 @@
-> ## 2026-12-05 (latest) - TAKE BACK IS IN THE OPEN (0.167.0, #411)
+> ## 2026-12-07 (latest) - THE COWORK SESSION'S FINDINGS (0.168.0)
+>
+> From the cowork session of 7 December (Grant's own office, 800×600, v0.167.0), worst first:
+>
+> - **F14 (S1) and F13: a tick and its Undo show what the office holds.** Three causes, all in the page:
+>   1. Overlapping refreshes, where the older read landed last: `data.js` now drops a read that a newer one has overtaken.
+>   2. The quick projects list, which carries no tasks, was swapped in on every refresh. Now it is used on the first load only.
+>   3. Nothing drew the confirmed state at once: `bc/wire.js` now draws it and registers the reversal with `undo.whenUndone`.
+>
+>   `npm run verify:todo-tick-truth` (new, fake office, realistic delays) passes 13/13. It failed 3 checks before the fix.
+> - **F06: a request the team takes is acknowledged once, below what was asked.** The voice door's "It takes a few
+>   minutes…" sentence is no longer drawn as a message. The waiting line itself is the acknowledgement. A waiting line is
+>   never sorted above the person's newest message (server and browser clocks differ).
+> - **F07: a task the team files appears without a reload.** `chat.whenWorkSettles` re-reads the office when followed work
+>   finishes. Covered by `tests/studio/chat-said-once.test.ts`, 4 of whose 5 tests fail against the old code.
+> - **F01:** Escape closes the team chat when nothing is in front of it.
+> - **F02:** Ctrl+K offers "Create a project", which opens the menu's own form.
+> - **F03:** palette and search results are plain words, with no markdown marks, and the source column no longer wraps.
+> - **F04:** the empty Card Table says "No cards yet…".
+> - **F09:** My Tasks asks its four reads together and says "Reading your list…".
+> - **F12:** the chat drawer starts below the top bar's real height (`--bc-top-h`), so a wrapped Chat with Team is never
+>   under it. It reproduced at 900 and 1024px.
+> - **Not fixed here:** F08 (two "created" lines for a new project) is filed as an issue. **F10 and F11 are data**: test
+>   rows in Grant's own My Tasks, and one title written before the 2 December B4-28 fix. They wait for his yes before
+>   anything is removed.
+>
+> ## 2026-12-05 - TAKE BACK IS IN THE OPEN (0.167.0, #411)
 >
 > - Settings > Requests: approved requests now sit in their own visible section, "What you have allowed", with
 >   Take back on each card. Before this they were folded under "Earlier decisions", so keeping the "you can take it back

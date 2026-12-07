@@ -95,9 +95,17 @@ export const thread = (slug) => {
   const merged = [...theirs, ...mine.filter((m) => m.inflight === true)]
   // Sorted only when every row has a time. A mixed list keeps its order, which is the safe reading of "no time".
   if (merged.some((m) => when(m) === null)) return merged
+  /*
+    A WAITING LINE IS NEVER ABOVE THE MESSAGE IT ANSWERS (cowork session, 7 December 2026, F06). The waiting line is stamped
+    with this page's clock when the message is sent; the office's copy of the message carries the office's own, slightly later,
+    time. Sorted by time, Claire's "I have put that to the team" was drawn above the words it was about. A line still waiting
+    (pending) is about the newest turn, so it is placed after the newest thing the person said.
+  */
+  const lastSaid = Math.max(0, ...merged.filter((m) => m.from === 'grant').map((m) => when(m) ?? 0))
+  const order = (m) => (m.pending === true && m.from !== 'grant' ? Math.max(when(m), lastSaid) : when(m))
   return merged
     .map((m, i) => ({ m, i }))
-    .sort((a, b) => when(a.m) - when(b.m) || a.i - b.i)
+    .sort((a, b) => order(a.m) - order(b.m) || a.i - b.i)
     .map(({ m }) => m)
 }
 
@@ -704,6 +712,19 @@ async function askOnce(slug, text, context, token, to, also, onState, rowId) {
     if (reply.failed === true) {
       return { ...m, text: reply.text, pending: false, bad: true, waiting: 'failed' }
     }
+    /*
+      SAID ONCE (cowork session, 7 December 2026, F06). A request the team has taken came back with the voice door's spoken
+      sentence ("It takes a few minutes. The answer will appear in your project's chat and on its Team page…"), drawn as
+      Claire's message, and the status line that follows the job said the same thing again underneath it. It promised
+      minutes when the answer came in ten seconds. In a typed conversation the waiting row becomes that status line itself:
+      one line, in the office's own words, removed the moment the answer lands.
+    */
+    if (reply.did === 'delegated' && typeof reply.job === 'string' && reply.job !== '') {
+      return {
+        id: `turn-${reply.job}`, from: 'the-office', at: m.at, inflight: true, pending: true,
+        waiting: 'queued', say: statusWords({ state: 'queued' }), since: serverNow(),
+      }
+    }
     const { said, ...rest } = m
     void said
     return {
@@ -744,6 +765,16 @@ async function askOnce(slug, text, context, token, to, also, onState, rowId) {
   A failed read changes nothing on screen. It is neither "working" nor "failed", so it is neither said.
 */
 const following = new Set()
+/*
+  WHAT THE WORK CHANGED IS SHOWN WHEN IT FINISHES (cowork session, 7 December 2026, F07). "Chase the caterers" was filed by
+  the team from the chat, the answer said so, and the open project's To-dos and Card Table did not show it until a reload:
+  finishing a job re-read the conversation and nothing else. The page registers what to re-read here (app.js), so a task, a
+  document or a date the team made appears with the answer.
+*/
+const settledHooks = new Set()
+export const whenWorkSettles = (fn) => {
+  if (typeof fn === 'function') settledHooks.add(fn)
+}
 const STATUS_EVERY = 3_000
 const FOLLOW_FOR = 8 * 60_000
 
@@ -815,6 +846,12 @@ export async function follow(slug, job, token, onState) {
           ])
         }
         if (typeof onState === 'function') onState()
+        for (const fn of settledHooks) {
+          // A hook that fails, at once or later, must not stop the next one or reach the console as unhandled.
+          void Promise.resolve()
+            .then(() => fn(slug, st.state))
+            .catch(() => {})
+        }
         return
       }
       upsert({

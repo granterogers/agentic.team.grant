@@ -3648,7 +3648,8 @@ const myTasks = () => {
         : trouble
           ? errorState('Your list could not be read just now.', button('Try again', { 'data-bc-go': at('/tasks') }))
           : mine === null
-        ? skeleton(4)
+        ? /* F09: the bars alone read as nothing there; the words say the list is on its way. */
+          `<p class="bcpmeta" role="status" data-bc-mytasks-loading>Reading your list…</p>${skeleton(4)}`
         : mine.length === 0
           ? empty({ title: 'Nothing on your list', body: 'Things you take on yourself collect here.' })
           : `<div class="bclist">${mine

@@ -31,10 +31,12 @@
 */
 
 import { PROJECTS } from '../data.js'
+import { canWrite } from '../office.js'
 import * as cal from './calendar.js'
 import * as compose from './compose.js'
 import * as identity from './identity.js'
 import * as grid from './layout.js'
+import * as menu from './menu.js'
 import { esc } from './parts.js'
 import * as todos from './todos.js'
 import * as wscmd from './wscmd.js'
@@ -216,6 +218,29 @@ const candidates = () => {
       grid.setZoom(slug, 1)
       ctx.render()
     })
+  }
+
+  /*
+    CREATE A PROJECT, from anywhere (cowork session, 7 December 2026, F02). "new project" found three chat messages and
+    offered nothing to do: the one way to make a project was the menu's Create project. This row presses that same
+    control (the menu's own form opens, focused on the name), so there is still one way to create one. Offered only to a
+    person who can write; a preview cannot create a project.
+  */
+  {
+    const words = q.split(/\s+/).filter(Boolean)
+    const text = 'create a project new project start add make'
+    if (canWrite() && q.length >= 3 && words.every((w) => text.includes(w))) {
+      out.push({
+        group: 'Do',
+        name: 'Create a project',
+        kind: 'Opens the new-project form',
+        run: () => {
+          menu.setMaking(true)
+          ctx.render()
+          globalThis.setTimeout(() => document.querySelector('.bcmenupanel input[name=name]')?.focus(), 0)
+        },
+      })
+    }
   }
 
   /* FIND: what the query matches inside the projects, through the page's own search. */

@@ -126,7 +126,24 @@ export const mount = (c) => {
   })
   document.addEventListener('keydown', (e) => {
     if (ctx.state.experience !== 'basecamp') return
+    /*
+      ESCAPE CLOSES THE TEAM CHAT TOO (cowork session, 7 December 2026, F01; prompt 6.18). It closed menus, the palette and
+      an opened module, and left the chat panel open. Outermost first: only when nothing in front of the panel is open (read
+      BEFORE those handlers close their own), so one press closes one thing.
+    */
+    const somethingInFront =
+      e.key === 'Escape' &&
+      (jump.isOpen() ||
+        menu.isSwitching() ||
+        menu.isOpen() ||
+        document.querySelector('[data-bc-expanded], dialog[open]') !== null ||
+        document.body.classList.contains('behind'))
     jump.onKey(e)
+    if (e.key === 'Escape' && !somethingInFront && !e.defaultPrevented && ctx.dockIsOpen?.() === true) {
+      ctx.toggleDock?.()
+      for (const b of document.querySelectorAll('[data-bc-dock]')) b.setAttribute('aria-pressed', 'false')
+      document.querySelector('[data-bc-dock]')?.focus({ preventScroll: true })
+    }
     if (e.key === 'Escape' && menu.isSwitching()) {
       menu.setSwitching(false)
       c.render()
@@ -607,10 +624,33 @@ const followChat = (root) => {
   })
 }
 
+/*
+  THE TOP BAR'S REAL HEIGHT, for the chat drawer that sits below it (F12, cowork session, 7 December 2026). The bar wraps to two
+  rows when a project's tools do not fit beside its name, and a drawer placed at a fixed 60px then covered Chat with Team. The
+  bar is redrawn on every paint, so the observer follows the bar that is on screen now.
+*/
+let topObserver = null
+const followTopBar = (root) => {
+  const bar = root.querySelector?.('.bctop') ?? document.querySelector('.bctop')
+  topObserver?.disconnect()
+  topObserver = null
+  if (bar === null) return
+  const note = () => {
+    const h = Math.round(bar.getBoundingClientRect().height)
+    if (h > 0) document.documentElement.style.setProperty('--bc-top-h', `${String(h)}px`)
+  }
+  note()
+  if (typeof ResizeObserver === 'function') {
+    topObserver = new ResizeObserver(note)
+    topObserver.observe(bar)
+  }
+}
+
 export const wire = (root) => {
   // The entry and set-up screens are their own world; the rest of the wiring has nothing to attach to there.
   account.wire(root)
   if (account.mode() !== 'app') return
+  followTopBar(root)
   expand.play(root)
   cal.wire(root)
   docview.wire(root, ctx, fileFor)
@@ -3449,6 +3489,42 @@ const wireTasks = (root) => {
     })
   }
 
+  /*
+    A TICK THE OFFICE HAS CONFIRMED IS DRAWN AT ONCE (cowork session, 7 December 2026, F13 and F14).
+
+    The fresh read after a write takes 8 to 10 seconds on the real office. Until it landed, a ticked to-do said "Done." while
+    its list still counted 0/1 and its card stayed in Not started. The office's answer is canonical, so the row is drawn
+    from it straight away, every view of it with it, and the read that follows still decides. Undo is registered with
+    the strip under the office's undo id, so a successful Undo draws the earlier state at once as well.
+  */
+  const drawTaskState = (id, stateRaw) => {
+    for (const p of ctx.projects()) {
+      for (const t of p.tasks ?? []) {
+        if (t.id !== id) continue
+        t.state_raw = stateRaw
+        t.state = stateRaw === 'done' ? 'done' : stateRaw === 'doing' ? 'doing' : 'todo'
+        t.done = stateRaw === 'done'
+      }
+    }
+  }
+  const stateNow = (id) => {
+    for (const p of ctx.projects()) {
+      const t = (p.tasks ?? []).find((x) => x.id === id)
+      if (t !== undefined) return String(t.state_raw ?? t.state ?? 'todo')
+    }
+    return null
+  }
+  const drawConfirmedTick = (id, wanted, result, before) => {
+    drawTaskState(id, wanted ? 'done' : 'todo')
+    if (before !== null) {
+      undoBar.whenUndone(result?.undo, () => {
+        drawTaskState(id, before)
+        ctx.render()
+      })
+    }
+    ctx.render()
+  }
+
   for (const b of root.querySelectorAll('[data-bc-taskdone]')) {
     b.addEventListener('click', async () => {
       const key = b.dataset.bcTaskdone ?? ''
@@ -3457,13 +3533,17 @@ const wireTasks = (root) => {
         ctx.render()
         return
       }
+      const wanted = b.dataset.bcWant === 'done'
+      const before = stateNow(key)
       const done = await attempt(
         b,
         'Saving…',
-        () => todos.setDone(key, b.dataset.bcWant === 'done'),
-        b.dataset.bcWant === 'done' ? 'Done.' : 'Put back.',
+        () => todos.setDone(key, wanted),
+        wanted ? 'Done.' : 'Put back.',
       )
-      if (done !== null) await ctx.refresh()
+      if (done === null) return
+      drawConfirmedTick(key, wanted, done, before)
+      await ctx.refresh()
     })
   }
 
@@ -3493,6 +3573,7 @@ const wireTasks = (root) => {
         ctx.render()
         return
       }
+      const before = stateNow(key)
       const done = await attempt(
         c,
         'Saving…',
@@ -3504,6 +3585,7 @@ const wireTasks = (root) => {
         c.checked = !wanted
         return
       }
+      drawConfirmedTick(key, wanted, done, before)
       await ctx.refresh()
     })
   }

@@ -68,7 +68,9 @@ describe('an empty module while the office is being asked (item 25)', () => {
 
   it('once the office has answered, an empty list is genuinely empty', () => {
     data.source.fetching = false
-    expect(miniatures.cardsMini(project)).toContain('No to-dos yet')
+    // The Card Table's own words for an empty board (cowork session, 7 December 2026, F04), not the to-do list's.
+    expect(miniatures.cardsMini(project)).toContain('No cards yet')
+    expect(miniatures.cardsMini(project)).not.toContain('No to-dos yet')
     expect(miniatures.cardsMini(project)).not.toContain('bcskelwrap')
   })
 })
@@ -207,6 +209,8 @@ describe('hydrate tells the page when it is asking (item 25)', () => {
       return studioPending.then(() => new Response('{}', { status: 500 }))
     }) as typeof fetch
     try {
+      // The first load: the office has not answered yet (an earlier test in this file may have left an answer).
+      data.source.at = null
       const asking = data.hydrate('https://example.invalid/api', 'token')
       for (let i = 0; i < 50 && data.PROJECTS.length === 0; i++)
         await new Promise((r) => setTimeout(r, 10))
@@ -214,6 +218,79 @@ describe('hydrate tells the page when it is asking (item 25)', () => {
       expect(data.PROJECTS[1].name).toBe('Conversations')
       releaseStudio()
       await asking
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
+
+  /*
+    Cowork session, 7 December 2026 (F13): the projects section carries no to-dos, documents or activity, so putting it in
+    place on a REFRESH swapped every project for an empty one for the seconds the full read took. Once the office has
+    answered, a refresh does not ask for it and keeps the last full answer on screen.
+  */
+  it('a refresh keeps the full projects on screen and does not ask the projects section', async () => {
+    const realFetch = globalThis.fetch
+    const asked: string[] = []
+    globalThis.fetch = ((url: string) => {
+      asked.push(String(url))
+      return Promise.resolve(new Response('{}', { status: 500 }))
+    }) as typeof fetch
+    try {
+      data.source.at = '2026-12-07T09:00:00Z'
+      data.PROJECTS.length = 0
+      data.PROJECTS.push({
+        slug: 'alpha',
+        name: 'Alpha',
+        tasks: [{ id: 't1', title: 'Chase the caterers' }],
+      })
+      await data.hydrate('https://example.invalid/api', 'token')
+      expect(asked.some((u) => u.includes('section=projects'))).toBe(false)
+      expect(data.PROJECTS[0].tasks).toHaveLength(1)
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
+
+  /*
+    F14: two reads overlap whenever a person presses twice inside the 8 to 10 seconds a full read takes. The older read,
+    computed before the second press, must not land on top of the newer one.
+  */
+  it('an overtaken read changes nothing when it lands', async () => {
+    const realFetch = globalThis.fetch
+    const answers: ((r: Response) => void)[] = []
+    globalThis.fetch = ((url: string) =>
+      String(url).includes('section=studio')
+        ? new Promise<Response>((resolve) => answers.push(resolve))
+        : Promise.resolve(new Response('{}', { status: 500 }))) as typeof fetch
+    const payload = (state: string) =>
+      new Response(
+        JSON.stringify({
+          data: {
+            generated_at: '2026-12-07T09:00:00Z',
+            crew: [],
+            projects: [
+              {
+                slug: 'alpha',
+                name: 'Alpha',
+                tasks: [{ id: 't1', title: 'Chase', state_raw: state }],
+              },
+            ],
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )
+    try {
+      data.source.at = '2026-12-07T08:00:00Z'
+      const older = data.hydrate('https://example.invalid/api', 'token')
+      const newer = data.hydrate('https://example.invalid/api', 'token')
+      for (let i = 0; i < 50 && answers.length < 2; i++) await new Promise((r) => setTimeout(r, 5))
+      answers[1]?.(payload('todo'))
+      await newer
+      expect(data.PROJECTS[0].tasks[0].state_raw).toBe('todo')
+      answers[0]?.(payload('done'))
+      expect(await older).toBe(false)
+      expect(data.PROJECTS[0].tasks[0].state_raw).toBe('todo')
+      expect(data.source.fetching).toBe(false)
     } finally {
       globalThis.fetch = realFetch
     }

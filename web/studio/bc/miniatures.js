@@ -424,7 +424,9 @@ export const cardsMini = (p) => {
   const tasks = (p.tasks ?? []).filter((t) => t.milestone !== true)
   if (tasks.length === 0 && source.fetching === true) return skeleton(4)
   if (tasks.length === 0 && source.state === 'unreachable') return unreachable('to-dos')
-  if (tasks.length === 0) return emptyWith('No to-dos yet. Add one to start this list.', 'Open To-dos to add one', `/p/${p.slug}/tasks`)
+  // The Card Table's own words (cowork session, 7 December 2026, F04): it said "No to-dos yet… Open To-dos", which is the
+  // to-do list's empty state in the wrong pane. A card is a to-do, so it still offers the to-dos, in the full board's words.
+  if (tasks.length === 0) return emptyWith('No cards yet. Add a to-do and it appears here as a card.', 'Add a to-do', `/p/${p.slug}/tasks`)
   const at = (id) =>
     tasks.filter((t) => {
       const st = t.state_raw ?? (t.state === 'done' ? 'done' : t.state === 'doing' ? 'doing' : 'todo')

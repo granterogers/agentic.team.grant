@@ -16127,13 +16127,17 @@ async function needMine(bucket) {
   if (mine.lists[key] !== undefined) return
   mine.lists[key] = null
   try {
-    const [rows, counts, finished] = await Promise.all([
+    /*
+      F09 (cowork session, 7 December 2026): My Tasks showed only its add form for about three seconds. The list waited for
+      the Coming up read, which was asked only AFTER the other three had answered. All four are asked together now.
+    */
+    const [rows, counts, finished, everything] = await Promise.all([
       settles(read('my_tasks', bucket, { q: mine.query, sort: mine.sort })),
       mine.counts === null ? settles(read('my_task_counts')) : Promise.resolve(mine.counts),
       mine.done === null ? settles(read('my_tasks', 'done', { q: '', sort: 'smart' })) : Promise.resolve(mine.done),
+      mine.all === null ? settles(read('my_tasks', 'all', { q: '', sort: 'smart' })) : Promise.resolve(mine.all),
     ])
     if (Array.isArray(finished)) mine.done = finished
-    const everything = await settles(read('my_tasks', 'all', { q: '', sort: 'smart' }))
     if (Array.isArray(everything)) mine.all = everything
     /*
       `settles` answers null for a request that failed without throwing, so
@@ -16948,6 +16952,16 @@ onWrite((_action, result) => {
     await refresh()
     if (state.view === 'tasks') void needMine(mine.bucket)
   })
+})
+
+/*
+  F07 (cowork session, 7 December 2026). A task the team filed from the chat appears in To-dos and the Card Table when the
+  answer lands, not after a reload: finished work re-reads the office the same way a write does.
+*/
+chat.whenWorkSettles(async () => {
+  forgetMine()
+  await refresh()
+  if (state.view === 'tasks') void needMine(mine.bucket)
 })
 
 live()

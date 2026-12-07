@@ -126,6 +126,21 @@ export function offerLocal(text, onUndo) {
   })
 }
 
+/*
+  WHAT THE PAGE DREW, PUT BACK (cowork session, 7 December 2026, F14).
+
+  A page that drew a confirmed write at once (a tick) registers how to draw it undone, under the undo id the office gave.
+  When that undo succeeds the page puts its drawing back straight away, instead of showing the write for the 8 to 10
+  seconds the fresh read takes. The read that follows is still what decides.
+*/
+const reversals = new Map()
+export function whenUndone(id, draw) {
+  if (typeof id !== 'string' || id === '' || typeof draw !== 'function') return
+  reversals.set(id, draw)
+  // Only the latest few can still be undone from the strip; keep the map from growing for ever.
+  if (reversals.size > 20) reversals.delete(reversals.keys().next().value)
+}
+
 export function offer(result, refresh) {
   const id = result?.undo
   if (typeof id !== 'string' || id === '') return
@@ -160,6 +175,15 @@ export function offer(result, refresh) {
       */
       const said = await act('undo', { p_action_id: current })
       hide()
+      if (said?.ok !== false) {
+        const draw = reversals.get(id)
+        reversals.delete(id)
+        try {
+          draw?.()
+        } catch {
+          /* The fresh read below still puts the screen right. */
+        }
+      }
       if (typeof refresh === 'function') await refresh()
       if (said?.ok === false) {
         // In the page's own dialog, loaded on use so this file does not depend on the settings module at start-up.

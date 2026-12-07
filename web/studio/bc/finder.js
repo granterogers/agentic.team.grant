@@ -36,8 +36,23 @@ export const matches = (q, ...bits) => {
   return words.every((w) => hay.includes(w))
 }
 
+/*
+  A RESULT IS PLAIN WORDS (cowork session, 7 December 2026, F03). A chat answer is written in markdown and the palette printed
+  it as typed: "**The new Monday re…". The marks are taken out (bold, italics, code, headings, list bullets, quote marks, and a
+  link reduced to its words), never the words themselves.
+*/
+export const plainWords = (text) =>
+  String(text ?? '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__)(.+?)\1/g, '$2')
+    .replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=[\s).,;:!?]|$)/g, '$1$2')
+    .replace(/`+([^`]*)`+/g, '$1')
+    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, '')
+    .replace(/\*\*|__/g, '')
+    .replace(/<\/?b>/g, '')
+
 const snippet = (text, q, n = 120) => {
-  const t = String(text ?? '').replace(/\s+/g, ' ').trim()
+  const t = plainWords(text).replace(/\s+/g, ' ').trim()
   if (t.length <= n) return t
   const at0 = t.toLowerCase().indexOf(String(q).trim().toLowerCase().split(/\s+/)[0] ?? '')
   const from = Math.max(0, (at0 < 0 ? 0 : at0) - 30)
@@ -152,7 +167,7 @@ const LABEL = { project: 'Project', source: 'Source', page: 'Web page', message:
 */
 const MACHINE = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/
 const plainTitle = (t, fallback) => {
-  const s = String(t ?? '').replace(/<\/?b>/g, '').trim()
+  const s = plainWords(t).replace(/\s+/g, ' ').trim()
   if (s === 'office.instruction') return 'Your message'
   return MACHINE.test(s) ? fallback : s
 }
@@ -199,7 +214,7 @@ export const officeHits = (q, env) => {
       project: names.get(r.project_slug) ?? r.project_slug ?? '',
       slug: r.project_slug,
       title: plainTitle(r.title ?? r.snippet, plainKind(r.kind)),
-      excerpt: String(r.snippet ?? '').replace(/<\/?b>/g, ''),
+      excerpt: plainWords(r.snippet).replace(/\s+/g, ' ').trim(),
       who: '',
       when: String(r.at ?? '').slice(0, 10),
       to: String(r.url_hint ?? `/p/${r.project_slug}`).split('?')[0],

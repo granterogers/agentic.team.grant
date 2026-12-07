@@ -724,16 +724,36 @@ const takeEarly = (token, name) => {
 }
 
 /** Ask the office for everything the page shows. `source.fetching` is true for exactly as long as the question is open. */
+/*
+  THE NEWEST READ WINS (cowork session, 7 December 2026, F13 and F14).
+
+  Every write asks for a fresh read, and the full read takes 8 to 10 seconds on the real office, so two reads overlap
+  whenever a person presses twice in that time. A to-do was ticked (read A starts, computed with it done), then Undo was
+  pressed (read B starts, computed with it not done); A landed after the Undo and drew the to-do as done, the opposite of
+  what the office held, until B landed or the page was reloaded.
+
+  So each read is numbered when it starts, and a read that a newer one has overtaken changes nothing when it lands,
+  success or failure: the newer read was asked after every write so far and is the one to believe. `source.fetching`
+  counts the reads still open, so an overtaken read finishing does not say the newer one has.
+*/
+let readsBegun = 0
+let readsOpen = 0
+
 export async function hydrate(endpoint, token) {
+  readsOpen += 1
   source.fetching = true
   try {
     return await hydrateOnce(endpoint, token)
   } finally {
-    source.fetching = false
+    readsOpen -= 1
+    source.fetching = readsOpen > 0
   }
 }
 
 async function hydrateOnce(endpoint, token) {
+  readsBegun += 1
+  const mine = readsBegun
+  const overtaken = () => mine !== readsBegun
   try {
     /*
       A timeout, because a fetch with none can hang for the browser's default
@@ -767,15 +787,23 @@ async function hydrateOnce(endpoint, token) {
       refused reads of a person still setting up. A 401 or a 5xx is still asked afresh, so a stale token signs nobody out.
     */
     const keep = (q) => q.ok || q.status === 403
-    const earlyProjects = takeEarly(token, 'projects')
-    const projectsAsk = earlyProjects === null ? freshProjects() : earlyProjects.then((q) => (keep(q) ? q : freshProjects()), freshProjects)
-    projectsAsk
-      .then((q) => (q.ok ? q.json() : null))
-      .then((q) => {
-        if (studioLanded || began !== sessionEpoch.epoch() || !Array.isArray(q?.data)) return
-        replace(PROJECTS, projectRows(q.data))
-      })
-      .catch(() => null)
+    /*
+      ONLY BEFORE THE FIRST ANSWER (F13). The list carries no to-dos, documents or activity (app.hq_projects), so once the
+      office has answered, putting it in place on every refresh swapped each project for an empty one for the seconds the
+      full read took. A refresh keeps the last full answer on screen and asks for the full read alone.
+    */
+    if (source.at === null) {
+      const earlyProjects = takeEarly(token, 'projects')
+      const projectsAsk =
+        earlyProjects === null ? freshProjects() : earlyProjects.then((q) => (keep(q) ? q : freshProjects()), freshProjects)
+      projectsAsk
+        .then((q) => (q.ok ? q.json() : null))
+        .then((q) => {
+          if (studioLanded || overtaken() || began !== sessionEpoch.epoch() || !Array.isArray(q?.data)) return
+          replace(PROJECTS, projectRows(q.data))
+        })
+        .catch(() => null)
+    }
     /*
       A gateway answer of 502, 503 or 504 is almost always a moment's trouble on the way to the office, not a refusal. The page
       used to show "the office did not answer" and drop the whole project on the first one. It now asks again twice, with a
@@ -822,6 +850,8 @@ async function hydrateOnce(endpoint, token) {
     if (!r.ok) throw new Error(`http ${r.status}`)
     const { data } = await r.json()
     if (!data || !Array.isArray(data.projects)) throw new Error('unexpected shape')
+    // A newer read is on its way, asked after every write so far: this answer is older than the screen should be.
+    if (overtaken()) return false
 
     /*
       How he chose to have it look, from the office rather than this browser
@@ -885,6 +915,8 @@ async function hydrateOnce(endpoint, token) {
     note('hydrate:studio')
     return true
   } catch (e) {
+    // An overtaken read that failed says nothing about the newer one still open.
+    if (overtaken()) return false
     source.live = false
     source.misses += 1
     // The boundary the page stopped at, for the trace: a deadline is named as one, anything else is a failure.

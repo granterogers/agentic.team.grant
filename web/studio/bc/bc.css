@@ -478,6 +478,14 @@
 }
 .bcjumprow[aria-selected='true'] { background: var(--bc-surface-selected); }
 .bcjumprow .bckind { margin-left: auto; color: var(--bc-text-muted); font-size: 12px; }
+/*
+  F03 (cowork session, 7 December 2026): at 800px a long result squeezed its source column until "Conversations" broke into
+  "Conversati/ons". Each column stays on one line: the result's words give way first, with an ellipsis, and the source keeps
+  its words whole up to a share of the row.
+*/
+.bcjumprow .bcjumpname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bcjumprow .bckind { flex: 0 0 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bcjumprow .bcjumpico { flex: 0 0 auto; }
 .bcjumpempty { padding: var(--bc-4) var(--bc-2); color: var(--bc-text-muted); font: var(--bc-compact); }
 
 /* ========================================================================

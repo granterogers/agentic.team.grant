@@ -1669,7 +1669,11 @@ html[data-text-size='large'] { zoom: 1.25; }
 */
 @media (min-width: 761px) {
   [data-experience='basecamp'] body.docked { padding-right: 0; }
-  [data-experience='basecamp'] .dock { top: 60px; }
+  /*
+    F12 (cowork session, 7 December 2026): the top bar is one row only while its project tools fit; when they wrap, the bar is
+    taller than 60px and the drawer covered Chat with Team. The bar's real height is measured (bc/wire.js, --bc-top-h).
+  */
+  [data-experience='basecamp'] .dock { top: var(--bc-top-h, 60px); }
   [data-experience='basecamp'] body.docked .bcworkspace { margin-right: min(var(--dock-w, 340px), 100vw); }
 }
 
