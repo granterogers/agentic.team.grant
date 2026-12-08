@@ -205,6 +205,7 @@ import {
   teamReadingLine,
   unreadProjectClaims,
 } from '../agents/project-work.ts'
+import { asksForProjectList, projectListReply } from '../agents/projects-list.ts'
 import {
   type Context,
   complete,
@@ -7923,6 +7924,11 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         const created = projectCreateReplyFor(instruction, hisLastTurn)
         if (created !== null) {
           said = created
+          wroteInCode = true
+        }
+        // "What projects have I got?" from the office's own list, never task tags called projects (QA F50 live).
+        else if (asksForProjectList(instruction)) {
+          said = projectListReply(openNow.filter((p) => !p.reserved).map((p) => p.name))
           wroteInCode = true
         }
       }
