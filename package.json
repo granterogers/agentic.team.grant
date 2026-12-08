@@ -1,6 +1,6 @@
 {
   "name": "ai-team-hq",
-  "version": "0.208.0",
+  "version": "0.209.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -499,6 +499,7 @@
     "verify:qa-1207-w1c": "tsx scripts/verify/qa-1207-w1c-chips.ts",
     "verify:qa-1207-f31": "tsx scripts/verify/qa-1207-f31-search.ts",
     "verify:qa-1207-dock-requests": "tsx scripts/verify/qa-1207-dock-requests.ts",
+    "verify:qa-1207-f57": "tsx scripts/verify/qa-1207-f57-reminders.ts",
     "verify:basecamp-board": "tsx scripts/verify/workspace.ts",
     "verify:workspace": "tsx scripts/verify/workspace.ts",
     "verify:calendar-ui": "tsx scripts/verify/calendar-ui.ts",

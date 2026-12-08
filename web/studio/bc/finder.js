@@ -224,14 +224,19 @@ export const officeHits = (q, env) => {
   const needle = String(q).trim()
   if (needle.length < 2 || !canWrite()) return []
   const hit = asked.get(needle)
-  if (hit === undefined) {
+  /*
+    QA F31 live check (8 December 2026): the first search after an upload found nothing on one screen and the document on the
+    next. A read that failed once was kept as "off" for that query for as long as the page stayed open; it is asked again
+    after ten seconds (not at once, so a failing office is not asked on every redraw).
+  */
+  if (hit === undefined || (hit.state === 'off' && Date.now() - (hit.at ?? 0) > 10_000)) {
     asked.set(needle, { state: 'loading', rows: [] })
     read('project_search', undefined, { q: needle })
       .then((rows) => {
         asked.set(needle, { state: 'ready', rows: Array.isArray(rows) ? rows : (rows?.results ?? []) })
       })
       .catch(() => {
-        asked.set(needle, { state: 'off', rows: [] })
+        asked.set(needle, { state: 'off', rows: [], at: Date.now() })
       })
       .finally(() => {
         arrived?.()

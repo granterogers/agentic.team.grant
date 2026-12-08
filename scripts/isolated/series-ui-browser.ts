@@ -11,10 +11,11 @@
  *   1. My Tasks lists the series ("repeats") and an ordinary task beside it, and only the series offers Stop repeating;
  *   2. ticking the series off in the page leaves the row OPEN in the database with a recorded completion and the reminder
  *      moved on, and the ordinary task becomes done (so the tick works and the series' survival is not a dead tick);
- *   3. the first press of Stop repeating changes NOTHING (it asks again), the second cancels exactly that series in the
- *      database and nothing else, the page sent exactly one stop action, and a fresh load no longer offers it;
+ *   3. ONE press of Stop repeating (QA F57: it used to ask twice, and a redraw lost the first press) cancels exactly that
+ *      series in the database and nothing else, offers Undo, the page sent exactly one stop action, and a fresh load no
+ *      longer offers it;
  *   4. (#450) a ticked series, whose next reminder is a week away and so is on no list the page draws, is listed under Repeating
- *      reminders with its next time and its repeat, and can be stopped from there with the same ask-again press; stopping it
+ *      reminders with its next time and its repeat, and can be stopped from there with the same one press; stopping it
  *      again is a no-op, another office cannot stop it, and a series already on Today's list is not listed twice;
  *   5. no page error and no refused gateway request.
  * SABOTAGE (`--sabotage-stop`): the gateway refuses the stop action, so the checks that read the DATABASE must go red; this
@@ -325,23 +326,28 @@ try {
           0,
       )
       if (stillOffered) {
-        await stopBtn.click({ force: true })
-        await page.waitForTimeout(500)
-        const afterFirst = await stateOf(series)
+        /*
+          QA F57 (8 December 2026): ONE press now. The ask-again press lived on a button that a redraw replaced, so a second
+          press seconds later met a fresh button and the reminder kept firing. The acceptance's other option is one press with
+          an Undo, which this is: the series stops at once and a toast offers Undo (scripts/verify/qa-1207-f57-reminders.ts
+          proves the Undo puts it back).
+        */
         check(
-          `${vp.name}: the first press changes nothing and asks again`,
-          afterFirst.state === beforeStop.state &&
-            seen.stopCalls === 0 &&
-            /again/i.test((await stopBtn.textContent()) ?? ''),
-          JSON.stringify({ afterFirst, calls: seen.stopCalls }),
+          `${vp.name}: before the press the series is open`,
+          beforeStop.state !== 'cancelled',
+          JSON.stringify(beforeStop),
         )
         await stopBtn.click({ force: true })
         await page.waitForTimeout(2500)
         const stopped = await stateOf(series)
         check(
-          `${vp.name}: the second press cancels that series in the database`,
+          `${vp.name}: one press cancels that series in the database`,
           stopped.state === 'cancelled',
           JSON.stringify(stopped),
+        )
+        check(
+          `${vp.name}: and offers Undo`,
+          (await page.locator('.bcundotoast button', { hasText: 'Undo' }).count()) === 1,
         )
         check(
           `${vp.name}: the page sent exactly one stop action`,
@@ -371,24 +377,23 @@ try {
         )
       }
 
-      // 4. #450: stop series A (ticked, not due) from the Repeating reminders section, with the same ask-again press.
+      // 4. #450: stop series A (ticked, not due) from the Repeating reminders section, with the same one press (QA F57).
       const stopA = page.locator(`[data-bc-series-list] [data-bc-mystopseries="${ticked}"]`).first()
       if ((await stopA.count()) === 1) {
         const callsBefore = seen.stopCalls
         const aBefore = await stateOf(ticked)
-        await stopA.click({ force: true })
-        await page.waitForTimeout(400)
         check(
-          `${vp.name}: from the section too, the first press changes nothing and asks again`,
-          (await stateOf(ticked)).state === aBefore.state && seen.stopCalls === callsBefore,
+          `${vp.name}: from the section too, the series is open before the press`,
+          aBefore.state !== 'cancelled',
+          JSON.stringify(aBefore),
         )
         await stopA.click({ force: true })
         await page.waitForTimeout(2500)
         const aStopped = await stateOf(ticked)
         check(
-          `${vp.name}: the second press cancels series A in the database although it was not due`,
-          aStopped.state === 'cancelled',
-          JSON.stringify(aStopped),
+          `${vp.name}: one press cancels series A in the database although it was not due`,
+          aStopped.state === 'cancelled' && seen.stopCalls === callsBefore + 1,
+          JSON.stringify({ aStopped, calls: seen.stopCalls - callsBefore }),
         )
         check(
           `${vp.name}: and the row leaves the page without a reload`,

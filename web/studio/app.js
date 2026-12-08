@@ -6355,6 +6355,14 @@ function requestsTab() {
     through answer_blocker, the door the project's Team panel uses. An approval from an office that does not send them yet keeps
     the old sentence rather than a button that could not work.
   */
+  // F69 live check: "Asked by operations-director" printed the role slug; a teammate is named as the Team tab names them.
+  const askerName = (who) => {
+    const w = String(who ?? '').trim()
+    if (w === '') return 'the team'
+    const known = (g.agents ?? []).find((a) => a.slug === w || a.staff_slug === w || a.role === w)
+    if (known?.name) return known.name
+    return /^[a-z0-9]+(?:-[a-z0-9]+)+$/.test(w) ? `the ${w.replace(/-/g, ' ')}` : w
+  }
   const approvals = ((g.pending && Array.isArray(g.pending.items)) ? g.pending.items : [])
     .filter((i) => i.kind === 'approval')
     .map((i) => {
@@ -6366,8 +6374,8 @@ function requestsTab() {
         body: '',
         note:
           answers.length > 0
-            ? `Asked by ${String(i.who ?? 'the team')}${where}${i.overdue === true ? ' · overdue' : ''}. The team acts on your answer as soon as you give it.`
-            : `Asked by ${String(i.who ?? 'the team')}${where}${i.overdue === true ? ' · overdue' : ''}. Answer it from the project it belongs to.`,
+            ? `Asked by ${askerName(i.who)}${where}${i.overdue === true ? ' · overdue' : ''}. The team acts on your answer as soon as you give it.`
+            : `Asked by ${askerName(i.who)}${where}${i.overdue === true ? ' · overdue' : ''}. Answer it from the project it belongs to.`,
         meta: ui.facts([]),
         actions: answers
           .map((o, n) => btn(o, n === 0 ? 'primary' : 'quiet', { 'data-approval': String(i.id), 'data-approval-answer': o }))

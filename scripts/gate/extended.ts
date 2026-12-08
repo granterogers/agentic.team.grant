@@ -374,7 +374,7 @@ export const EXTENDED: readonly Proof[] = [
   p(
     'series-ui-browser',
     46,
-    'Team HQ My Tasks, real page and real gateway: ticking a recurring reminder completes that time only, Stop repeating is its own press that asks twice and cancels exactly that series (also from the Repeating reminders section when it is not due: #450), stopping again is a no-op, another office cannot stop it, and the proof reads the database (a refused stop turns it red)',
+    'Team HQ My Tasks, real page and real gateway: ticking a recurring reminder completes that time only, Stop repeating is its own single press (QA F57) that cancels exactly that series and offers Undo (also from the Repeating reminders section when it is not due: #450), stopping again is a no-op, another office cannot stop it, and the proof reads the database (a refused stop turns it red)',
     { timeoutS: 420 },
   ),
   p(
@@ -515,6 +515,26 @@ export const EXTENDED: readonly Proof[] = [
     {
       file: 'ux-be/17-a-request-carries-its-answers',
       okRe: 'PASS 17-a-request-carries-its-answers',
+    },
+  ),
+  via(
+    'sql',
+    'ux-an-archived-project-stops-asking',
+    1,
+    'migration 1158: archiving a project takes its to-dos off My Tasks, stops its reminders firing and takes its questions out of Requests and the needs-you list; unarchiving brings all three back unchanged, and to-dos outside it stay listed throughout (QA F67)',
+    {
+      file: 'ux-be/18-an-archived-project-stops-asking',
+      okRe: 'PASS 18-an-archived-project-stops-asking',
+    },
+  ),
+  via(
+    'sql',
+    'ux-a-reminder-says-which-clock-it-keeps',
+    1,
+    'migration 1157: every to-do My Tasks returns carries the zone the office fires reminders on, so a reminder time is written on the clock it fires by (QA F57)',
+    {
+      file: 'ux-be/19-a-reminder-says-which-clock-it-keeps',
+      okRe: 'PASS 19-a-reminder-says-which-clock-it-keeps',
     },
   ),
   p(

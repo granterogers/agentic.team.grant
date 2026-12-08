@@ -3829,18 +3829,21 @@ const wireTasks = (root) => {
     keeps the row, and the undo strip brings it back.
   */
   for (const b of root.querySelectorAll('[data-bc-mytaskremove]')) {
-    let armed = false
+    const id = `remove:${b.dataset.bcMytaskremove ?? ''}`
     const label = b.textContent
+    // QA F57: the first press survives a redraw of the list (it used to live on the button, which a redraw replaced).
+    if (isArmed(id)) b.textContent = 'Press again to remove'
     b.addEventListener('click', async () => {
-      if (!armed) {
-        armed = true
+      if (!isArmed(id)) {
+        arm(id)
         b.textContent = 'Press again to remove'
+        announce('Press Remove again within ten seconds to remove it.')
         setTimeout(() => {
-          armed = false
-          if (b.isConnected) b.textContent = label
-        }, 6000)
+          if (b.isConnected && !isArmed(id)) b.textContent = label
+        }, ARM_MS + 50)
         return
       }
+      disarm(id)
       const done = await attempt(b, 'Removing…', () => act('my_task_delete', { p_task_id: b.dataset.bcMytaskremove }), 'Removed.')
       if (done !== null) await (ctx.refreshMyTasks?.() ?? ctx.refresh())
     })
@@ -3854,35 +3857,91 @@ const wireTasks = (root) => {
     is the gateway's reminder_series_stop, which cancels the row through the same path the rest of the product uses, so the
     office's undo offer comes back in the answer. Drawn for a series only (shell.js myTasks).
   */
+  /*
+    QA F57 (7 and 8 December 2026): "Press again to stop" lived on the button, and the reminders section is redrawn when it
+    loads (about 15 s after the rest) and on every refresh, so a second press two seconds later met a fresh button that knew
+    nothing: the row went back to "Stop repeating" with no word and the reminder kept firing. The acceptance prefers one press
+    with an Undo, and the office can undo this one (the cadence stays on the cancelled row, 1051), so it is ONE press now: the
+    series stops at once, and a toast that no redraw can remove offers Undo for eight seconds, which puts the series back
+    through task_state.
+  */
   for (const b of root.querySelectorAll('[data-bc-mystopseries]')) {
-    let armed = false
-    const label = b.textContent
     b.addEventListener('click', async () => {
       const id = b.dataset.bcMystopseries ?? ''
       if (id === '') return
-      if (!armed) {
-        armed = true
-        b.textContent = 'Press again to stop'
-        setTimeout(() => {
-          armed = false
-          if (b.isConnected) b.textContent = label
-        }, 6000)
-        return
-      }
-      const done = await attempt(
-        b,
-        'Stopping…',
-        () => act('reminder_series_stop', { p_task_id: id }),
-        'Stopped.',
-      )
-      armed = false
-      if (done === null) {
-        b.textContent = label
-        return
-      }
+      const title = (b.getAttribute('aria-label') ?? '').replace(/^Stop repeating:\s*/, '')
+      const done = await attempt(b, 'Stopping…', () => act('reminder_series_stop', { p_task_id: id }), 'Stopped.')
+      if (done === null) return
       await (ctx.refreshMyTasks?.() ?? ctx.refresh())
+      undoToast(title === '' ? 'Stopped repeating.' : `Stopped repeating “${title}”.`, async () => {
+        const back = await act('task_state', { p_task_id: id, p_state: 'todo' }).catch(() => null)
+        await (ctx.refreshMyTasks?.() ?? ctx.refresh())
+        return back !== null && back?.error === undefined
+      })
     })
   }
+}
+
+/* ------------------------------------------- confirming, and undoing (QA F57) --- */
+
+// A first press that asks for a second is remembered by what it would do, not by the button, so a redraw keeps it.
+const ARM_MS = 10_000
+const armedAt = new Map()
+const arm = (id) => armedAt.set(id, Date.now())
+const disarm = (id) => armedAt.delete(id)
+const isArmed = (id) => {
+  const at = armedAt.get(id)
+  if (at === undefined) return false
+  if (Date.now() - at > ARM_MS) {
+    armedAt.delete(id)
+    return false
+  }
+  return true
+}
+// Said to a screen reader as well as shown: a changed button label alone is not announced.
+const announce = (words) => {
+  let live = document.getElementById('bc-announce')
+  if (live === null) {
+    live = document.createElement('p')
+    live.id = 'bc-announce'
+    live.className = 'bcvh'
+    live.setAttribute('role', 'status')
+    live.setAttribute('aria-live', 'polite')
+    document.body.append(live)
+  }
+  live.textContent = ''
+  globalThis.setTimeout(() => {
+    live.textContent = words
+  }, 30)
+}
+/*
+  One toast at a time, on the body (outside everything a render replaces), with Undo. It says what happened, offers the one way
+  back, and goes after eight seconds; a failed undo says so rather than vanishing.
+*/
+export const undoToast = (words, undo, ms = 8000) => {
+  document.querySelector('.bcundotoast')?.remove()
+  const bar = document.createElement('div')
+  bar.className = 'bcundotoast'
+  bar.setAttribute('role', 'status')
+  bar.setAttribute('aria-live', 'polite')
+  const say = document.createElement('span')
+  say.textContent = words
+  const btn = document.createElement('button')
+  btn.type = 'button'
+  btn.className = 'bcbtn'
+  btn.textContent = 'Undo'
+  bar.append(say, btn)
+  document.body.append(bar)
+  const gone = globalThis.setTimeout(() => bar.remove(), ms)
+  btn.addEventListener('click', async () => {
+    globalThis.clearTimeout(gone)
+    btn.disabled = true
+    btn.textContent = 'Putting it back…'
+    const ok = await undo()
+    say.textContent = ok ? 'Put back.' : 'That could not be undone just now, so nothing changed. Try again in a moment.'
+    btn.remove()
+    globalThis.setTimeout(() => bar.remove(), 4000)
+  })
 }
 
 const showFieldError = (f, id, message) => {

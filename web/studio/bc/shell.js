@@ -3563,6 +3563,27 @@ const SURFACE = {
  * commitments, a person's private list and agent execution jobs are three
  * domains; relationships may connect them and their ownership does not merge.
  */
+/* QA F57: one clock for reminder times, the office's, named once. */
+const validZone = (z) => {
+  const s = String(z ?? '').trim()
+  if (s === '') return ''
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone: s })
+    return s
+  } catch {
+    return ''
+  }
+}
+const clockOf = (rows) => {
+  const zones = [...new Set(rows.map((t) => validZone(t.zone)).filter(Boolean))]
+  return zones.length === 1 ? zones[0] : ''
+}
+// "Europe/Athens" is said as "Athens time"; a zone with no city part is said as written.
+const zoneWords = (z) => {
+  const city = String(z).split('/').pop()?.replace(/_/g, ' ') ?? ''
+  return city === '' || city === z ? `${z} time` : `${city} time`
+}
+
 const myTasks = () => {
   /*
     THREE ANSWERS, AND THEY ARE NOT THE SAME ANSWER.
@@ -3604,14 +3625,27 @@ const myTasks = () => {
           'data-bc-mystopseries': String(t.id),
           'aria-label': `Stop repeating: ${t.title}`,
         })
-      : '<span></span>'
+      : /* nothing, not an empty cell: an extra child in the three-column row pushed Remove onto a second line (QA F57). */ ''
   const myMeta = (t) =>
     esc([bcMini.dueWords(t), typeof t.project === 'string' ? t.project : (t.project?.name ?? ''), t.repeats?.series === true ? 'repeats' : ''].filter(Boolean).join(' · '))
+  /*
+    QA F57: the chat confirmed "09:00 (Europe/Athens)" and this list said 07:00, because it printed the time in the browser's
+    zone. A reminder fires on the office's clock (migration 1157 sends it as `zone`), so it is written on that clock, and the
+    zone is named once, above the list. An office that does not send it yet keeps the browser's clock.
+  */
   const nextWords = (t) => {
     const at = new Date(t.remind_at ?? '')
+    const zone = validZone(t.zone)
     const when = Number.isNaN(at.getTime())
       ? ''
-      : at.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+      : at.toLocaleString('en-GB', {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+          ...(zone === '' ? {} : { timeZone: zone }),
+        })
     return esc(
       [when === '' ? '' : `next ${when}`, t.repeats?.every ? everyWords(t.repeats.every) : '', typeof t.project === 'string' ? t.project : (t.project?.name ?? '')]
         .filter(Boolean)
@@ -3751,7 +3785,9 @@ const myTasks = () => {
       seriesBelow.length === 0
         ? ''
         : `<h2 class="bcsubhead">Repeating reminders</h2>
-          <p class="bcpmeta bcprose bcgap-l">These come back on their own. Stop one here without waiting for it to fall due.</p>
+          <p class="bcpmeta bcprose bcgap-l">These come back on their own. Stop one here without waiting for it to fall due.${
+            clockOf(seriesBelow) === '' ? '' : ` Times are ${esc(zoneWords(clockOf(seriesBelow)))}, the clock they fire on.`
+          }</p>
           <div class="bclist" data-bc-series-list>${seriesBelow
             .map(
               (t) => `<div class="bcitem">

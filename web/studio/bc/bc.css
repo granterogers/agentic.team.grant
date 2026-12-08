@@ -1198,6 +1198,44 @@
   justify-content: center;
   margin-top: 2px;
 }
+/* QA F57: what a press just did, with the one way back. On the body, so no redraw takes it; above the phone's tab bar. */
+[data-experience='basecamp'] .bcundotoast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* max-content: centred at left 50%, a fixed box would otherwise shrink to the half of the screen right of its anchor. */
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--bc-border-subtle);
+  border-radius: 12px;
+  background: var(--bc-surface-raised, var(--bc-surface));
+  color: var(--bc-text-strong, var(--bc-text));
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+  font-size: 14px;
+}
+[data-experience='basecamp'] .bcundotoast .bcbtn { flex: none; min-height: 36px; }
+/* A repeating reminder on Today carries Stop repeating AND Remove: four children, so four columns. */
+[data-experience='basecamp'] .bcitem:has(> [data-bc-mystopseries]):has(> [data-bc-mytaskremove]) {
+  grid-template-columns: auto 1fr auto auto;
+}
+@media (max-width: 760px) {
+  [data-experience='basecamp'] .bcundotoast {
+    bottom: 96px;
+    left: 16px;
+    right: 16px;
+    width: auto;
+    max-width: none;
+    transform: none;
+    justify-content: space-between;
+  }
+  [data-experience='basecamp'] .bcundotoast .bcbtn { min-height: 44px; }
+}
 /* QA F31: chat hits gather under one heading after everything else, so a conversation never buries the thing searched for. */
 [data-experience='basecamp'] .bcresultgroup { margin-top: var(--bc-5, 24px); }
 [data-experience='basecamp'] .bcresulthead {
