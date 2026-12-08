@@ -211,7 +211,12 @@ export async function act(action, args = {}) {
       body.message ?? 'Sign in to keep this change.',
     )
   }
-  if (!r.ok) throw new Error(body.error ?? `The server returned ${r.status}`)
+  if (!r.ok) {
+    // The status rides on the error so a caller can tell "the office did not answer" (5xx) from a refusal (F27).
+    const failed = new Error(body.error ?? `The server returned ${r.status}`)
+    failed.status = r.status
+    throw failed
+  }
   if (body.result?.error) {
     // A typed refusal keeps its code so a page can speak for it (SOURCE_DISCONNECTED, 1010); the sentence stays the fallback.
     const refused = new Error(body.result.error)

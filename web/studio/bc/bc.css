@@ -1069,6 +1069,17 @@
   flex-wrap: wrap;
 }
 [data-experience='basecamp'] .bcskelwrap { display: block; }
+/* Each queued file's own line (F29): adding, added, or not added with Retry. */
+[data-experience='basecamp'] .bcuploads {
+  display: grid;
+  gap: var(--bc-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-experience='basecamp'] .bcuploads li { overflow-wrap: anywhere; }
+[data-experience='basecamp'] .bcuploads li.warn { color: var(--bc-danger); }
+[data-experience='basecamp'] .bcuploads .bcbtn { margin-inline-start: var(--bc-2); }
 
 /*
   A heading inside a tool surface — the same 18/24 semibold accent as a tool

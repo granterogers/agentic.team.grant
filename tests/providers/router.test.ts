@@ -587,22 +587,24 @@ describe('#127 — the order is measured, taken as given, and explained', () => 
   })
 
   /*
-    The kind is read from the job inside the query rather than passed in, so
-    nobody can pass the wrong one. Asserted on the statement itself because the
-    alternative — a second round trip to look the kind up — is the thing being
-    avoided, and it would be invisible from the result.
+    The kind is still read from the job rather than passed in, so nobody can pass the wrong one. Since QA F24 (8 December) it is
+    read in its own one-row statement (about a millisecond) so the ranking, which costs the database about half a second, can be
+    shared by every job of that kind. The ranking is asked for that kind by name.
   */
-  it('asks for the record of the job kind, in one statement', async () => {
+  it('asks for the record of the job kind, read from the job', async () => {
     const db = new FakeDb([model('first/one:free')])
     const { impl } = scripted([() => answered('first/one:free')])
     await new ProviderRouter(db, 'k', impl).complete({
       messages: MESSAGES,
       jobId: '11111111-1111-1111-1111-111111111111',
     })
+    const kind = db.calls('select j.kind from public.jobs j')
+    expect(kind).toHaveLength(1)
+    expect(kind[0]).toContain("'11111111-1111-1111-1111-111111111111'::uuid")
     const asked = db.calls('app.model_order(')
     expect(asked).toHaveLength(1)
-    expect(asked[0]).toContain('select j.kind from public.jobs j')
-    expect(asked[0]).toContain("'(unattributed)'")
+    // The fake has no such job, so the record's own name for unattributed calls is used.
+    expect(asked[0]).toContain("app.model_order('(unattributed)')")
   })
 })
 
@@ -615,9 +617,72 @@ describe('the ranked model list is read once per few seconds, not once per call 
     expect(db.calls('app.model_order(').length).toBe(1)
   })
 
-  it('a router reads its own ranking, so one router never answers for another', async () => {
+  it('F24: routers on the same database share one read per job kind', async () => {
     const db = new FakeDb([model('minimax/minimax-m3:free')])
     await new ProviderRouter(db, 'key', ok()).complete({ messages: MESSAGES })
+    await new ProviderRouter(db, 'key', ok()).complete({ messages: MESSAGES })
+    expect(db.calls('app.model_order(').length).toBe(1)
+  })
+
+  it('F24: jobs that start together share one read rather than all missing at once', async () => {
+    const db = new FakeDb([model('minimax/minimax-m3:free')])
+    await Promise.all(
+      [1, 2, 3].map((i) =>
+        new ProviderRouter(db, 'key', ok()).complete({
+          messages: MESSAGES,
+          jobId: `0000000${String(i)}-1111-1111-1111-111111111111`,
+        }),
+      ),
+    )
+    expect(db.calls('app.model_order(').length).toBe(1)
+  })
+
+  it('F24: another database never answers from this one, and a different kind reads its own', async () => {
+    const a = new FakeDb([model('minimax/minimax-m3:free')])
+    const b = new FakeDb([model('minimax/minimax-m3:free')])
+    await new ProviderRouter(a, 'key', ok()).complete({ messages: MESSAGES })
+    await new ProviderRouter(b, 'key', ok()).complete({ messages: MESSAGES })
+    expect(a.calls('app.model_order(').length).toBe(1)
+    expect(b.calls('app.model_order(').length).toBe(1)
+
+    class KindDb extends FakeDb {
+      override async execute(sql: string): Promise<SqlResult> {
+        if (sql.includes('select j.kind from public.jobs j'))
+          return { rows: [{ kind: sql.includes("'22222222") ? 'research' : 'office.instruction' }] }
+        return super.execute(sql)
+      }
+    }
+    const k = new KindDb([model('minimax/minimax-m3:free')])
+    await new ProviderRouter(k, 'key', ok()).complete({
+      messages: MESSAGES,
+      jobId: '22222222-1111-1111-1111-111111111111',
+    })
+    await new ProviderRouter(k, 'key', ok()).complete({
+      messages: MESSAGES,
+      jobId: '33333333-1111-1111-1111-111111111111',
+    })
+    const asked = k.calls('app.model_order(')
+    expect(asked).toHaveLength(2)
+    expect(asked.some((s) => s.includes("app.model_order('research')"))).toBe(true)
+    expect(asked.some((s) => s.includes("app.model_order('office.instruction')"))).toBe(true)
+  })
+
+  it('F24: a failed read is not kept, so the next call asks again', async () => {
+    let fail = true
+    class FlakyDb extends FakeDb {
+      override async execute(sql: string): Promise<SqlResult> {
+        if (sql.includes('app.model_order(') && fail) {
+          fail = false
+          this.statements.push(sql)
+          throw new Error('statement timeout')
+        }
+        return super.execute(sql)
+      }
+    }
+    const db = new FlakyDb([model('minimax/minimax-m3:free')])
+    await expect(
+      new ProviderRouter(db, 'key', ok()).complete({ messages: MESSAGES }),
+    ).rejects.toThrow()
     await new ProviderRouter(db, 'key', ok()).complete({ messages: MESSAGES })
     expect(db.calls('app.model_order(').length).toBe(2)
   })

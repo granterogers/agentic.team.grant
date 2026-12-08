@@ -457,6 +457,16 @@ export const EXTENDED: readonly Proof[] = [
       okRe: 'PASS 11-typed-project-turn',
     },
   ),
+  via(
+    'sql',
+    'ux-create-once',
+    1,
+    'migration 1150: one request makes one project however often it is sent; an exact duplicate name is numbered (QA F27)',
+    {
+      file: 'ux-be/12-create-once',
+      okRe: 'PASS 12-create-once',
+    },
+  ),
   via('sql', 'ux-mcp-tools', 1, 'MCP tools per office', {
     file: 'ux-be/03-mcp-tools',
     okRe: 'PASS 03',

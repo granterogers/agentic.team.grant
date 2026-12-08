@@ -16882,7 +16882,32 @@ async function live() {
     render()
     return
   }
+  /*
+    THE OFFICE DID NOT ANSWER THE FIRST READ (QA F35, 7 December). Starting the office's reads here tried the arrival address
+    against an empty project list, so `/p/<slug>` resolved to nothing and "/" was written: a reload during a slow moment lost the
+    person's place. Now the address and its pending second attempt are kept, the strip says the office did not answer (with Try
+    again), and the read is asked again by itself a few times. `refresh` starts the office's reads once it answers, and that is
+    where the arrival address is tried, against the real list.
+  */
+  if (source.state === 'unreachable') {
+    render()
+    scheduleFirstReadRetry()
+    return
+  }
   await startOfficeReads(token)
+}
+
+/* The first read is asked again 6, 12 and 24 seconds after it fails, until the office answers or a person presses Try again. */
+let firstReadRetries = 0
+function scheduleFirstReadRetry() {
+  if (firstReadRetries >= 3) return
+  const wait = 6000 * 2 ** firstReadRetries
+  firstReadRetries += 1
+  setTimeout(async () => {
+    if (officeStarted || source.state !== 'unreachable') return
+    await refresh()
+    if (!officeStarted && source.state === 'unreachable') scheduleFirstReadRetry()
+  }, wait)
 }
 
 async function startOfficeReads(token) {

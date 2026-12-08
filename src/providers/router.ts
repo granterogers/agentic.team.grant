@@ -132,8 +132,24 @@ export const DEFAULT_CHAIN_BUDGET_MS = 100_000
 /** Below this a fresh attempt could not finish, so the chain stops rather than start one it must abort at once. */
 const MIN_ATTEMPT_MS = 1_000
 
-/** How long one job's ranked model list is reused before it is read again (see loadAllowList). */
+/** How long one job KIND's ranked model list is reused before it is read again (see loadAllowList). */
 const ALLOW_LIST_TTL_MS = 15_000
+
+type AllowList = { provider: ProviderRow; models: AllowedModel[]; why: Map<string, string> }
+
+/*
+  The ranked list per job KIND, shared by every router on the same database connection (QA F24, 8 December 2026). It was kept per
+  router and per job, so each new job, and each specialist a lead convened, read `app.model_order` afresh: about half a second of
+  the database's CPU each time, and the record it reads is a whole-history aggregate. Eight turns with three specialists each made
+  dozens of those reads in a few minutes, on the same small instance that answers the page, and the page's own reads ran into their
+  eight-second limit (the 502s). The ranking depends only on the kind, so one read per kind per TTL serves them all. Keyed by the
+  executor (a WeakMap), so two databases, or two tests with two fakes, never answer each other. The PROMISE is kept, so jobs that
+  start together share one read rather than all missing at once; a failed read is forgotten at once.
+*/
+const ORDER_BY_KIND = new WeakMap<
+  SqlExecutor,
+  Map<string, { at: number; value: Promise<AllowList> }>
+>()
 
 export interface RouterOptions {
   /** Per-request deadline. Injectable so tests need not wait. */
@@ -250,14 +266,8 @@ interface ProviderRow {
 export const DEFAULT_MAX_ATTEMPTS = 4
 
 export class ProviderRouter {
-  /* The ranked list per job, kept for ALLOW_LIST_TTL_MS (see loadAllowList). Per router, so one router's reads never answer another's. */
-  private readonly allowListCache = new Map<
-    string,
-    {
-      at: number
-      value: { provider: ProviderRow; models: AllowedModel[]; why: Map<string, string> }
-    }
-  >()
+  /* Each job's kind, read once: the ranked list itself is shared per kind (ORDER_BY_KIND). */
+  private readonly kindOfJob = new Map<string, string>()
   private readonly maxAttempts: number
   private readonly requestTimeoutMs: number
   private readonly chainBudgetMs: number
@@ -309,33 +319,48 @@ export class ProviderRouter {
     the live database, and a job makes several model calls, each of which read it again: a 71-second instruction spent about 40 seconds
     in those reads, and the model itself took 11. A call a few seconds later sees the same ranking, so the read is kept for 15 seconds,
     the same job only. Availability is still a measured, expiring fact: a model that fails is passed over by the fallback loop, and the
-    next read after 15 seconds sees its new state.
+    next read after 15 seconds sees its new state. Since 8 December the read is shared per job KIND (ORDER_BY_KIND, QA F24).
   */
-  private async loadAllowList(
-    jobId?: string,
-  ): Promise<{ provider: ProviderRow; models: AllowedModel[]; why: Map<string, string> }> {
-    const key = jobId ?? ''
-    const hit = this.allowListCache.get(key)
+  private async loadAllowList(jobId?: string): Promise<AllowList> {
+    const kind = await this.kindOf(jobId)
+    let byKind = ORDER_BY_KIND.get(this.db)
+    if (byKind === undefined) {
+      byKind = new Map()
+      ORDER_BY_KIND.set(this.db, byKind)
+    }
+    const hit = byKind.get(kind)
     if (hit !== undefined && Date.now() - hit.at < ALLOW_LIST_TTL_MS) return hit.value
-    const value = await this.readAllowList(jobId)
-    this.allowListCache.set(key, { at: Date.now(), value })
+    const value = this.readAllowList(kind)
+    const kept = byKind
+    kept.set(kind, { at: Date.now(), value })
+    value.catch(() => {
+      if (kept.get(kind)?.value === value) kept.delete(kind)
+    })
     return value
   }
 
-  private async readAllowList(
-    jobId?: string,
-  ): Promise<{ provider: ProviderRow; models: AllowedModel[]; why: Map<string, string> }> {
+  private async kindOf(jobId?: string): Promise<string> {
+    if (jobId === undefined || jobId === '') return '(unattributed)'
+    const known = this.kindOfJob.get(jobId)
+    if (known !== undefined) return known
     // raw-sql[2]: keyed by the claimed job; it reads one column (the kind) of the job the caller holds.
-    const forJob =
-      jobId === undefined || jobId === ''
-        ? `'(unattributed)'`
-        : `coalesce((select j.kind from public.jobs j where j.job_id = '${jobId.replace(/'/g, "''")}'::uuid), '(unattributed)')`
+    const { rows } = await this.db.execute(
+      `select coalesce((select j.kind from public.jobs j where j.job_id = '${jobId.replace(/'/g, "''")}'::uuid), '(unattributed)') as kind`,
+    )
+    const kind =
+      typeof rows[0]?.kind === 'string' && rows[0].kind !== '' ? rows[0].kind : '(unattributed)'
+    this.kindOfJob.set(jobId, kind)
+    return kind
+  }
+
+  private async readAllowList(kind: string): Promise<AllowList> {
+    // raw-sql[2]: no office row is read; the ranking is the registry's, per job kind.
     const { rows } = await this.db.execute(`
       select o.provider, o.model_id, o.pricing_prompt, o.pricing_completion,
              o.base_url, o.secret_ref::text as secret_ref, o.standing, o.why,
              p.free_only,
              p.max_price_prompt, p.max_price_completion, p.max_cost_per_call_usd
-      from app.model_order(${forJob}) o
+      from app.model_order('${kind.replace(/'/g, "''")}') o
       join public.providers p on p.provider = o.provider
     `)
     if (rows.length === 0) throw new NoUsableModelError()

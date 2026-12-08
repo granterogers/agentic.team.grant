@@ -1277,7 +1277,12 @@ const wireDocsWorkspace = (root) => {
       const f = form()
       if (f === null) return
       f.reset()
-      f.hidden = true
+      // Cancel lets go of the lines that are finished with (failed, added); a file still being added keeps its line.
+      for (let i = uploads.length - 1; i >= 0; i -= 1) {
+        if (uploads[i].state === 'failed' || uploads[i].state === 'added') uploads.splice(i, 1)
+      }
+      drawUploads(root)
+      f.hidden = uploads.every((u) => u.project !== ctx.state?.project)
       root.querySelector('[data-bc-upload]')?.focus()
     })
   }
@@ -1296,25 +1301,110 @@ const wireDocsWorkspace = (root) => {
         showFieldError(f, 'bc-upload-file', 'This browser is read-only — sign in to add a file.')
         return
       }
-      const done = await attempt(
-        b,
-        'Adding…',
-        async () => {
-          const base64 = await asBase64(file)
-          return act('document_upload', {
-            p_project_id: ctx.projects().find((x) => x.slug === ctx.state.project)?.id,
-            p_name: file.name,
-            p_base64: base64,
-          })
-        },
-        'Added to the project.',
-      )
-      if (done !== null) {
-        f.reset()
-        f.hidden = true
-        await ctx.refresh()
-      }
+      /*
+        EACH FILE IS QUEUED AND SAYS ITS OWN RESULT (F29, QA handoff 7 December 2026). Three files added 8 s apart: two
+        hit a 502 after 29 s, the panel said "Adding…" for 50 s, and they were gone with no word. The sentence was
+        written beside a button a redraw had already replaced. Now the file is taken from the field at once (so the
+        next one can be chosen), queued, and listed in the form by name: adding, added, or "was not added" with
+        Retry, which still holds the file. The list is drawn again after every redraw, so it cannot be lost to one.
+      */
+      queueUpload(file, ctx.state.project)
+      f.reset()
+      drawUploads(root)
     })
+  }
+  drawUploads(root)
+}
+
+/*
+  The upload queue (F29). Module state, because a redraw replaces every form and the queue must outlive it. One upload at
+  a time: three at once is what met the 502s, and each waits its turn with its own line.
+*/
+const uploads = []
+let uploading = false
+let uploadSeq = 0
+function queueUpload(file, project) {
+  uploadSeq += 1
+  uploads.push({ id: `u${uploadSeq}`, file, project, state: 'waiting', why: '' })
+  void runUploads()
+}
+async function runUploads() {
+  if (uploading) return
+  uploading = true
+  let added = false
+  try {
+    for (;;) {
+      const u = uploads.find((x) => x.state === 'waiting')
+      if (u === undefined) break
+      u.state = 'adding'
+      drawUploads(document)
+      try {
+        const base64 = await asBase64(u.file)
+        await act('document_upload', {
+          p_project_id: ctx.projects().find((x) => x.slug === u.project)?.id,
+          p_name: u.file.name,
+          p_base64: base64,
+        })
+        u.state = 'added'
+        added = true
+      } catch (error) {
+        u.state = 'failed'
+        u.why = error instanceof Error ? error.message : String(error)
+      }
+      drawUploads(document)
+    }
+  } finally {
+    uploading = false
+  }
+  if (added) {
+    await ctx.refresh()
+    // An added file is listed once on the page; its line in the form goes after the read that shows it.
+    for (let i = uploads.length - 1; i >= 0; i -= 1) if (uploads[i].state === 'added') uploads.splice(i, 1)
+    drawUploads(document)
+  }
+}
+function drawUploads(scope) {
+  const here = uploads.filter((u) => u.project === ctx.state?.project)
+  for (const f of scope.querySelectorAll('[data-bc-uploadform]')) {
+    let list = f.querySelector('[data-bc-uploadstatus]')
+    if (here.length === 0) {
+      list?.remove()
+      continue
+    }
+    f.hidden = false
+    if (list === null) {
+      list = document.createElement('ul')
+      list.className = 'bcuploads t-meta'
+      list.setAttribute('data-bc-uploadstatus', '')
+      list.setAttribute('aria-live', 'polite')
+      f.append(list)
+    }
+    list.innerHTML = here
+      .map((u) => {
+        const name = esc(u.file.name)
+        if (u.state === 'failed') {
+          return `<li class="warn">“${name}” was not added: ${esc(u.why)} ${button('Retry', { 'data-bc-uploadretry': u.id })} ${button('Remove', { 'data-bc-uploaddrop': u.id })}</li>`
+        }
+        const said = u.state === 'added' ? 'added.' : u.state === 'adding' ? 'adding…' : 'waiting its turn.'
+        return `<li>“${name}” ${said}</li>`
+      })
+      .join('')
+    // Assigned, not added: the list is redrawn often and one handler is all it may ever hold.
+    list.onclick = (e) => {
+      const pressed = e.target?.closest?.('[data-bc-uploadretry], [data-bc-uploaddrop]')
+      if (pressed === null || pressed === undefined) return
+      e.preventDefault()
+      const id = pressed.dataset.bcUploadretry ?? pressed.dataset.bcUploaddrop
+      const u = uploads.find((x) => x.id === id)
+      if (u === undefined) return
+      if (pressed.hasAttribute('data-bc-uploaddrop')) uploads.splice(uploads.indexOf(u), 1)
+      else {
+        u.state = 'waiting'
+        u.why = ''
+        void runUploads()
+      }
+      drawUploads(document)
+    }
   }
 }
 
@@ -2842,6 +2932,10 @@ const form = (el, root) => {
   here, by form, and put back after every draw. A form closed by Cancel or by a save is forgotten.
 */
 const openForms = new Map()
+// Task saves still out, by form (F28): the page is read again once, when the last of them has come back.
+const pendingTasks = new Map()
+// The last sentence each task form said (F28). Put back after every draw, so a redraw cannot swallow "was not added".
+const formNotes = new Map()
 const formKey = (f) =>
   `${String(ctx.state?.project ?? '')}|${f.matches('[data-bc-listform]') ? 'list' : `task:${f.dataset.bcTaskform ?? ''}`}`
 const keepOpenForms = (root) => {
@@ -2862,9 +2956,13 @@ const keepOpenForms = (root) => {
         }
       }
     }
+    const note = formNotes.get(key)
+    const saveButton = f.querySelector('[data-bc-tasksave]')
+    if (note !== undefined && saveButton !== null && !f.hidden) say(saveButton, note.text, note.tone)
     const remember = () => {
       if (f.hidden) {
         openForms.delete(key)
+        formNotes.delete(key)
         return
       }
       const values = {}
@@ -2958,10 +3056,34 @@ const wireTasks = (root) => {
         ctx.render()
         return
       }
-      const done = await attempt(
-        b,
-        'Adding…',
-        async () => {
+      /*
+        EVERY PRESS SENDS ITS OWN VALUES, AND THE FORM IS READY FOR THE NEXT ONE AT ONCE (F28, QA handoff 7 December 2026).
+
+        Five tasks added 1.6 s apart saved three: the button was disabled while a save was out, so the next press did
+        nothing; the fields were cleared only when the save came back, which wiped what had been typed since; and the
+        open-form memory above was never told about that clearing (setting .value fires no input event), so the next
+        redraw put the lost task's date back and the following task was saved with it.
+
+        Now the values are taken, the fields are emptied and the memory is told, all before anything is sent, and the
+        button stays usable. Each save says its own result beside the button, by name. A save that fails puts its text
+        back in the form when the form is empty, so nothing typed is lost; one that succeeds is noted with Undo. The page
+        is read again once the last save in flight has come back, and the open form survives that redraw.
+      */
+      const ptKey = formKey(f)
+      for (const i of f.querySelectorAll('input')) i.value = ''
+      const whoField = f.querySelector(`#bc-task-who-${key}`)
+      if (whoField instanceof HTMLSelectElement) whoField.value = ''
+      f.dispatchEvent(new Event('input', { bubbles: true }))
+      f.querySelector(`#${titleField}`)?.focus()
+      pendingTasks.set(ptKey, (pendingTasks.get(ptKey) ?? 0) + 1)
+      const waiting = pendingTasks.get(ptKey) ?? 1
+      say(b, waiting > 1 ? `Adding ${waiting} tasks…` : `Adding “${title}”…`)
+      const findButton = () =>
+        b.isConnected
+          ? b
+          : (root.querySelector(`[data-bc-taskform="${CSS.escape(key)}"] [data-bc-tasksave]`) ?? b)
+      try {
+        await (async () => {
           const made = await act('task_add', {
             p_project: ctx.state.project,
             p_title: title,
@@ -2984,14 +3106,43 @@ const wireTasks = (root) => {
             await act('task_update', { p_task_id: id, p_parent: key })
           }
           return made
-        },
-        'Added.',
-      )
-      if (done !== null) {
-        for (const i of f.querySelectorAll('input')) i.value = ''
-        f.hidden = true
-        await ctx.refresh()
+        })()
+        formNotes.set(ptKey, { text: `Added “${title}”.`, tone: '' })
+        say(findButton(), `Added “${title}”.`)
         undoBar.note(`Added “${title}”.`)
+      } catch (error) {
+        const why = error instanceof Error ? error.message : String(error)
+        // The form now on screen (a redraw may have replaced the one pressed). Its text is put back only when it is empty.
+        const now = root.querySelector(`[data-bc-taskform="${CSS.escape(key)}"]`) ?? f
+        const titleNow = now.querySelector(`#${titleField}`)
+        if (titleNow instanceof HTMLInputElement && titleNow.value.trim() === '') {
+          now.hidden = false
+          titleNow.value = title
+          const dueNow = now.querySelector(`#bc-task-due-${key}`)
+          if (dueNow instanceof HTMLInputElement) dueNow.value = due
+          const whoNow = now.querySelector(`#bc-task-who-${key}`)
+          if (whoNow instanceof HTMLInputElement || whoNow instanceof HTMLSelectElement) whoNow.value = who
+          now.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+        formNotes.set(ptKey, { text: `“${title}” was not added: ${why}`, tone: 'warn' })
+        say(findButton(), `“${title}” was not added: ${why}`, 'warn')
+      } finally {
+        const left = (pendingTasks.get(ptKey) ?? 1) - 1
+        if (left > 0) pendingTasks.set(ptKey, left)
+        else pendingTasks.delete(ptKey)
+        if (left === 0) {
+          /*
+            The last save is back. A form nobody has started typing in again closes, as it always did after a save (and
+            reopens empty); one holding a new title, or a refused one put back, stays open with its text.
+          */
+          const now = root.querySelector(`[data-bc-taskform="${CSS.escape(key)}"]`) ?? f
+          const typedNow = String(now.querySelector(`#${titleField}`)?.value ?? '').trim()
+          if (typedNow === '' && formNotes.get(ptKey)?.tone !== 'warn') {
+            now.hidden = true
+            openForms.delete(ptKey)
+          }
+          await ctx.refresh()
+        }
       }
     })
   }

@@ -33,6 +33,7 @@ import { source } from '../data.js'
 import { bounded } from '../net.js'
 import * as session from '../session.js'
 import { signOut } from '../signout.js'
+import { createProjectOnce, newRequestId } from './create-once.js'
 import { esc } from './parts.js'
 
 /*
@@ -580,6 +581,9 @@ function wireProject(root) {
     const input = f.querySelector('input[name=name]')
     const go = f.querySelector('[data-bc-newproject-go]')
     let confirmed = ''
+    // One request id per typed name (F22, F27): a press after a timeout finds the project the first press made.
+    let request = ''
+    let inflight = false
     f.querySelector('[data-bc-newproject-cancel]')?.addEventListener('click', () => {
       f.hidden = true
       root.querySelector('[data-bc-newproject-open]')?.setAttribute('aria-expanded', 'false')
@@ -587,10 +591,13 @@ function wireProject(root) {
     })
     input?.addEventListener('input', () => {
       confirmed = ''
+      request = ''
       if (go !== null) go.textContent = 'Create project'
     })
     f.addEventListener('submit', async (e) => {
       e.preventDefault()
+      // A second press (or Enter) while the first is out is the same request; it is not sent again.
+      if (inflight) return
       const name = String(input?.value ?? '').trim()
       if (name === '') {
         say(said, 'A project needs a name.')
@@ -606,18 +613,25 @@ function wireProject(root) {
         a person with nothing connected has nothing else to name. Connecting Drive, Notion or a notebook is a later
         step in the project's own settings. A near match comes back as a question instead of a project.
       */
-      const made = await attempt(
-        go,
-        'Creating…',
-        () =>
-          act('create_project', {
-            p_name: name,
-            p_connector: 'upload',
-            p_ref: `direct-upload:${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48)}`,
-            ...(confirmed === name ? { p_force: true } : {}),
-          }),
-        (r) => (r?.candidates?.length ? '' : 'Created.'),
-      )
+      if (request === '') request = newRequestId()
+      inflight = true
+      let made = null
+      try {
+        made = await attempt(
+          go,
+          'Creating…',
+          () => createProjectOnce(act, { name, request, force: confirmed === name }),
+          (r) => (r?.candidates?.length ? '' : r?.repeat ? 'Already made. Opening it.' : 'Created.'),
+        )
+      } finally {
+        inflight = false
+      }
+      if (made === null) {
+        // The typed name stays; the force does not, so the next press asks about near matches again instead of forcing.
+        confirmed = ''
+        if (go !== null) go.textContent = 'Create project'
+        return
+      }
       if (made?.candidates?.length) {
         confirmed = name
         if (go !== null) go.textContent = 'Create it anyway'
@@ -628,6 +642,7 @@ function wireProject(root) {
         return
       }
       if (made?.slug) {
+        request = ''
         await ctxRef?.refresh?.()
         ctxRef?.goAnywhere?.(`/p/${made.slug}`)
       }
