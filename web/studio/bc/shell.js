@@ -53,6 +53,7 @@ import * as account from './account.js'
 import { breadcrumb, button, empty, errorState, esc, input, skeleton, status, tool } from './parts.js'
 import * as activity from './activity.js'
 import { driveFolder } from './drivefolder.js'
+import { everyWords } from './every.js'
 
 /*
   What app.js hands us at boot. Set once; never reassigned, so a stale
@@ -3610,7 +3611,7 @@ const myTasks = () => {
       ? ''
       : at.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
     return esc(
-      [when === '' ? '' : `next ${when}`, t.repeats?.every ? `every ${String(t.repeats.every)}` : '', typeof t.project === 'string' ? t.project : (t.project?.name ?? '')]
+      [when === '' ? '' : `next ${when}`, t.repeats?.every ? everyWords(t.repeats.every) : '', typeof t.project === 'string' ? t.project : (t.project?.name ?? '')]
         .filter(Boolean)
         .join(' · '),
     )
