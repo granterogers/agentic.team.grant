@@ -459,7 +459,29 @@ export function readTeaching(instruction: string, alreadyAPreference = false): T
     return null
   }
 
-  if (standing || asked || takingItBack || (alreadyAPreference && !JUST_THIS_ONCE.test(text))) {
+  /*
+    "I PREFER MORNING MEETINGS." IS A PREFERENCE, WHOEVER ELSE READS IT (QA 7 December 2026, F45).
+
+    The meaning reader did not call it one, so it reached the model, which answered with a meeting time nobody gave and
+    the coherence gate rightly refused the reply: the person got nothing back. One short sentence that opens "I prefer"
+    or "my preference is" says it is about how things should go, so it is a preference here too ("I would rather ..." is
+    still left to the meaning reader; teaching-semantic.test.ts holds that). Unmarked:
+    it is OFFERED, never stored (#290), and a question or a longer message is left to the readers that judge meaning.
+  */
+  const prefers =
+    !alreadyAPreference &&
+    text.length <= 160 &&
+    !/[?\n]/.test(text) &&
+    firstSentence(text).length >= text.replace(/[.!\s]+$/, '').length &&
+    /^\s*(?:(?:i|we)\s+(?:(?:really|much|generally|usually|do)\s+)?prefer\b|my\s+preference\s+is\b)/i.test(
+      text,
+    )
+  if (
+    standing ||
+    asked ||
+    takingItBack ||
+    ((alreadyAPreference || prefers) && !JUST_THIS_ONCE.test(text))
+  ) {
     const body =
       carrier?.kind === 'rule' && !takingItBack ? firstSentence(ruleText) : firstSentence(text)
     if (body.length < 8 || body.length > 280) return null

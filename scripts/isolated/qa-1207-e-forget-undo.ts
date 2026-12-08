@@ -83,20 +83,23 @@ const exists = async (id: string) =>
   ) === 1
 
 // ---- F45 ---------------------------------------------------------------------------------------------------------
-await turn('f45', 'I prefer morning meetings.', '30 seconds')
-const offer = await one(
-  `select app.propose_standing_rule(${lit(office)}::uuid, ${lit(`I prefer morning meetings ${run}.`)}, 'global', null, null, null, '{}'::jsonb) as r`,
-)
-const offered = (typeof offer.r === 'string' ? JSON.parse(offer.r) : offer.r) as {
-  suggestion_id?: string
-}
+const prefers = `I prefer morning meetings ${run}.`
+const offeredReply = await replyOf(await turn('f45', prefers, '30 seconds'))
 check(
-  'F45 setup: the preference was offered',
-  typeof offered.suggestion_id === 'string',
-  JSON.stringify(offer.r),
+  'F45 "I prefer ..." is answered in code with the offer, never left to the model (which invented a time live)',
+  offeredReply.startsWith('I have not changed anything, but I could make that a standing rule'),
+  offeredReply,
 )
-await db.execute(`update public.inbound_commands set instruction = ${lit(`I prefer morning meetings ${run}.`)}
-                   where dedupe_key = ${lit(`teamhq:fu:${run}.1`)}`)
+const offer = await one(
+  `select suggestion_id::text as suggestion_id from public.suggestions
+    where office_id = ${lit(office)}::uuid and kind = 'standing_rule' and state = 'open' and body = ${lit(prefers)}`,
+)
+const offered = { suggestion_id: offer?.suggestion_id as string | undefined }
+check(
+  'F45 setup: the preference was offered in Requests',
+  typeof offered.suggestion_id === 'string',
+  JSON.stringify(offer ?? null),
+)
 const forgot = await replyOf(await turn('f45', 'Forget that.'))
 check(
   'F45 "Forget that." confirms what was forgotten',

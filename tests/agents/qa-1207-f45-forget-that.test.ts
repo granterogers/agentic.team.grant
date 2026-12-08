@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { forgottenReply, restated, whatThatWas } from '../../src/agents/forget-just-said.ts'
+import { readTeaching } from '../../src/agents/teaching.ts'
 
 /*
   QA 7 December 2026, F45: "I prefer morning meetings." then "Forget that." was answered by the stop reader ("Nothing
@@ -61,5 +62,21 @@ describe('F45: "Forget that" after a preference is about the preference', () => 
     expect(forget).toBeGreaterThan(0)
     expect(forget).toBeLessThan(stop)
     expect(code.slice(stop, stop + 200)).toContain('forgettingThat !== null')
+  })
+})
+
+describe('F45: a one-sentence "I prefer ..." is offered in code, not left to the model', () => {
+  it('reads as an unmarked lesson, so the office offers it without a model reply (live, the model invented "9:00")', () => {
+    expect(readTeaching('I prefer morning meetings.')).toMatchObject({
+      kind: 'lesson',
+      marked: false,
+    })
+    expect(readTeaching('We generally prefer short replies.')).toMatchObject({ kind: 'lesson' })
+  })
+
+  it('a question, a second sentence, or "just this once" is not taken as a standing preference', () => {
+    expect(readTeaching('I prefer morning meetings, can you book one?')).toBeNull()
+    expect(readTeaching('I prefer morning meetings. Book one for Tuesday.')).toBeNull()
+    expect(readTeaching('I prefer a short reply just this once.')).toBeNull()
   })
 })

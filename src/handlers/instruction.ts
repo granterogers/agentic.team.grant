@@ -4901,7 +4901,22 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         sentence found it. The question is whether he said anything ELSE, not
         whether that something else was an action.
       */
-      const ruleWasAllHeSaid = understood.surviving.every((r) => r.kind === 'preference')
+      /*
+        Or the rule IS the whole message, whatever the meaning reader filed it as (QA F45): "I prefer morning meetings."
+        was offered and then not said, and the model answered instead with a time nobody gave.
+      */
+      const sameWords = (a: string, b: string): boolean =>
+        a
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim() ===
+        b
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim()
+      const ruleWasAllHeSaid =
+        understood.surviving.every((r) => r.kind === 'preference') ||
+        (teaching !== null && teaching.kind === 'lesson' && sameWords(teaching.body, turn.kept))
       /*
         An OFFER is also a complete turn when the rule was all he said. The
         sentence says nothing was changed, which is true, and names where to
