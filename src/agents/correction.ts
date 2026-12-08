@@ -177,8 +177,26 @@ export function readCorrection(instruction: string, hadAnswer: boolean): Correct
     return null
   }
 
+  /*
+    ONLY A CORRECTION THAT SAYS IT LASTS IS OFFERED AS A RULE (QA 7 December 2026, F46).
+
+    "No, draft only. Don't send anything." was offered back as "From now on, draft only. Don't send anything." and "No,
+    I meant the bakery project, not the café." as "From now on, i meant the bakery project, not the café." Both were
+    about the answer in front of him, and both sat in Settings › Requests as standing rules he never stated. A
+    correction is applied to that answer; it becomes an offer only when his own words say it lasts.
+  */
+  if (!LASTING.test(said)) return null
+  because.push('it says it lasts')
+
   return { fragment, rule: asRule(fragment), because }
 }
+
+/*
+  The words that make a correction about every answer rather than this one. "Stop sending me ..." names a habit the
+  office has, so stopping it is lasting by its own grammar; "don't send anything" is not, and is applied to this turn.
+*/
+const LASTING =
+  /\b(?:always|never|from\s+now\s+on|every\s+time|each\s+time|whenever|in\s+(?:the\s+)?future|going\s+forward|ever\s+again|(?:do\s*n[o'’]?t|do\s+not)\s+ever|any\s*more|no\s+longer|by\s+default|as\s+a\s+rule|from\s+here\s+on)\b|^\s*(?:please\s+)?stop\s+\w+ing\b/i
 
 /*
   His words, framed as a standing instruction.

@@ -487,10 +487,26 @@ export const EXTENDED: readonly Proof[] = [
       okRe: 'PASS 14-said-earlier-today',
     },
   ),
+  via(
+    'sql',
+    'ux-stop-is-a-stop',
+    1,
+    'migration 1154: "Stop." cancels the request still queued in that chat at once and says so, turn_status calls it stopped, and another chat, a rule about updates and a stop with nothing running are left alone (QA F55)',
+    {
+      file: 'ux-be/15-stop-is-a-stop',
+      okRe: 'PASS 15-stop-is-a-stop',
+    },
+  ),
   p(
     'qa-1207-f39-earlier',
     7,
     '"what did I tell you … today" answered "no record" over a turn in the same chat is answered from the chat’s record, once, with its time, and is not taken as a request to send; a thread with nothing earlier never invents one (QA F39)',
+    { timeoutS: 300 },
+  ),
+  p(
+    'qa-1207-e-forget-undo',
+    12,
+    '"Forget that." after a preference forgets it and declines its offer instead of running the stop; "Undo the last thing you did." / "Take it back." take back the to-do this chat just made, leave older and changed ones alone, and say when there is nothing to undo (QA F45 F47 F49)',
     { timeoutS: 300 },
   ),
   p(

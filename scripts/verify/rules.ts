@@ -67,7 +67,8 @@ console.log(`\nverify:rules — ${run}\n`)
  * ------------------------------------------------------------------ */
 console.log('the reader')
 
-const said = 'no, at the end of the message, not after every bullet'
+// F46: only a correction that says it lasts is offered as a rule.
+const said = 'no, from now on at the end of the message, not after every bullet'
 const correction = readCorrection(said, true)
 check(
   'a correction after an answer is recognised',

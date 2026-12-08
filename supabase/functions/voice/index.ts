@@ -566,6 +566,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
   }
   if (commandId === undefined) return json({ error: 'could not record what you said' }, 503)
 
+  // 1b. A bare "stop" stops this chat's queued or running turn now, instead of queueing behind it (1154, QA F55). The
+  //     canonical layer decides whether it is a stop and does the stopping; null means it is not one.
+  const stopped = (await rpc('stop_if_asked', { p_office: office, p_command_id: commandId }).catch(
+    () => null,
+  )) as { speak?: string; kind?: string } | null
+  if (stopped !== null && typeof stopped.speak === 'string' && stopped.speak !== '') {
+    return json({ speak: stopped.speak, did: 'answered', command_id: commandId })
+  }
+
   // 2. Ask the canonical layer whether this is answerable. The decision is
   //    there, not here.
   const answer = (await rpc('voice_answer', { p_office: office, p_command_id: commandId })) as {

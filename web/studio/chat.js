@@ -1018,6 +1018,17 @@ export async function follow(slug, job, token, onState) {
         st = null
       }
       if (st === null || typeof st.state !== 'string') continue
+      // F55: a turn stopped from this chat says so where it was waiting, and nothing more is followed (1154).
+      if (st.state === 'stopped') {
+        settledJobs.add(job)
+        const prev = existing()
+        upsert({
+          id: `turn-stopped-${job}`, from: 'the-office', at: prev?.at ?? new Date(serverNow()).toISOString(), job,
+          text: 'Stopped, as you asked. Nothing more will be done on this request.',
+          pending: false, bad: false, waiting: null, inflight: true, command: prev?.command,
+        })
+        return
+      }
       if (st.state === 'done' || st.state === 'failed') {
         settledJobs.add(job)
         // What the work changed is re-read at once (F07); the answer is waited for below, a little longer if need be.

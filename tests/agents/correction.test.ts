@@ -10,15 +10,20 @@ import { describe, expect, it } from 'vitest'
 import { readCorrection } from '../../src/agents/correction.ts'
 
 describe('what is a correction', () => {
-  it('reads the example from the issue', () => {
-    const c = readCorrection('no, at the end of the message, not after every bullet', true)
+  it('reads the example from the issue, once it says it lasts (F46)', () => {
+    const c = readCorrection(
+      'no, every time put it at the end of the message, not after every bullet',
+      true,
+    )
     expect(c).not.toBeNull()
-    expect(c?.fragment).toBe('at the end of the message, not after every bullet')
-    expect(c?.rule).toBe('From now on, at the end of the message, not after every bullet.')
+    expect(c?.fragment).toBe('every time put it at the end of the message, not after every bullet')
+    expect(c?.rule).toBe(
+      'From now on, every time put it at the end of the message, not after every bullet.',
+    )
   })
 
   it('reads one that contrasts without opening with a rejection', () => {
-    const c = readCorrection('put it at the end rather than after every bullet', true)
+    const c = readCorrection('always put it at the end rather than after every bullet', true)
     expect(c?.rule).toContain('rather than')
   })
 
@@ -59,7 +64,7 @@ describe('what is not', () => {
       back into one number without a test going red.
     */
     const long =
-      'tell me which of these can be done this week rather than next, and why the rest cannot, with owners against each one'
+      'always tell me which of these can be done this week rather than next, and why the rest cannot, with owners against each one'
     expect(long.length).toBeGreaterThan(90)
     expect(readCorrection(long, true)).toBeNull()
     expect(readCorrection(`no, ${long}`, true)).not.toBeNull()
@@ -77,18 +82,18 @@ describe('what is not', () => {
 
 describe('behavioural remediation 2026-09-24: a negating correction keeps its negation', () => {
   it.each([
-    ["Don't use bullet points", "From now on, don't use bullet points."],
+    ["Don't ever use bullet points", "From now on, don't ever use bullet points."],
     ['Stop sending me updates every hour', 'From now on, stop sending me updates every hour.'],
     [
-      "please don't put a summary at the top",
-      "From now on, please don't put a summary at the top.",
+      "please don't put a summary at the top in future",
+      "From now on, please don't put a summary at the top in future.",
     ],
   ])('%s', (said, rule) => {
     expect(readCorrection(said, true)?.rule).toBe(rule)
   })
 
   it('NEGATIVE CONTROL: the drafted rule never loses the "not" it was given', () => {
-    for (const said of ["Don't use bullet points", 'Stop sending me updates every hour']) {
+    for (const said of ["Don't ever use bullet points", 'Stop sending me updates every hour']) {
       expect(readCorrection(said, true)?.rule ?? '').toMatch(/\b(?:don't|stop)\b/i)
     }
   })
@@ -104,9 +109,29 @@ describe('behavioural remediation 2026-09-24: calling work off is not a rule', (
   })
 
   it('NEGATIVE CONTROL: restating what he asked for is still a correction', () => {
-    expect(readCorrection('No, I said bullet points at the end', true)).not.toBeNull()
-    expect(readCorrection('no, use the British spelling', true)?.rule).toBe(
-      'From now on, use the British spelling.',
+    expect(readCorrection('No, I said bullet points at the end, always', true)).not.toBeNull()
+    expect(readCorrection('no, use the British spelling from now on', true)?.rule).toBe(
+      'From now on, use the British spelling from now on.',
     )
+  })
+})
+
+describe('F46 (QA 7 December 2026): a one-off correction is applied, not offered as a standing rule', () => {
+  it.each([
+    "No, draft only. Don't send anything.",
+    'No, I meant the bakery project, not the café.',
+    'no, at the end of the message, not after every bullet',
+    "Don't use bullet points",
+    'no, use the British spelling',
+  ])('%s', (said) => {
+    expect(readCorrection(said, true)).toBeNull()
+  })
+
+  it.each([
+    ['No, always draft only. Never send anything.', 'Always draft only. Never send anything.'],
+    ['no, from now on keep it to one paragraph', 'From now on keep it to one paragraph.'],
+  ])('NEGATIVE CONTROL: one that says it lasts is still offered: %s', (said, rule) => {
+    expect(readCorrection(said, true)?.rule).toBe(rule)
+    expect(readCorrection(said, true)?.because).toContain('it says it lasts')
   })
 })

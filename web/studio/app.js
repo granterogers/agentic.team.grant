@@ -2237,6 +2237,21 @@ function paintDock() {
         .then(() => { paintDock() })
     })
   }
+  /*
+    STOP, ON THE TURN THAT IS RUNNING (QA F55). The same words a person would type, through the same door: the office
+    reads a bare "Stop." before anything is queued (1154) and cancels this chat's waiting or running turn at once.
+  */
+  for (const b of el.querySelectorAll('[data-chat-stop]')) {
+    b.addEventListener('click', () => {
+      if (!p) return
+      b.disabled = true
+      b.textContent = 'Stopping…'
+      chat.send(p.slug, 'Stop.', null)
+      paintDock()
+      void chat.ask(p.slug, 'Stop.', null, presented(), undefined, undefined, () => { paintDock() })
+        .then(() => { paintDock() })
+    })
+  }
 
   /*
     ENTER SENDS. SHIFT+ENTER MAKES A NEWLINE.
@@ -3883,6 +3898,9 @@ const bubble = (m) => {
             ? `<span class="t-meta waitage" data-waiting-since="${m.since}"></span>` : ''}
           ${m.waiting === 'slow' && typeof m.said === 'string' && m.askAgain !== false
             ? `<button class="btn" data-chat-retry="${esc(m.id)}">Ask again</button>` : ''}
+          ${/* F55: a turn the team has (queued, working, waiting) can be stopped from where it is shown. */
+            typeof m.job === 'string' && m.job !== '' && ['queued', 'working', 'waiting'].includes(m.waiting)
+            ? `<button class="btn waitstop" data-chat-stop="${esc(m.job)}" aria-label="Stop this request">Stop</button>` : ''}
         </div>
       </div>`
     }

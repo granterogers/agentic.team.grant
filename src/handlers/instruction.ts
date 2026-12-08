@@ -107,10 +107,12 @@ import { delegationScope, namesColleagueInFrame } from '../agents/delegation-sco
 import { cleanDictation } from '../agents/dictation.ts'
 import { assignedTo, dueOn, withoutTheDate, withoutTheOwner } from '../agents/due.ts'
 import { entitled as allEntitled, noneEntitled } from '../agents/entitled.ts'
+import { forgetIt, whatThatWas } from '../agents/forget-just-said.ts'
 import { nothingToWriteFromReply } from '../agents/nothing-to-write-from.ts'
 import { OPERATOR_TIMEZONE, officeTimezone } from '../agents/office-time.ts'
 import { ownTask } from '../agents/own-task.ts'
 import { forgetsBareThat, forgetTheRuleJustStored } from '../agents/preference.ts'
+import { personAddedReply, personToAdd, withProjectDefaults } from '../agents/project-defaults.ts'
 import { projectWorkSpine, readProjectWork } from '../agents/project-work.ts'
 import { withoutQuotedMaterial } from '../agents/quoted-material.ts'
 import { honestAboutRecords } from '../agents/record-claims.ts'
@@ -127,6 +129,7 @@ import {
   seriesStoppedSentence,
 } from '../agents/reminder-say.ts'
 import { sentencesOf } from '../agents/sentences.ts'
+import { asksToUndoLast, undoLast } from '../agents/undo-last.ts'
 import {
   pointsAtAProject,
   projectsToAskAbout,
@@ -4487,8 +4490,118 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         callsItOff is anchored to the whole message, so the literal text is
         exactly what it was written for.
       */
+      /*
+        F45 (QA 7 December 2026): a bare "Forget that." right after a stated, offered or stored preference forgets that
+        preference, and never reaches the stop reader below, which would stop the conversation's work instead.
+      */
+      const turnBefore =
+        isBranch || forwarded || !forgetsBareThat(turn.kept) ? undefined : await previousTurn()
+      const forgettingThat =
+        turnBefore === undefined
+          ? null
+          : whatThatWas(turn.kept, turnBefore.said, turnBefore.answered)
+      if (forgettingThat !== null && forgettingThat.how !== 'stored') {
+        // raw-sql[2]: keyed by the claimed job; who sent it decides in their own name, as remember() does.
+        const speaker = await deps.db
+          .execute(`
+            select coalesce(nullif(split_part(coalesce(requested_by, ''), ':', 2), ''), 'grant') as v
+              from public.jobs where job_id = ${lit(job.jobId)}::uuid`)
+          .then((r) => String((r.rows[0] as { v?: string } | undefined)?.v ?? 'grant'))
+          .catch(() => 'grant')
+        return {
+          body: await forgetIt(
+            deps.db,
+            job.jobId,
+            speaker,
+            job.projectId === null ? null : String(job.projectId),
+            forgettingThat.rule,
+          ),
+          confidence: 'high',
+          evidence: 'verified',
+          sources: [`job:${job.jobId}`],
+          contradictions: null,
+          path: await howComposed(deps.db, job.jobId),
+          model: null,
+        } satisfies HandlerOutput
+      }
+      /*
+        F47 and F49 (QA 7 December 2026): "Undo the last thing you did." / "Take it back." takes back the last change this
+        conversation made, in code, through the office's own reversals; the model has no undo and pretended or refused.
+      */
+      if (forgettingThat === null && !isBranch && !forwarded && asksToUndoLast(turn.kept)) {
+        // raw-sql[2]: keyed by the claimed job; who sent it undoes in their own name, as the dashboard's Undo does.
+        const asker = await deps.db
+          .execute(`
+            select coalesce(nullif(split_part(coalesce(requested_by, ''), ':', 2), ''), 'grant') as v
+              from public.jobs where job_id = ${lit(job.jobId)}::uuid`)
+          .then((r) => String((r.rows[0] as { v?: string } | undefined)?.v ?? 'grant'))
+          .catch(() => 'grant')
+        return {
+          body: await undoLast(deps.db, job.jobId, String(payload.command_id ?? ''), asker),
+          confidence: 'high',
+          evidence: 'verified',
+          sources: [`job:${job.jobId}`],
+          contradictions: null,
+          path: await howComposed(deps.db, job.jobId),
+          model: null,
+        } satisfies HandlerOutput
+      }
+      /*
+        F53 (QA 7 December 2026): "Add Priya Shah, the signage contact" in a project goes into that project's Contacts, in
+        code, instead of a question offering Notion, a Google Sheet or a CRM.
+      */
+      const person = isBranch || forwarded || job.projectId === null ? null : personToAdd(turn.kept)
+      if (person !== null) {
+        const here = await deps.db
+          .execute(`
+            select p.slug, p.name from public.projects p
+             where p.office_id = app.job_office(${lit(job.jobId)}::uuid)
+               and p.project_id = ${lit(String(job.projectId))}::uuid
+               and p.project_id <> app.unnamed_project(p.office_id)
+               and coalesce(p.status, '') <> 'archived'`)
+          .then((r) => r.rows[0] as { slug: string; name: string } | undefined)
+          .catch(() => undefined)
+        if (here !== undefined) {
+          const email = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.exec(turn.kept)?.[0] ?? null
+          const phone = /\+?\d[\d\s().-]{6,}\d/.exec(turn.kept)?.[0]?.trim() ?? null
+          const added = await deps.db
+            .execute(`
+              select app.hq_contact_add(app.job_office(${lit(job.jobId)}::uuid), ${lit(here.slug)}, ${lit(person.name)},
+                       ${person.role === null ? 'null' : lit(person.role)}, null,
+                       ${email === null ? 'null' : lit(email)}, ${phone === null ? 'null' : lit(phone)}) as r`)
+            .then(
+              (r) =>
+                (r.rows[0] as { r?: { id?: string; error?: string } } | undefined)?.r ??
+                ({} as { id?: string; error?: string }),
+            )
+            .catch((e: unknown) => ({
+              id: undefined,
+              error: String((e as Error)?.message ?? e).slice(0, 160),
+            }))
+          const body =
+            typeof added.id === 'string'
+              ? personAddedReply(person, here.name)
+              : /already a contact/i.test(String(added.error ?? ''))
+                ? `${person.name} is already in the Contacts of “${here.name}”, so I did not add a second one.`
+                : null
+          if (body !== null) {
+            return {
+              body,
+              confidence: 'high',
+              evidence: 'verified',
+              sources: [`job:${job.jobId}`],
+              contradictions: null,
+              path: await howComposed(deps.db, job.jobId),
+              model: null,
+            } satisfies HandlerOutput
+          }
+        }
+      }
       const calledOff =
-        isBranch || changesHis !== null || answerOutranks(turn, 'call_off')
+        isBranch ||
+        changesHis !== null ||
+        answerOutranks(turn, 'call_off') ||
+        forgettingThat !== null
           ? null
           : (firstOfHis((text) => entitled.callsItOff(asHumanWords(text))) ??
             entitled.callsItOff(turn.kept))
@@ -7901,6 +8014,9 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         )
         if (unread !== null) said = unread
         // "I have no record of what you told me today" over turns this chat's own record holds (QA F39).
+        // Inside a project, its Contacts, To-dos and Card Table are where things go, and the project is never asked for (QA F53, F41).
+        const defaulted = withProjectDefaults(said, instruction, teamHere?.name ?? null)
+        if (defaulted !== null) said = defaulted
         if (claimsNoRecordOfSaid(said)) {
           const earlier = saidEarlierReply(
             [
