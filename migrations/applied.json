@@ -894,5 +894,7 @@
   "1145_a_project_named_by_its_slug_is_found.sql": "737a9f397465e3cfdbbd6a35acb7063c101074da98082c83453e57177ac60468",
   "1146_the_statement_record_forgets_its_one_offs.sql": "9bb7bcfef4ee93937622b7da2dde4b8a31e5d086ff26ab23c3fca77625869041",
   "1147_the_statement_record_prune_fits_in_memory.sql": "e29b0f2b7d30cb35064bd043bebee6b5f0e93590e812d1ac6b348276f8114859",
-  "1148_a_typed_project_turn_goes_to_the_team_and_the_record_says_which_job_it_started.sql": "85150dc221847eaa6f9019b8ff858686301ba4c01511ad30e2f2d2b75c912fd6"
+  "1148_a_typed_project_turn_goes_to_the_team_and_the_record_says_which_job_it_started.sql": "85150dc221847eaa6f9019b8ff858686301ba4c01511ad30e2f2d2b75c912fd6",
+  "1149_team_turns_leave_the_page_room_to_read.sql": "751f0287daa01d3404eb0bb9125ba742357b2337cff554c2844164c08ef02d32",
+  "1150_a_project_is_created_once_per_request.sql": "fe9b9a495c3f10926861642337c0f12b5805a134227560525338db70a283b0d4"
 }
