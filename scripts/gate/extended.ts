@@ -447,6 +447,16 @@ export const EXTENDED: readonly Proof[] = [
       okRe: 'PASS 10-archived-project-question',
     },
   ),
+  via(
+    'sql',
+    'ux-typed-project-turn',
+    1,
+    'migration 1148: a turn typed in a project goes to the team; said rows carry their job (QA F43 F50 F32)',
+    {
+      file: 'ux-be/11-typed-project-turn',
+      okRe: 'PASS 11-typed-project-turn',
+    },
+  ),
   via('sql', 'ux-mcp-tools', 1, 'MCP tools per office', {
     file: 'ux-be/03-mcp-tools',
     okRe: 'PASS 03',

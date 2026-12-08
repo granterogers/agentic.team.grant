@@ -77,36 +77,145 @@ const seeded = (slug) =>
     seeded: true,
   }))
 
+/*
+  THE LAST COPY OF THE OFFICE'S RECORD, kept on this browser for the first paint only (QA session of 7 December 2026, F40).
+
+  A reload whose first read failed or was slow drew the local store, which used to hold a snapshot of the whole thread taken
+  whenever a row changed: an older, shorter conversation, with nothing saying so. The local store now holds only this
+  device's own rows (sent, waiting, failed), and the office's record is cached here separately, drawn while the real read is
+  on its way, and marked as not fresh (`freshness`) so the dock can say "Loading newer messages".
+*/
+const CACHE = 'studio.chat.office'
+const CACHE_ROWS = 60
+const cached = (slug) => {
+  try {
+    const rows = JSON.parse(localStorage.getItem(CACHE) ?? '{}')[slug]
+    return Array.isArray(rows) ? rows : undefined
+  } catch {
+    return undefined
+  }
+}
+const saveCache = (slug, rows) => {
+  try {
+    const store = JSON.parse(localStorage.getItem(CACHE) ?? '{}')
+    store[slug] = rows.slice(-CACHE_ROWS)
+    const slugs = Object.keys(store)
+    for (const s of slugs.slice(0, Math.max(0, slugs.length - 30))) delete store[s]
+    localStorage.setItem(CACHE, JSON.stringify(store))
+  } catch { /* a cache is a convenience */ }
+}
+
+/** 'fresh' once the office's record has been read on this visit, 'loading' while a read runs, 'stale' when it failed. */
+const reading = new Map()
+export const freshness = (slug) => (office.has(slug) && reading.get(slug) !== 'failed' ? 'fresh' : reading.get(slug) === 'failed' ? 'stale' : 'loading')
+
+const when = (m) => {
+  const v = Date.parse(String(m?.at ?? ''))
+  return Number.isNaN(v) ? null : v
+}
+const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim()
+const isStatusRow = (m) => typeof m.id === 'string' && m.id.startsWith('turn-') && m.pending === true
+
+/*
+  WHETHER THE OFFICE'S RECORD ALREADY HOLDS A LOCAL ROW (QA session of 7 December 2026, F36, F37, F62).
+
+  Rows are matched by NAME first: the office's id for the person's message (`command`, which /turn answers with) and the job
+  its answer belongs to. Words are the fallback for a row sent by an older page. A direct answer used to stay in this store
+  for ever, flagged in flight, so every reload drew it twice; a sent message was taken off the screen whenever the office
+  held the same words, even words said earlier. Now a local row is hidden only when its own copy is in what the office
+  returned, and the office's copy is then what is drawn.
+*/
+const holds = (theirs) => {
+  const said = theirs.filter((m) => m.kind === 'said')
+  const byCommand = new Map(said.map((m) => [String(m.id), m]))
+  const ids = new Set(theirs.map((m) => String(m.id)))
+  const answered = theirs.filter((m) => m.kind !== 'said')
+  const answeredJobs = new Set(answered.filter((m) => typeof m.job === 'string' && m.job !== '').map((m) => m.job))
+  const answerTexts = new Set(answered.map((m) => norm(m.text)).filter((t) => t !== ''))
+  const saidOf = (m) => {
+    if (typeof m.command === 'string' && byCommand.has(m.command)) return byCommand.get(m.command)
+    const words = norm(m.said ?? m.text)
+    if (words === '') return undefined
+    const t = when(m)
+    // The same words, said no earlier than two minutes before this row: an older message with the same words is not it.
+    return said.find((s) => norm(s.text) === words && (t === null || when(s) === null || (when(s) ?? 0) >= t - 120_000))
+  }
+  const has = (m) => {
+    if (ids.has(String(m.id))) return true
+    if (m.from === 'grant') return saidOf(m) !== undefined
+    if (m.pending === true) return false // a waiting row is resolved by the ask or the job it follows, never hidden here
+    if (typeof m.command === 'string') {
+      const s = byCommand.get(m.command)
+      if (s !== undefined && typeof s.job === 'string' && answeredJobs.has(s.job)) return true
+    }
+    return norm(m.text) !== '' && answerTexts.has(norm(m.text))
+  }
+  return { has, saidOf, answeredJobs }
+}
+
 export const thread = (slug) => {
-  const theirs = office.get(slug)
+  const theirs = office.get(slug) ?? cached(slug)
   const mine = all()[slug] ?? []
   // The prototype's invented conversations are for somebody with no session. A signed-in person (a Sample visitor included)
   // whose read has not landed or failed sees only their own messages, never another office's invented names (#426).
-  if (theirs === undefined) return mine.length === 0 && !session.signedIn() ? seeded(slug) : mine
-  /*
-    IN TIME ORDER (cowork round, 30 November). The office's rows came first and this device's own acknowledgements were appended
-    after them, so "I have put that to the team" sat below answers that came after it. Merged by time, stably: a row with no
-    readable time keeps the place it had.
-  */
-  const when = (m) => {
-    const v = Date.parse(String(m.at ?? ''))
-    return Number.isNaN(v) ? null : v
+  if (theirs === undefined) {
+    if (!session.signedIn()) return mine.length === 0 ? seeded(slug) : mine
+    // Signed in and nothing read yet: only this device's own rows, never an old snapshot of the record (F40).
+    return mine.filter((m) => m.inflight === true)
   }
-  const merged = [...theirs, ...mine.filter((m) => m.inflight === true)]
-  // Sorted only when every row has a time. A mixed list keeps its order, which is the safe reading of "no time".
-  if (merged.some((m) => when(m) === null)) return merged
+  const { has } = holds(theirs)
+  /*
+    ONE ROW PER NAME (F62). Two sends of one message, or a job followed from two places, gave two rows under one id; the
+    first copy wins, and the office's copy comes first. A person's message is also kept once per office command.
+  */
+  const seen = new Set()
+  const merged = []
+  for (const m of [...theirs, ...mine.filter((x) => x.inflight === true && !has(x))]) {
+    const key = m.from === 'grant' && typeof m.command === 'string' ? `cmd:${m.command}` : `id:${String(m.id)}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (m.office === true && m.kind === 'said') seen.add(`cmd:${String(m.id)}`)
+    merged.push(m)
+  }
+  /*
+    IN TIME ORDER, ALWAYS (F36). A row with no readable time used to switch sorting off for the whole thread, and this
+    device's rows were then appended after the office's: seven old answers drawn again under the newest question. A row with
+    no time now takes the time of the row before it, so it keeps its place and the rest are still sorted.
+  */
+  let last = 0
+  const keyed = merged.map((m, i) => {
+    const t = when(m)
+    if (t !== null) last = t
+    return { m, i, t: t ?? last }
+  })
   /*
     A WAITING LINE IS NEVER ABOVE THE MESSAGE IT ANSWERS (cowork session, 7 December 2026, F06). The waiting line is stamped
     with this page's clock when the message is sent; the office's copy of the message carries the office's own, slightly later,
-    time. Sorted by time, Claire's "I have put that to the team" was drawn above the words it was about. A line still waiting
-    (pending) is about the newest turn, so it is placed after the newest thing the person said.
+    time. A line still waiting (pending) is about the newest turn, so it is placed after the newest thing the person said.
   */
-  const lastSaid = Math.max(0, ...merged.filter((m) => m.from === 'grant').map((m) => when(m) ?? 0))
-  const order = (m) => (m.pending === true && m.from !== 'grant' ? Math.max(when(m), lastSaid) : when(m))
-  return merged
-    .map((m, i) => ({ m, i }))
-    .sort((a, b) => order(a.m) - order(b.m) || a.i - b.i)
-    .map(({ m }) => m)
+  const lastSaid = Math.max(0, ...keyed.filter((k) => k.m.from === 'grant').map((k) => k.t))
+  const order = (k) => (k.m.pending === true && k.m.from !== 'grant' ? Math.max(k.t, lastSaid) : k.t)
+  const sorted = keyed.sort((a, b) => order(a) - order(b) || a.i - b.i).map(({ m }) => m)
+  /*
+    AN ANSWER SAYS WHAT IT ANSWERS WHEN IT IS NOT UNDER ITS QUESTION (F30). An answer that came minutes late sat under the
+    next question and read as the answer to it. The office's answer carries its job, and the person's message carries the
+    job it started; when the newest message above an answer is not the one it belongs to, the answer is marked `about`
+    with the words it answers.
+  */
+  const saidByJob = new Map(
+    theirs.filter((m) => m.kind === 'said' && typeof m.job === 'string' && m.job !== '').map((m) => [m.job, m]),
+  )
+  let above = null
+  return sorted.map((m) => {
+    if (m.from === 'grant') {
+      above = m
+      return m
+    }
+    const asked = typeof m.job === 'string' ? saidByJob.get(m.job) : undefined
+    if (asked === undefined || above === null) return m
+    const sameRow = String(above.id) === String(asked.id) || (typeof above.command === 'string' && above.command === String(asked.id))
+    return sameRow ? m : { ...m, about: norm(asked.text).slice(0, 120) }
+  })
 }
 
 /** Whether the office's own record is what is on screen for this project. */
@@ -121,6 +230,9 @@ export const isReal = (slug) => office.has(slug)
 */
 const asBubble = (m) => ({
   id: String(m.message_id),
+  // The office's own row, never written to this browser's store of local rows (F40), and which side of the turn it is.
+  office: true,
+  kind: m.kind === 'said' ? 'said' : 'answered',
   from: m.kind === 'said' ? 'grant' : String(m.from ?? 'the-office'),
   text: String(m.body ?? ''),
   at: String(m.at ?? ''),
@@ -154,8 +266,20 @@ const asBubble = (m) => ({
 export async function load(slug, projectId, token) {
   if (!projectId || !token) return null
   const began = session.epoch()
-  // When this read STARTED. A message sent after that cannot be in what comes back, so it must not be mistaken for one that has landed (#458).
-  const startedAt = Date.now()
+  const tell = () => {
+    for (const fn of listeners) {
+      try { fn(slug) } catch { /* a screen that cannot redraw does not stop the thread */ }
+    }
+  }
+  if (reading.get(slug) !== 'loading') {
+    reading.set(slug, 'loading')
+    if (!office.has(slug)) tell()
+  }
+  const failed = () => {
+    reading.set(slug, 'failed')
+    tell()
+    return null
+  }
   try {
     // A visitor reads only their own thread, never the office's ordinary conversation (which is empty for a sample).
     const url = session.isSample()
@@ -165,40 +289,63 @@ export async function load(slug, projectId, token) {
       headers: { Authorization: `Bearer ${token}` },
     })
     noteServerDate(r)
-    if (!r.ok) return null
+    if (!r.ok) return failed()
     const body = await r.json()
     if (began !== session.epoch()) return null
-    if (!Array.isArray(body.data)) return null
-    office.set(slug, body.data.map(asBubble))
-    resumeInFlight(slug, body.data, token)
+    if (!Array.isArray(body.data)) return failed()
+    const rows = body.data.map(asBubble)
+    office.set(slug, rows)
+    reading.set(slug, 'fresh')
+    saveCache(slug, rows)
     /*
-      What was in flight has landed, so the optimistic copy would now be a duplicate of it.
+      WHAT THE OFFICE NOW HOLDS IS TAKEN OFF THIS DEVICE'S LIST, AND NOTHING ELSE IS (F32, F37).
 
-      CHT-01 (stress test, 21 November 2026): a message sent a moment before a reload had not reached the office yet, and the
-      filter used to remove it as if it had landed, so it vanished. A local message is removed only when the office holds the
-      same words. One it does not hold, sent before this page visit, is sent again under the name it was first given, so the
-      office files it once. A message sent during this visit is left to the request that is already running.
+      Before, every row in flight whose words the office held was removed, including the waiting row of a message whose send
+      was still running: the answer then had no row to land in, and the waiting line vanished with nothing in its place. Now:
+      - a sent message, a finished answer or a copied output goes once the office holds its own copy (by name, else words);
+      - a waiting row that is being asked right now is left to that ask;
+      - a waiting row left by an earlier visit goes once the office holds the message, and the job that message started is
+        followed, so its status line and answer come back from the office;
+      - one the office does not hold, sent on an earlier visit, is sent again under the name it was first given (CHT-01), so
+        the office files it once. A message sent on THIS visit is never re-sent from here: its own request is still running.
     */
-    const said = new Set(body.data.filter((m) => m.kind === 'said').map((m) => String(m.body ?? '').trim()))
-    const hasLanded = (m) => said.has(String(m.said || m.text || '').trim())
-    const keep = (all()[slug] ?? []).filter(
-      (m) => m.inflight !== true || Date.parse(String(m.at)) >= startedAt || !hasLanded(m),
-    )
-    write(slug, keep)
-    for (const m of keep) {
-      const lost =
-        m.pending === true &&
-        m.inflight === true &&
-        typeof m.said === 'string' &&
-        m.said !== '' &&
-        m.bad !== true &&
-        Date.parse(String(m.at)) < startedAt &&
-        !hasLanded(m)
-      if (lost) void retry(slug, m.id, token)
+    const { has, saidOf, answeredJobs } = holds(rows)
+    const keep = []
+    const lost = []
+    const jobs = []
+    for (const m of all()[slug] ?? []) {
+      if (m.inflight !== true) continue
+      if (isStatusRow(m)) {
+        const j = m.id.slice('turn-'.length)
+        // A finished job's line, left showing because the record could not be read when it finished: the record is read now.
+        if (settledJobs.has(j) && !following.has(j)) continue
+        keep.push(m)
+        jobs.push(j)
+        continue
+      }
+      if (m.pending === true && typeof m.said === 'string' && m.said !== '') {
+        if (typeof m.messageId === 'string' && asking.has(m.messageId)) {
+          keep.push(m)
+          continue
+        }
+        const s = saidOf(m)
+        if (s !== undefined) {
+          if (typeof s.job === 'string' && s.job !== '') jobs.push(s.job)
+          continue
+        }
+        keep.push(m)
+        if (m.bad !== true && m.visit !== SESSION) lost.push(m.id)
+        continue
+      }
+      if (has(m)) continue
+      keep.push(m)
     }
+    write(slug, keep)
+    for (const id of lost) void retry(slug, id, token)
+    resumeInFlight(slug, rows, token, jobs, answeredJobs)
     return thread(slug)
   } catch {
-    return null
+    return failed()
   }
 }
 
@@ -206,16 +353,17 @@ export async function load(slug, projectId, token) {
   A4. An acknowledgement that the team has the request is not stored anywhere, so a reload lost it while the work was still
   running. The thread already says which messages started a job, so a recent one whose job has not finished is followed
   again on load, and its waiting line (the acknowledgement) comes back from the office's own status. A job that has
-  finished is remembered and never followed again, so a reload cannot loop.
+  finished is remembered and never followed again, so a reload cannot loop. A job whose answer the record already holds is
+  not followed at all: there is nothing left to wait for.
 */
 const settledJobs = new Set()
-const resumeInFlight = (slug, rows, token) => {
+const resumeInFlight = (slug, rows, token, extra = [], answered = new Set()) => {
   const cutoff = Date.now() - 60 * 60 * 1000
-  const jobs = rows
-    .filter((r) => typeof r.job === 'string' && r.job !== '' && Date.parse(String(r.at ?? '')) >= cutoff)
+  const recent = rows
+    .filter((r) => r.kind === 'said' && typeof r.job === 'string' && r.job !== '' && (when(r) ?? 0) >= cutoff)
     .map((r) => r.job)
-    .filter((j) => !settledJobs.has(j))
-    .slice(-5)
+    .filter((j) => !answered.has(j))
+  const jobs = [...new Set([...recent.slice(-5), ...extra])].filter((j) => j !== '' && !settledJobs.has(j))
   for (const j of jobs) void follow(slug, j, token)
 }
 
@@ -233,7 +381,13 @@ export const onThreadChange = (fn) => {
 const write = (slug, messages) => {
   try {
     const store = all()
-    store[slug] = messages.slice(-200) // a thread is not an archive
+    // Only this device's own rows: the office's record is the office's, and a snapshot of it here went stale (F40).
+    // A failed turn's last word is kept a day; it is this device's note, and the record does not hold it.
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000
+    store[slug] = messages
+      .filter((m) => m.office !== true && m.seeded !== true)
+      .filter((m) => !(typeof m.id === 'string' && m.id.startsWith('turn-failed-') && (when(m) ?? Date.now()) < dayAgo))
+      .slice(-200) // a thread is not an archive
     localStorage.setItem(KEY, JSON.stringify(store))
   } catch { /* not fatal — the thread is a convenience, not the record */ }
   for (const fn of listeners) {
@@ -458,6 +612,8 @@ export function send(slug, text, context, to, also = []) {
     at: now, pending: true, inflight: true,
     waiting: 'sending', since: startedAt(),
     said: text, to: to ?? null,
+    // The person's own row above it, which is given the office's id for the message when /turn answers (F37).
+    mineId: mine.id,
     // This message's own name, minted once HERE and reused by every retry, so the office files a replay of it once.
     // The visit it was sent from travels with it: the office keys a turn on both.
     messageId: newMessageId(), visit: SESSION,
@@ -697,7 +853,7 @@ async function askOnce(slug, text, context, token, to, also, onState, rowId) {
       }
     } else {
       if (!r.ok) throw new Error(body.error ?? `the office returned ${r.status}`)
-      reply = { text: body.speak, did: body.did, job: body.job_id ?? null }
+      reply = { text: body.speak, did: body.did, job: body.job_id ?? null, command: typeof body.command_id === 'string' ? body.command_id : null }
     }
   } catch (e) {
     reply = { text: e.plain === true ? e.message : `I could not reach the office: ${e.message}`, failed: true }
@@ -715,31 +871,48 @@ async function askOnce(slug, text, context, token, to, also, onState, rowId) {
     nothing, and #59's rule is that a control that cannot help should not be
     drawn.
   */
-  const next = thread(slug).map((m) => {
-    if (m.id !== pendingId) return m
+  /*
+    THE ANSWER ALWAYS HAS A ROW TO LAND IN (F32). The waiting row is looked up in this device's own rows; when it is gone (an
+    older page's reload took it), the result is added at the end rather than dropped, so a turn never ends with nothing on
+    screen. The person's message and the result both carry the office's id for the message (`command`), which is how the
+    office's copies of them are recognised later, by name (F36, F37).
+  */
+  const command = typeof reply.command === 'string' && reply.command !== '' ? reply.command : undefined
+  const resultOf = (m) => {
     if (reply.failed === true) {
       return { ...m, text: reply.text, pending: false, bad: true, waiting: 'failed' }
     }
     /*
       SAID ONCE (cowork session, 7 December 2026, F06). A request the team has taken came back with the voice door's spoken
       sentence ("It takes a few minutes. The answer will appear in your project's chat and on its Team page…"), drawn as
-      Claire's message, and the status line that follows the job said the same thing again underneath it. It promised
-      minutes when the answer came in ten seconds. In a typed conversation the waiting row becomes that status line itself:
-      one line, in the office's own words, removed the moment the answer lands.
+      Claire's message, and the status line that follows the job said the same thing again underneath it. In a typed
+      conversation the waiting row becomes that status line itself: one line, in the office's own words, removed the moment
+      the answer lands. Its clock keeps counting from when the message was sent (F14): it is the same wait.
     */
     if (reply.did === 'delegated' && typeof reply.job === 'string' && reply.job !== '') {
       return {
         id: `turn-${reply.job}`, from: 'the-office', at: m.at, inflight: true, pending: true,
-        waiting: 'queued', say: statusWords({ state: 'queued' }), since: serverNow(),
+        waiting: 'queued', say: statusWords({ state: 'queued' }),
+        since: typeof m.since === 'number' ? m.since : serverNow(), job: reply.job, command,
       }
     }
     const { said, ...rest } = m
     void said
     return {
       ...rest, text: reply.text, pending: false, bad: false, waiting: null,
-      delegated: reply.did === 'delegated',
+      delegated: reply.did === 'delegated', command, job: reply.job ?? null,
     }
+  }
+  const local = all()[slug] ?? []
+  const mineId = waitingRow?.mineId
+  let found = false
+  const next = local.map((m) => {
+    if (command !== undefined && mineId !== undefined && m.id === mineId) return { ...m, command }
+    if (m.id !== pendingId) return m
+    found = true
+    return resultOf(m)
   })
+  if (!found) next.push(resultOf({ id: pendingId ?? `m${Date.now()}`, from: 'the-office', at: new Date(serverNow()).toISOString(), inflight: true }))
   write(slug, next)
   /*
     A turn that was put to the team is not finished when the page says so. The acknowledgement is all the office can say
@@ -784,7 +957,8 @@ export const whenWorkSettles = (fn) => {
   if (typeof fn === 'function') settledHooks.add(fn)
 }
 const STATUS_EVERY = 3_000
-const FOLLOW_FOR = 8 * 60_000
+// Half an hour: a team turn has taken more than eight minutes, and its answer then reached nobody (QA, R15 and R16).
+const FOLLOW_FOR = 30 * 60_000
 
 const statusWords = (st) => {
   const names = Array.isArray(st.working) ? st.working.filter((n) => typeof n === 'string' && n !== '') : []
@@ -814,10 +988,25 @@ export async function follow(slug, job, token, onState) {
     write(slug, row === null ? rest : [...rest, row])
     if (typeof onState === 'function') onState()
   }
-  const until = Date.now() + FOLLOW_FOR
+  /*
+    ONE HONEST LINE THAT ONLY MOVES FORWARD (QA session of 7 December 2026, F14, F16, W1b). The line flipped between
+    "Claire is working on it" and "Nobody has picked it up yet" every half minute, and its clock went back to nought, because
+    every status read replaced the row with a new one and a lead's child jobs read as queued again. Now the line never steps
+    back to an earlier state than one it has shown (queued, then working, then waiting or needs you), and its clock counts
+    from when the message was sent, whatever the reads say.
+  */
+  const RANK = { queued: 0, working: 1, waiting: 2, needs_you: 2 }
+  const existing = () => (all()[slug] ?? []).find((m) => m.id === rowId)
+  let best = typeof existing()?.waiting === 'string' ? (RANK[existing().waiting] ?? 0) : -1
+  const pid = () => PROJECTS.find((x) => x.slug === slug)?.id
+  const STATUS_SLOWER = 6_000
+  const STATUS_SLOWEST = 15_000
+  const started = Date.now()
+  const until = started + FOLLOW_FOR
   try {
     while (Date.now() < until) {
-      await new Promise((ok) => setTimeout(ok, STATUS_EVERY))
+      const age = Date.now() - started
+      await new Promise((ok) => setTimeout(ok, age < 60_000 ? STATUS_EVERY : age < 5 * 60_000 ? STATUS_SLOWER : STATUS_SLOWEST))
       if (began !== session.epoch()) return
       let st = null
       try {
@@ -831,45 +1020,99 @@ export async function follow(slug, job, token, onState) {
       if (st === null || typeof st.state !== 'string') continue
       if (st.state === 'done' || st.state === 'failed') {
         settledJobs.add(job)
-        upsert(null)
-        const pid = PROJECTS.find((x) => x.slug === slug)?.id
-        const loaded = await load(slug, pid, token)
-        if (st.state === 'failed') {
-          write(slug, [
-            ...(all()[slug] ?? []),
-            {
-              id: `turn-failed-${job}`, from: 'the-office', at: new Date(serverNow()).toISOString(),
-              text: 'The team could not finish that. Nothing was lost: what you asked is recorded. You can ask again.',
-              pending: false, bad: true, waiting: null, inflight: true,
-            },
-          ])
-        } else if (loaded === null && Array.isArray(st.outputs)) {
-          // The office's record could not be read (a prototype, a refused read): show what the status itself holds.
-          write(slug, [
-            ...(all()[slug] ?? []),
-            ...st.outputs.map((o) => ({
-              id: `turn-out-${String(o.id)}`, from: String(o.who ?? 'the-office'), at: String(o.at ?? ''),
-              text: String(o.body ?? ''), pending: false, bad: false, waiting: null,
-            })),
-          ])
-        }
-        if (typeof onState === 'function') onState()
+        // What the work changed is re-read at once (F07); the answer is waited for below, a little longer if need be.
         for (const fn of settledHooks) {
           // A hook that fails, at once or later, must not stop the next one or reach the console as unhandled.
           void Promise.resolve()
             .then(() => fn(slug, st.state))
             .catch(() => {})
         }
+        await settle(slug, job, token, st, pid, rowId)
+        if (typeof onState === 'function') onState()
         return
       }
+      const rank = RANK[st.state] ?? 0
+      const prev = existing()
+      if (rank < best && prev !== undefined) continue
+      best = Math.max(best, rank)
       upsert({
-        id: rowId, from: 'the-office', at: new Date(serverNow()).toISOString(), inflight: true, pending: true,
-        waiting: st.state, say: statusWords(st), since: Date.parse(String(st.asked_at ?? '')) || serverNow(),
+        id: rowId, from: 'the-office', at: prev?.at ?? new Date(serverNow()).toISOString(), inflight: true, pending: true,
+        waiting: st.state, say: statusWords(st), job, command: prev?.command,
+        since: typeof prev?.since === 'number' ? prev.since : Date.parse(String(st.asked_at ?? '')) || serverNow(),
       })
+    }
+    /*
+      Still not finished after half an hour: the line says so plainly instead of vanishing or spinning for ever (F16).
+    */
+    const prev = existing()
+    if (prev !== undefined) {
+      upsert({ ...prev, say: 'Still not finished after half an hour. The answer will appear here when it is written; Activity shows what the team is doing.' })
     }
   } finally {
     following.delete(job)
   }
+}
+
+/*
+  A FINISHED TURN'S WAITING LINE GOES ONLY WHEN SOMETHING TAKES ITS PLACE (F16, F30, F32).
+
+  The line used to be removed first and the record read after; when that read failed or did not yet hold the answer, the
+  turn ended with nothing on screen, and the answer appeared only after a reload. Now the record is read (a few times, a few
+  seconds apart, if the answer is not in it yet); the answer the status itself reported is drawn under the office's own ids
+  meanwhile, so the record's copy replaces it without a second row; and a turn that ends with no answer at all gets a last
+  word saying so. The waiting line is removed in the same write that adds what replaces it.
+*/
+async function settle(slug, job, token, st, pid, rowId) {
+  const outputs = Array.isArray(st.outputs) ? st.outputs : []
+  const answerIn = (rows) =>
+    rows !== null &&
+    rows.some(
+      (m) =>
+        m.kind === 'answered' &&
+        (m.job === job || outputs.some((o) => String(o.id) === String(m.id))),
+    )
+  let rows = null
+  for (let i = 0; i < 4; i += 1) {
+    // A project with no office id (the prototype) has no record to read: what the status holds is all there is.
+    const id = pid()
+    const loaded = id ? await load(slug, id, token) : null
+    rows = !id ? [] : loaded === null ? null : (office.get(slug) ?? null)
+    if (st.state === 'failed' || answerIn(rows) || (rows !== null && outputs.length === 0 && i >= 1)) break
+    await new Promise((ok) => setTimeout(ok, 3_000))
+  }
+  const rest = (all()[slug] ?? []).filter((m) => m.id !== rowId)
+  const now = new Date(serverNow()).toISOString()
+  const add = []
+  if (st.state === 'failed') {
+    add.push({
+      id: `turn-failed-${job}`, from: 'the-office', at: now, job,
+      text: 'The team could not finish that. Nothing was lost: what you asked is recorded. You can ask again.',
+      pending: false, bad: true, waiting: null, inflight: true,
+    })
+  } else if (!answerIn(rows)) {
+    if (outputs.length > 0) {
+      for (const o of outputs) {
+        add.push({
+          id: String(o.id), from: String(o.who ?? 'the-office'), at: String(o.at ?? now), job,
+          text: String(o.body ?? ''), pending: false, bad: false, waiting: null, inflight: true,
+        })
+      }
+    } else if (rows !== null) {
+      add.push({
+        id: `turn-silent-${job}`, from: 'the-office', at: now, job,
+        text: 'The team finished this without writing an answer here. Activity shows what was done.',
+        pending: false, bad: false, waiting: null, inflight: true,
+      })
+    } else {
+      // The record could not be read at all: the line stays, saying what is true, and the next read brings the answer.
+      const prev = (all()[slug] ?? []).find((m) => m.id === rowId)
+      if (prev !== undefined) {
+        write(slug, [...rest, { ...prev, say: 'Finished. The answer could not be fetched just now; it will appear when the office answers.' }])
+        return
+      }
+    }
+  }
+  write(slug, [...rest, ...add])
 }
 
 /**

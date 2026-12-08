@@ -167,7 +167,11 @@ describe('F07: finishing the work tells the page to re-read the office', () => {
     await vi.advanceTimersByTimeAsync(6_200)
     expect(settled).toHaveBeenCalledTimes(1)
     expect(settled).toHaveBeenCalledWith(SLUG, 'done')
+    // The record held no answer and the status none either: one more read a few seconds later, then the line gives way to
+    // an honest last word (QA F16, F32), never to nothing.
+    await vi.advanceTimersByTimeAsync(3_100)
     expect(chat.thread(SLUG).some((m) => m.id === `turn-${JOB}`)).toBe(false)
+    expect(chat.thread(SLUG).some((m) => m.id === `turn-silent-${JOB}`)).toBe(true)
   })
 
   it('a hook that throws does not stop the next one', async () => {

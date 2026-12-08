@@ -1837,6 +1837,13 @@ const dockVisible = (m) =>
   m.from === 'grant' ||
   // The office's own answer (a refusal, a correction, a reading from the records) is the reply to what he asked, so it is not history (0.117.4).
   m.from === 'the-office' ||
+  /*
+    AN ANSWER TO WHAT YOU ASKED IS NEVER HIDDEN (QA session of 7 December 2026, F18). Activity said Daniel, Marcus and
+    Oliver had answered; the dock showed none of them, because only the Chief of Staff's messages were drawn by default.
+    Every answer the office wrote into this conversation is drawn. "Show history" now only brings back rows that are not
+    answers (none at present), so the person never has to know a switch exists to see a reply.
+  */
+  m.kind === 'answered' ||
   (typeof m.waiting === 'string' && m.waiting !== '') ||
   CREW.find((c) => c.slug === m.from || c.staffSlug === m.from)?.role === 'Chief of Staff'
 /*
@@ -2023,8 +2030,18 @@ function paintDock() {
     chatRead.add(p.slug)
     void chat.load(p.slug, p.id, presented()).then((t) => {
       if (t !== null) paintDock()
+      else {
+        // A failed read is tried again (F40): it used to be tried once per page load, so the dock kept an old copy for good.
+        const again = p.slug
+        window.setTimeout(() => {
+          chatRead.delete(again)
+          paintDock()
+        }, 8000)
+      }
     })
   }
+  // Whether what is drawn is the office's fresh record, a copy kept from before, or nothing yet (F40).
+  const fresh = p !== null && p.id ? chat.freshness(p.slug) : 'fresh'
   const all = p ? chat.thread(p.slug) : []
   const everyone = dockShowHistory()
   const messages = everyone ? all : all.filter(dockVisible)
@@ -2109,7 +2126,7 @@ function paintDock() {
                  : '<p class="t-meta dockwhere">Or <button class="btn quiet small" type="button" data-dock-pick="unnamed">start a general conversation</button>, which belongs to no project.</p>'
              }
            </div>`
-        : messages.length === 0
+        : messages.length === 0 && fresh === 'fresh'
         ? `<div class="dockblank">
              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2120,7 +2137,15 @@ function paintDock() {
              <p class="t-meta dockwhere">The same conversation as the Chat tab on
                ${p ? esc(p.name) : 'a project'}.</p>
            </div>`
-        : messages.map(bubble).join('')
+        : `${
+            fresh === 'fresh'
+              ? ''
+              : `<p class="t-meta dockfresh" role="status">${
+                  fresh === 'stale'
+                    ? 'Newer messages could not be loaded just now. Trying again…'
+                    : 'Loading newer messages…'
+                }</p>`
+          }${messages.map(bubble).join('')}`
     }</div>
     ${
       /* No project loaded, so nothing to type to: the picker above is the way in (#416). */
@@ -3869,6 +3894,12 @@ const bubble = (m) => {
       <div class="mbody">
         <span class="aonly">${esc(saidBy(m.from, m))}</span>
         <span class="t-label" aria-hidden="true">${esc(c.name)} · ${esc(c.role)}</span>
+        ${
+          /* An answer that is not under its own question says which question it answers (F30). */
+          typeof m.about === 'string' && m.about !== ''
+            ? `<span class="t-meta msgabout">Answering &ldquo;${esc(m.about)}&rdquo;</span>`
+            : ''
+        }
         ${prose(m.text)}
         <!--
           A failure that can be tried again (#215).
