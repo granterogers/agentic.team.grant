@@ -1675,6 +1675,16 @@ html[data-text-size='large'] { zoom: 1.25; }
   */
   [data-experience='basecamp'] .dock { top: var(--bc-top-h, 60px); }
   [data-experience='basecamp'] body.docked .bcworkspace { margin-right: min(var(--dock-w, 340px), 100vw); }
+  /*
+    QA F58 (7 December 2026): only the project page gave the drawer room. On My Tasks, Activity, Search and Settings the open
+    drawer lay over the right third of the page, a click aimed at "Stop repeating" landed on the drawer, and the page's own
+    controls ran under it. Those pages now narrow to the room left of the drawer and centre in it.
+  */
+  [data-experience='basecamp'] body.docked .bcmain:not(:has(.bcworkspace)) {
+    position: relative;
+    width: min(var(--bc-measure), calc(94% - var(--dock-w, 340px)));
+    left: calc(var(--dock-w, 340px) / -2);
+  }
 }
 
 /* The version, in the grid's bottom right corner, where a person looking at the page can always see which build it is. */

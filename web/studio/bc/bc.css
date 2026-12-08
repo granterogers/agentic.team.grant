@@ -1198,6 +1198,29 @@
   justify-content: center;
   margin-top: 2px;
 }
+/* QA F31: chat hits gather under one heading after everything else, so a conversation never buries the thing searched for. */
+[data-experience='basecamp'] .bcresultgroup { margin-top: var(--bc-5, 24px); }
+[data-experience='basecamp'] .bcresulthead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--bc-text-muted);
+}
+[data-experience='basecamp'] .bcresultmore > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  cursor: pointer;
+  color: var(--bc-text-muted);
+  font-size: 14px;
+}
+[data-experience='basecamp'] .bcresultmore > summary:hover { color: var(--bc-text-strong); }
 [data-experience='basecamp'] .bcinline-list button[aria-pressed='true'] {
   background: var(--bc-surface-selected);
   border-color: var(--bc-surface-selected);

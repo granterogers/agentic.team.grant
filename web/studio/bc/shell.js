@@ -3859,7 +3859,8 @@ const marked = (text, query) => {
   showing. Access control is the office's: this searches what it sent us.
 */
 
-const KINDS = ['Everything', 'Tasks', 'Documents', 'People', 'Sources', 'Outputs', 'Projects', ...finder.KINDS]
+// QA F31: "Outputs" was the office's word for what the team made; the filter and the result type say "Team work".
+const KINDS = ['Everything', 'Tasks', 'Documents', 'People', 'Sources', 'Team work', 'Projects', ...finder.KINDS]
 
 const searchHits = (q, kind, only) => {
   const needle = q.trim().toLowerCase()
@@ -3898,7 +3899,7 @@ const searchHits = (q, kind, only) => {
         hits.push({ kind: 'Source', project: p.name, title: name, excerpt: so.detail ?? so.kind ?? '', who: '', when: so.last ?? '', to: at(`/p/${p.slug}/sources`) })
       }
     }
-    if (want('Outputs')) {
+    if (want('Team work')) {
       for (const r of outputsOf(p)) {
         if (!match(r.output.title, r.ask, r.who)) continue
         /*
@@ -3908,7 +3909,7 @@ const searchHits = (q, kind, only) => {
         const ask = /^[a-z_]+(?:\.[a-z_]+)+$/.test(String(r.ask ?? '').trim())
           ? (/^artifact\./.test(String(r.ask)) ? 'A document the team made' : 'Something the team made')
           : (r.ask ?? '')
-        hits.push({ kind: 'Output', project: p.name, title: r.output.title, excerpt: ask, who: whoName(r.who), when: r.delivered ?? '', to: at(`/p/${p.slug}/team`) })
+        hits.push({ kind: 'Team work', project: p.name, title: r.output.title, excerpt: ask, who: whoName(r.who), when: r.delivered ?? '', to: at(`/p/${p.slug}/team`) })
       }
     }
   }
@@ -3962,29 +3963,54 @@ const search = () => {
             body: 'Projects, their tasks and documents, the people on them, what they are connected to, and what the team has produced.',
           })
         : hits.length === 0
-          ? empty({
-              title: 'Nothing matches that',
-              body: `No project, task, document, person, source or output matches “${q.trim()}”. Try fewer words, or another filter.`,
-            })
-          : `<p class="bcpmeta bcprose bcgap-l">${esc(
-              hits.length === 1 ? '1 result' : `${hits.length} results`,
-            )}</p>
-            <div class="bclist">${hits
-              .map(
-                (h) => `<button type="button" class="bcitem bcresult" data-bc-go="${esc(h.to)}">
-                  <span class="bcstatus">${esc(h.kind)}</span>
-                  <span class="bcitembody">
-                    <span class="bcitemtitle">${marked(h.title, q)}</span>
-                    ${h.excerpt ? `<span class="bcitemmeta">${marked(h.excerpt, q)}</span>` : ''}
-                    <span class="bcitemmeta">${esc(
-                      [h.kind === 'Project' ? '' : h.project, h.who, h.when].filter(Boolean).join(' · '),
-                    )}</span>
-                  </span>
-                  <span></span>
-                </button>`,
-              )
-              .join('')}</div>`
+          ? /*
+              QA F31: an empty search ended the conversation. It now offers the team, who can read inside every document and
+              connected service, with the words already in the box. Nothing is sent until the person presses Send.
+            */
+            empty(
+              {
+                title: 'Nothing matches that',
+                body: `No project, task, document, person, source or piece of team work matches “${q.trim()}”. Try fewer words or another filter, or ask the team to look.`,
+              },
+              canWrite() ? button('Ask the team', { 'data-bc-asksearch': q.trim() }) : '',
+            )
+          : searchResults(hits, q)
     }`
+}
+
+const resultRow = (h, q) => `<button type="button" class="bcitem bcresult" data-bc-go="${esc(h.to)}">
+    <span class="bcstatus">${esc(h.kind)}</span>
+    <span class="bcitembody">
+      <span class="bcitemtitle">${marked(h.title, q)}</span>
+      ${h.excerpt ? `<span class="bcitemmeta">${marked(h.excerpt, q)}</span>` : ''}
+      <span class="bcitemmeta">${esc([h.kind === 'Project' ? '' : h.project, h.who, h.when].filter(Boolean).join(' · '))}</span>
+    </span>
+    <span></span>
+  </button>`
+
+/*
+  QA F31: chat messages flooded the results (7 of 10 for "Launch Brief"), pushing the document itself off the screen. Chat hits now
+  sit together under one "Chats" heading after everything else: the first three show, the rest open on request.
+*/
+const CHATS_SHOWN = 3
+const searchResults = (hits, q) => {
+  const chats = hits.filter(finder.isChat)
+  const rest = hits.filter((h) => !finder.isChat(h))
+  const count = `<p class="bcpmeta bcprose bcgap-l">${esc(hits.length === 1 ? '1 result' : `${hits.length} results`)}</p>`
+  const list = rest.length === 0 ? '' : `<div class="bclist">${rest.map((h) => resultRow(h, q)).join('')}</div>`
+  if (chats.length === 0) return `${count}${list}`
+  const more = chats.slice(CHATS_SHOWN)
+  return `${count}${list}
+    <section class="bcresultgroup" data-bc-chatgroup aria-label="Chats">
+      <h2 class="bcresulthead">Chats <span class="bcpmeta">${esc(String(chats.length))}</span></h2>
+      <div class="bclist">${chats.slice(0, CHATS_SHOWN).map((h) => resultRow(h, q)).join('')}</div>
+      ${
+        more.length === 0
+          ? ''
+          : `<details class="bcresultmore"><summary>${esc(more.length === 1 ? 'Show 1 more chat' : `Show ${more.length} more chats`)}</summary>
+              <div class="bclist">${more.map((h) => resultRow(h, q)).join('')}</div></details>`
+      }
+    </section>`
 }
 
 /* ======================================================================== *

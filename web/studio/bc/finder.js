@@ -137,12 +137,38 @@ export const extra = (q, kind, only, env) => {
       out.push(h)
     }
   }
-  if (kind === 'Everything') out.push(...officeHits(q, env).filter((h) => only === null || h.slug === only))
+  /*
+    QA F31: the office's hits were added under "Everything" only, so a document found by what it SAYS vanished the moment the
+    Documents filter was pressed. Each office hit is now filed under the filter its kind belongs to.
+  */
+  out.push(
+    ...officeHits(q, env).filter(
+      (h) => (only === null || h.slug === only) && (kind === 'Everything' || filterOf(h.kind) === kind),
+    ),
+  )
   return out
 }
 
+/** The page's filter chip a result's kind sits under (QA F31). */
+const FILTER = {
+  Document: 'Documents',
+  'Web page': 'Documents',
+  Source: 'Sources',
+  Chat: 'Chats',
+  Note: 'Notes',
+  Event: 'Events',
+  Task: 'Tasks',
+  Project: 'Projects',
+  Research: 'Team work',
+  'Team work': 'Team work',
+}
+export const filterOf = (kind) => FILTER[kind] ?? null
+
+/** Chat hits are shown together under one "Chats" heading, so a conversation never floods the results (QA F31). */
+export const isChat = (h) => h.kind === 'Chat'
+
 /** The kinds the page's filter chips offer for these providers. */
-export const KINDS = PROVIDERS.map((p) => `${p.kind}s`)
+export const KINDS = PROVIDERS.map((p) => p.group)
 
 /* ------------------------------------------------ the office's own search --- */
 
@@ -160,7 +186,11 @@ export const onArrive = (fn) => {
   arrived = fn
 }
 
-const LABEL = { project: 'Project', source: 'Source', page: 'Web page', message: 'Chat', answer: 'Answer', research: 'Research', postit: 'Note', event: 'Event', document: 'Document', task: 'Task', connector: 'Connected service', job: 'Request' }
+/*
+  QA F31: result types still read "doc" and "Output", and a team answer was labelled apart from the chat it belongs to. Every
+  label is a plain word, and a message and an answer are both "Chat" so they gather under the one Chats heading.
+*/
+const LABEL = { project: 'Project', source: 'Source', page: 'Web page', message: 'Chat', answer: 'Chat', research: 'Research', postit: 'Note', event: 'Event', document: 'Document', doc: 'Document', task: 'Task', connector: 'Connected service', job: 'Request', output: 'Team work' }
 /*
   QA round of 2 December 2026, handover §5 item 13: results still showed "office.instruction" (as a title) and "connector" (as a label).
   A machine name is never a title: a dotted job kind is said as what it was, and a label the page does not know is said as a word.
@@ -180,9 +210,15 @@ const plainKind = (k) => {
 /*
   The page's own search already covers these from what it holds; the office's copy would only repeat them. Not for a date: the page
   searches words, so a document or to-do the office found BY DATE (migration 1128 marks it with `on=<day>` in its link) is kept.
+
+  QA F31 (7 December 2026): and not for a document found by its WORDS. The page holds a document's title, never its text, so an
+  uploaded "Launch Brief.md" containing "zephyrlatte" was found by the office and then dropped here as "already covered", and the
+  page said "Nothing matches that". A document hit whose title does not hold the words was found inside the document, and is kept.
 */
 const COVERED = new Set(['document', 'task'])
 const foundByDate = (r) => /[?&]on=\d{4}-\d{2}-\d{2}/.test(String(r.url_hint ?? ''))
+const foundInside = (r, needle) => r.kind === 'document' && !matches(needle, r.title)
+export const keepOfficeRow = (r, needle) => !COVERED.has(r.kind) || foundByDate(r) || foundInside(r, needle)
 
 export const officeHits = (q, env) => {
   const needle = String(q).trim()
@@ -204,7 +240,7 @@ export const officeHits = (q, env) => {
   }
   const names = new Map(env.projects().map((p) => [p.slug, p.name]))
   return hit.rows
-    .filter((r) => !COVERED.has(r.kind) || foundByDate(r))
+    .filter((r) => keepOfficeRow(r, needle))
     .map((r) => ({
       /*
         Stress test of 23 November 2026: the office's own kind names ("office.instruction") were printed as labels, and its highlight

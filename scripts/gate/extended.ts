@@ -507,6 +507,16 @@ export const EXTENDED: readonly Proof[] = [
       okRe: 'PASS 16-an-answer-lists-its-todos',
     },
   ),
+  via(
+    'sql',
+    'ux-a-request-carries-its-answers',
+    1,
+    "migration 1156: an approval waiting in Settings → Requests carries its own answers in order and names its project, the count is unchanged, and another office's approval is not listed (QA F69)",
+    {
+      file: 'ux-be/17-a-request-carries-its-answers',
+      okRe: 'PASS 17-a-request-carries-its-answers',
+    },
+  ),
   p(
     'qa-1207-f39-earlier',
     7,

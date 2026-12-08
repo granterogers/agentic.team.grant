@@ -143,7 +143,11 @@ export const mount = (c) => {
     if (e.key === 'Escape' && !somethingInFront && !e.defaultPrevented && ctx.dockIsOpen?.() === true) {
       ctx.toggleDock?.()
       for (const b of document.querySelectorAll('[data-bc-dock]')) b.setAttribute('aria-pressed', 'false')
-      document.querySelector('[data-bc-dock]')?.focus({ preventScroll: true })
+      // QA F58: the first opener can be the phone tray's, hidden on a desktop; the focus goes to one a person can see.
+      const opener =
+        [...document.querySelectorAll('[data-bc-dock]')].find((b) => b instanceof HTMLElement && b.offsetParent !== null) ??
+        document.getElementById('bcmain')
+      opener?.focus({ preventScroll: true })
     }
     if (e.key === 'Escape' && menu.isSwitching()) {
       menu.setSwitching(false)
@@ -1109,6 +1113,12 @@ const wireSearch = (root) => {
       const v = b.dataset.bcOnly
       ctx.state.bcOnly = v === '' ? null : v
       ctx.render()
+    })
+  }
+  // QA F31: "Ask the team" from an empty search opens the team chat with the words written in, not sent.
+  for (const b of root.querySelectorAll('[data-bc-asksearch]')) {
+    b.addEventListener('click', () => {
+      ctx.askTeamAbout?.(`Find “${b.dataset.bcAsksearch}” for me.`, ctx.state.bcOnly ?? null)
     })
   }
 }

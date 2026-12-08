@@ -1817,6 +1817,15 @@ const dockOpen = () => {
   try { return localStorage.getItem('studio.dock') === 'open' } catch { return false }
 }
 /*
+  QA F58/F61 (7 December 2026): on a phone the drawer is the whole screen, and a drawer left open last time came back over
+  whatever page was opened next: a person who opened a project, or My Tasks, saw the team chat instead. On a phone the drawer
+  opens when it is pressed, never by itself on a new visit. A desktop keeps remembering, because there the page makes room.
+*/
+try {
+  if (window.matchMedia('(max-width: 600px)').matches && localStorage.getItem('studio.dock') === 'open')
+    localStorage.setItem('studio.dock', 'shut')
+} catch { /* not fatal: the drawer still closes by its own control */ }
+/*
   THE TEAM CHAT SHOWS CLAIRE, UNLESS YOU ASK FOR THE HISTORY (23 October 2026).
 
   Grant: only the Chief of Staff messages him. Other teammates still write their answers into the conversation record, and
@@ -2165,7 +2174,7 @@ function paintDock() {
   const box = $('[data-docksay]', el)
   if (box) box.value = draft
   if (box && p) box.dataset.dockFor = p.slug
-  if (box && draft === '' && state.dockDraft && p && state.dockDraft.slug === p.slug) {
+  if (box && draft === '' && state.dockDraft && p && (state.dockDraft.slug === p.slug || state.dockDraft.slug === null)) {
     box.value = state.dockDraft.text
     state.dockDraft = null
   }
@@ -6339,16 +6348,32 @@ function requestsTab() {
     SET-03, option B: the approvals are the one kind this page did not list, so they are listed here with the rest of what is
     waiting, and the count above is the same total. An approval is answered from the project it belongs to.
   */
+  /*
+    QA F69 (7 December 2026): every request listed here can be answered here. An approval said "Answer it from the project it
+    belongs to" and offered nothing, so a question asked in a project's Slack channel took four presses inside that project to
+    reach. Each approval now carries its own answers and its project (migration 1156); its buttons are those answers, sent
+    through answer_blocker, the door the project's Team panel uses. An approval from an office that does not send them yet keeps
+    the old sentence rather than a button that could not work.
+  */
   const approvals = ((g.pending && Array.isArray(g.pending.items)) ? g.pending.items : [])
     .filter((i) => i.kind === 'approval')
-    .map((i) =>
-      ui.row({
-        name: String(i.title ?? 'Something is waiting for you'),
-        note: `Asked by ${String(i.who ?? 'the team')}${i.overdue === true ? ' · overdue' : ''}. Answer it from the project it belongs to.`,
+    .map((i) => {
+      const answers = Array.isArray(i.options) ? i.options.filter((o) => typeof o === 'string' && o.trim() !== '') : []
+      const where = typeof i.project_name === 'string' && i.project_name !== '' && i.project !== 'unnamed' ? ` in ${i.project_name}` : ''
+      // A case card, as a proposal is: `ui.row` takes no note and no actions, so the old sentence was never drawn either.
+      return ui.caseCard({
+        title: String(i.title ?? 'Something is waiting for you'),
+        body: '',
+        note:
+          answers.length > 0
+            ? `Asked by ${String(i.who ?? 'the team')}${where}${i.overdue === true ? ' · overdue' : ''}. The team acts on your answer as soon as you give it.`
+            : `Asked by ${String(i.who ?? 'the team')}${where}${i.overdue === true ? ' · overdue' : ''}. Answer it from the project it belongs to.`,
         meta: ui.facts([]),
-        actions: '',
-      }),
-    )
+        actions: answers
+          .map((o, n) => btn(o, n === 0 ? 'primary' : 'quiet', { 'data-approval': String(i.id), 'data-approval-answer': o }))
+          .join(''),
+      })
+    })
   const waiting = [
     ...approvals,
     ...g.proposals.filter((p) => p.state === 'open').map(proposal),
@@ -8471,6 +8496,18 @@ function settingsSheet() {
     raised again while the row stands — and an approval only says the office
     may ask for the thing, which is undone by declining it.
   */
+  // QA F69: an approval answered from Settings → Requests, through the same door as the project's Team panel.
+  for (const b of v.querySelectorAll('[data-approval]')) {
+    b.addEventListener('click', async () => {
+      const id = String(b.dataset.approval ?? '')
+      const text = String(b.dataset.approvalAnswer ?? '')
+      if (id === '' || text === '') return
+      const done = await decided(b, 'Sending your answer…', () =>
+        act('answer_blocker', { p_blocker_id: id, p_answer: text }),
+        (r) => alreadyAnswered(r) ?? `Answered “${text}”. The team has it.`)
+      if (done) await afterGovernance()
+    })
+  }
   for (const b of v.querySelectorAll('[data-decide]')) {
     b.addEventListener('click', async () => {
       const [id, verdict] = String(b.dataset.decide).split(':')
@@ -15329,6 +15366,19 @@ const bcContext = {
   openDock: () => {
     rememberDock(true)
     paintDock()
+  },
+  /*
+    QA F31: the empty search's "Ask the team". With a project filter on, that project opens and its chat holds the words; without
+    one, the chat opens where the person is and the words wait for whichever project they choose (a draft with no slug). Nothing
+    is sent: the person reads it and presses Send.
+  */
+  askTeamAbout: (text, slug) => {
+    state.dockDraft = { slug: slug ?? null, text }
+    if (slug) goToPath(`/p/${slug}`)
+    rememberDock(true)
+    render()
+    paintDock()
+    $('[data-docksay]')?.focus()
   },
   /*
     A TOGGLE, because Grant asked for one in those words: *"Clicking it should
