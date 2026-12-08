@@ -173,6 +173,43 @@ check(
   kept,
 )
 
+// ---- group C: ask before acting on a thing nobody named -----------------------------------------------------------
+const tasksBefore = Number(
+  (await one(`select count(*)::int as c from public.tasks where project_id = ${lit(pid)}::uuid`)).c,
+)
+const usual = await replyOf(await turn('gc1', 'Add the usual.'))
+check(
+  'group C R27 "Add the usual." is asked about, not filed as a to-do called "the usual"',
+  usual.startsWith('Which to-dos do you mean by “the usual”?') &&
+    Number(
+      (
+        await one(
+          `select count(*)::int as c from public.tasks where project_id = ${lit(pid)}::uuid`,
+        )
+      ).c,
+    ) === tasksBefore,
+  usual,
+)
+const moveIt = await replyOf(await turn('gc2', 'Move it to the 14th.'))
+check(
+  'group C R26 "Move it to the 14th." with nothing named before asks which (the to-do editor’s own question), and changes no to-do',
+  /which (?:one|task) you mean|which one do you mean/i.test(moveIt) &&
+    Number(
+      (
+        await one(
+          `select count(*)::int as c from public.tasks where project_id = ${lit(pid)}::uuid and due_on is not null`,
+        )
+      ).c,
+    ) === 0,
+  moveIt,
+)
+const tellThem = await replyOf(await turn('gc3', 'Tell them no.'))
+check(
+  'group C R30 "Tell them no." asks who, and the stand-in model’s words never reach the person',
+  tellThem.startsWith('Who do you mean by “them”?') && !tellThem.includes('clarification'),
+  tellThem,
+)
+
 // ---- control -----------------------------------------------------------------------------------------------------
 const none = await replyOf(await turn('f47none', 'Undo the last thing you did.'))
 check(

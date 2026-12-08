@@ -212,7 +212,7 @@ const attempt = async (said: string, waiting: boolean) => {
       r.lessons.length === 1 &&
       /conclusion first/.test(r.lessons[0] ?? '') &&
       !/yes/i.test(r.lessons[0] ?? ''),
-    r.lessons.join('|'),
+    `${String(r.state)}; lessons ${r.lessons.join('|')}; said ${r.body.slice(0, 160)}`,
   )
 }
 {

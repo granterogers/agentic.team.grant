@@ -505,8 +505,8 @@ export const EXTENDED: readonly Proof[] = [
   ),
   p(
     'qa-1207-e-forget-undo',
-    13,
-    '"I prefer ..." is offered in code; "Forget that." after a preference forgets it and declines its offer instead of running the stop; "Undo the last thing you did." / "Take it back." take back the to-do this chat just made, leave older and changed ones alone, and say when there is nothing to undo (QA F45 F47 F49)',
+    16,
+    '"I prefer ..." is offered in code; "Add the usual.", "Move it to the 14th." and "Tell them no." with nothing named are asked about and change nothing (QA group C); "Forget that." after a preference forgets it and declines its offer instead of running the stop; "Undo the last thing you did." / "Take it back." take back the to-do this chat just made, leave older and changed ones alone, and say when there is nothing to undo (QA F45 F47 F49)',
     { timeoutS: 300 },
   ),
   p(

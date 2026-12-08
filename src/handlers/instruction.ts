@@ -99,6 +99,12 @@ import {
   capabilityLies,
   withCapabilityCorrected,
 } from '../agents/capability-claims.ts'
+import {
+  askBeforeActing,
+  placeholderTitle,
+  unnamedObject,
+  whichOnesQuestion,
+} from '../agents/clarify-first.ts'
 import { clauses, split } from '../agents/clauses.ts'
 import { heldToWhatIsQueued } from '../agents/commitment.ts'
 import { bodyHoldsDraft } from '../agents/consequence.ts'
@@ -1427,6 +1433,9 @@ async function addTask(
   timeZone: string = OPERATOR_TIMEZONE,
 ): Promise<string> {
   if (asked.title === null) return NEEDS_A_TITLE
+  // QA R27: "Add the usual." filed a to-do called "the usual". A title that only stands in for unlisted things is asked about.
+  const standIn = placeholderTitle(asked.title)
+  if (standIn !== null) return whichOnesQuestion(standIn)
 
   /*
     The deadline and the owner, where they are DERIVABLE (#253).
@@ -4597,6 +4606,39 @@ export function instructionHandler(outer: InstructionDeps): Handler {
           }
         }
       }
+      /*
+        QA 7 December 2026, group C (Grant's "Do now" rank 4): a short request to act on "it", "them", "that file" or
+        "the usual", when nothing just before it in this chat names one thing, is answered with a question and nothing
+        is changed. The team had guessed, changed a due date (R26) and filed a to-do called "the usual" (R27).
+      */
+      // A change or a tick the to-do editor reads ("move it to the 14th", "mark it done") is its own: it resolves "it"
+      // to the one to-do this chat made, and asks when there is none or several (app.my_task_referent).
+      if (
+        forgettingThat === null &&
+        !isBranch &&
+        !forwarded &&
+        changesHis === null &&
+        taskStateChange(turn.kept) === null &&
+        unnamedObject(turn.kept) !== null
+      ) {
+        const before = await previousTurn()
+        const question = askBeforeActing(
+          turn.kept,
+          before?.answered ?? null,
+          Number(before?.waitingOnYou ?? 0) > 0,
+        )
+        if (question !== null) {
+          return {
+            body: question,
+            confidence: 'high',
+            evidence: 'verified',
+            sources: [`job:${job.jobId}`],
+            contradictions: null,
+            path: await howComposed(deps.db, job.jobId),
+            model: null,
+          } satisfies HandlerOutput
+        }
+      }
       const calledOff =
         isBranch ||
         changesHis !== null ||
@@ -4916,7 +4958,13 @@ export function instructionHandler(outer: InstructionDeps): Handler {
           .trim()
       const ruleWasAllHeSaid =
         understood.surviving.every((r) => r.kind === 'preference') ||
-        (teaching !== null && teaching.kind === 'lesson' && sameWords(teaching.body, turn.kept))
+        (teaching !== null &&
+          teaching.kind === 'lesson' &&
+          // Not when the message also answered a question: "Yes, do it. Also from now on ..." has its yes peeled off
+          // before here and resolved further down, which an early return would skip (mixed-turns).
+          heardAnswer === null &&
+          sameWords(teaching.body, turn.kept) &&
+          sameWords(turn.kept, instruction))
       /*
         An OFFER is also a complete turn when the rule was all he said. The
         sentence says nothing was changed, which is true, and names where to
