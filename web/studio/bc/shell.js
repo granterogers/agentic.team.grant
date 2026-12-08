@@ -3901,7 +3901,14 @@ const searchHits = (q, kind, only) => {
     if (want('Outputs')) {
       for (const r of outputsOf(p)) {
         if (!match(r.output.title, r.ask, r.who)) continue
-        hits.push({ kind: 'Output', project: p.name, title: r.output.title, excerpt: r.ask ?? '', who: whoName(r.who), when: r.delivered ?? '', to: at(`/p/${p.slug}/team`) })
+        /*
+          QA F42: an output with no request text carried its job kind, so Search read "Output · artifact.report". A kind is
+          an internal name; the result says what the thing is in words instead.
+        */
+        const ask = /^[a-z_]+(?:\.[a-z_]+)+$/.test(String(r.ask ?? '').trim())
+          ? (/^artifact\./.test(String(r.ask)) ? 'A document the team made' : 'Something the team made')
+          : (r.ask ?? '')
+        hits.push({ kind: 'Output', project: p.name, title: r.output.title, excerpt: ask, who: whoName(r.who), when: r.delivered ?? '', to: at(`/p/${p.slug}/team`) })
       }
     }
   }

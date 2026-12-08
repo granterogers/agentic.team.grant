@@ -6476,6 +6476,18 @@ function healthTab() {
   const stuck = Number((g.stranded ?? {}).total ?? 0)
   const waiting = openRequestCount()
   const open = (label, tab) => ui.button({ label, tone: 'quiet', a: { 'data-goto-setting': tab } })
+  /*
+    QA F06 (7 December 2026): "Everything that is connected is working" was shown while Requests asked to rotate an
+    expired Slack configuration token. A sign-in that has run out, or is about to, is a service that needs attention, so
+    a waiting question about one is read here, and the Services row says so and links to it.
+  */
+  const renewing = (g.pending && Array.isArray(g.pending.items) ? g.pending.items : [])
+    .map((i) => String(i.title ?? ''))
+    .filter(
+      (t) =>
+        /\b(?:expire[sd]?|expiring|run out|reconnect|rotate)\b/i.test(t) &&
+        /\b(?:token|sign-in|signed in|credential|key|slack|google|telegram|notion)\b/i.test(t),
+    )
 
   /*
     A19a. "Nothing is connected" is a claim about the office, so it is made only when the list has actually been read. While
@@ -6489,6 +6501,8 @@ function healthTab() {
         ? config.CONNECTIONS_SOURCE.state === 'failed'
           ? 'Could not read which connections are working. Close Settings and open it again.'
           : 'Checking which connections are working…'
+        : wrong.length === 0 && renewing.length > 0
+          ? `A sign-in needs renewing: ${renewing[0].split(/[?.!](?:\s|$)/)[0].trim()}.${renewing.length > 1 ? ` And ${renewing.length - 1} more.` : ''} Answer it in Requests.`
         : wrong.length === 0
           ? anyConnected
             ? 'Everything that is connected is working.'
@@ -6497,7 +6511,9 @@ function healthTab() {
               : 'Nothing is connected yet. Connect Google, Slack or Telegram when you want the team to use them.'
           : `${wrong.map((c) => c.name).join(', ')} ${wrong.length === 1 ? 'needs' : 'need'} attention.`,
       control:
-        (listRead
+        (listRead && wrong.length === 0 && renewing.length > 0
+          ? ui.chip('warn', `${renewing.length} to renew`) + open('Review', 'requests')
+          : listRead
           ? ui.chip(wrong.length === 0 ? (anyConnected ? 'ok' : 'off') : 'warn', wrong.length === 0 ? (anyConnected ? 'Working' : unchecked ? 'Not checked' : 'Nothing connected') : `${wrong.length} to look at`)
           : ui.chip('off', config.CONNECTIONS_SOURCE.state === 'failed' ? 'Not read' : 'Checking')) +
         (wrong.length === 0 ? '' : open('Review', 'connections')),

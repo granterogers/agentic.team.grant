@@ -521,6 +521,49 @@ export function capabilityLies(reply: string, cap: Capability): readonly Capabil
 }
 
 /**
+ * The answer with the WRONG SENTENCE replaced, or null when the sentence cannot be found (QA F65, 7 December 2026).
+ *
+ * "I can't post directly to Slack from here…" followed by "(Correction, from the system rather than from me: this office
+ * CAN do that…)" left the person to work out which voice was right. The sentence holding the misstatement is replaced by
+ * the true one, in the same voice, so the answer says one thing. The appended correction stays only as the fallback for
+ * a quote that cannot be located in the answer (a model can split a clause across a line break).
+ */
+export function withCapabilityCorrected(
+  reply: string,
+  verdict: 'false_denial' | 'false_offer',
+  what: string,
+  quote: string,
+): string | null {
+  const q = quote.trim()
+  if (q === '') return null
+  const at = reply.indexOf(q)
+  if (at < 0) return null
+  const before = reply.slice(0, at)
+  const startCut = Math.max(
+    before.lastIndexOf('. '),
+    before.lastIndexOf('! '),
+    before.lastIndexOf('? '),
+    before.lastIndexOf('\n'),
+  )
+  const start = startCut < 0 ? 0 : startCut + (reply[startCut] === '\n' ? 1 : 2)
+  const rest = reply.slice(at + q.length)
+  // A quote that already ends its sentence ends here; otherwise the sentence runs to the next stop or line break.
+  const endRel = /[.!?]$/.test(q) ? 0 : rest.search(/[.!?](?:\s|$)|\n/)
+  const end =
+    endRel === 0 && /[.!?]$/.test(q)
+      ? at + q.length
+      : endRel < 0
+        ? reply.length
+        : at + q.length + endRel + (rest[endRel] === '\n' ? 0 : 1)
+  const label = what.trim().replace(/[.\s]+$/, '')
+  const truth =
+    verdict === 'false_denial'
+      ? `I can do that from here (${label}): say the word and I will start it.`
+      : `I cannot do that here, because it is switched off (${label}).`
+  return `${reply.slice(0, start)}${truth}${reply.slice(end)}`.trim()
+}
+
+/**
  * The sentence the system appends to an answer that misstated what the office can do.
  *
  * `what` is the first sentence of a registry description, written for the Governance page, and the registry holds BOTH

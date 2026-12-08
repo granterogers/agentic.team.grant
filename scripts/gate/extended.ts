@@ -467,6 +467,32 @@ export const EXTENDED: readonly Proof[] = [
       okRe: 'PASS 12-create-once',
     },
   ),
+  via(
+    'sql',
+    'ux-one-sentence-quick-answer',
+    1,
+    'migration 1152: a spoken or office-level turn of more than one sentence goes to the team, not to a canned quick answer (QA F50)',
+    {
+      file: 'ux-be/13-one-sentence-quick-answer',
+      okRe: 'PASS 13-one-sentence-quick-answer',
+    },
+  ),
+  via(
+    'sql',
+    'ux-said-earlier-today',
+    1,
+    'migration 1153: the day’s turns in a thread are read with their local time, never another thread’s or yesterday’s, and recall reaches a turn on some of the question’s words (QA F39)',
+    {
+      file: 'ux-be/14-said-earlier-today',
+      okRe: 'PASS 14-said-earlier-today',
+    },
+  ),
+  p(
+    'qa-1207-f39-earlier',
+    7,
+    '"what did I tell you … today" answered "no record" over a turn in the same chat is answered from the chat’s record, once, with its time, and is not taken as a request to send; a thread with nothing earlier never invents one (QA F39)',
+    { timeoutS: 300 },
+  ),
   p(
     'qa-1207-task-list',
     31,

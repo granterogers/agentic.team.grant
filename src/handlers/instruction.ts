@@ -94,7 +94,11 @@ import {
   EMPTY_CAPABILITY,
   toolNames,
 } from '../agents/capability.ts'
-import { capabilityCorrection, capabilityLies } from '../agents/capability-claims.ts'
+import {
+  capabilityCorrection,
+  capabilityLies,
+  withCapabilityCorrected,
+} from '../agents/capability-claims.ts'
 import { clauses, split } from '../agents/clauses.ts'
 import { heldToWhatIsQueued } from '../agents/commitment.ts'
 import { bodyHoldsDraft } from '../agents/consequence.ts'
@@ -213,6 +217,7 @@ import { remember } from '../agents/remember.ts'
 import { asksForChange } from '../agents/request.ts'
 import { readRetraction } from '../agents/retraction.ts'
 import { recordDecision, route, scanForDuplicates } from '../agents/router.ts'
+import { asksAboutEarlier, claimsNoRecordOfSaid, saidEarlierReply } from '../agents/said-earlier.ts'
 import { SET_ASIDE_LINE } from '../agents/say-what-you-dropped.ts'
 import { refusalFor } from '../agents/sensitive.ts'
 import { optionFor } from '../agents/spoken-answer.ts'
@@ -2309,7 +2314,14 @@ async function pairWithNearby(
 
 /** Older turns worth quoting, and an honest account of what is out of reach. */
 interface Memory {
-  readonly recalled: readonly { at: string; minutesAgo: number; said: string; answered: string }[]
+  readonly recalled: readonly {
+    at: string
+    minutesAgo: number
+    said: string
+    answered: string
+    /** The office-local time, "21:17", for a turn read with the day (1153). */
+    local?: string | null
+  }[]
   /** One line for the prompt, or null when the whole conversation is in view. */
   readonly boundary: string | null
 }
@@ -2366,13 +2378,56 @@ async function recallOlder(
 
   const total = Number(extent.turns_total ?? 0)
   const windowTurns = Number(extent.window_turns ?? 12)
+  const windowMinutes = Number(extent.window_minutes ?? 30)
+  const oldestMinutes = Number(extent.oldest_minutes_ago ?? 0)
+  /*
+    A question about what was said earlier reads the day (migration 1153, QA F39): the thread's typed turns from the
+    office's midnight, each with its local time, listed as the answer's source. "I have no record of what you told me
+    about email approvals today" was said about a message six lines up; shown as conversation, it was not connected to
+    the question, so it is put in front of the team as a list to quote from. Read only when asked.
+  */
+  const today: Memory['recalled'] = asksAboutEarlier(instruction)
+    ? await db
+        .execute(`select app.conversation_today(${office}, ${lit(commandId)}::uuid, 30) as t`)
+        .then((r) => (r.rows[0] as { t?: unknown } | undefined)?.t)
+        .then((raw) =>
+          Array.isArray(raw)
+            ? raw.map((x) => {
+                const e = x as Record<string, unknown>
+                return {
+                  at: String(e.at ?? ''),
+                  minutesAgo: Number(e.minutes_ago ?? 0),
+                  said: String(e.said ?? ''),
+                  answered: String(e.answered ?? ''),
+                  local: typeof e.local === 'string' ? e.local : null,
+                }
+              })
+            : [],
+        )
+        .catch(() => [])
+    : []
+
   /*
     Nothing is out of reach, so there is nothing to say and nothing to fetch.
     The common case, and it costs the one query above.
-  */
-  if (total <= windowTurns) return NOTHING_OLDER
 
-  const recalled = await db
+    Out of reach is EITHER limit (QA F39): the window is the last N turns AND the last M minutes (system_config), and a
+    thread inside the turn count can still have turns older than the minutes. Counting turns alone said nothing was
+    missing. When the day was read, its turns are still given, because the question asked for them.
+  */
+  if (total <= windowTurns && oldestMinutes <= windowMinutes) {
+    return today.length === 0
+      ? NOTHING_OLDER
+      : {
+          recalled: today,
+          boundary:
+            `Every earlier turn from today in this conversation (${String(today.length)}) is listed below with its ` +
+            'time, because the question asks about something said earlier: answer from them and quote the one that ' +
+            'answers it. If none does, say plainly that nothing said today covers it.',
+        }
+  }
+
+  const matching = await db
     .execute(
       `select app.recall_conversation(${office}, ${lit(commandId)}::uuid, ${lit(instruction.slice(0, 500))}, 3) as r`,
     )
@@ -2391,18 +2446,32 @@ async function recallOlder(
         : [],
     )
     .catch(() => [])
+  // The day's turns and the matched ones, once each, oldest first.
+  const seenAt = new Set(today.map((t) => t.at))
+  const recalled = [...today, ...matching.filter((m) => !seenAt.has(m.at))].sort((a, b) =>
+    a.at < b.at ? -1 : a.at > b.at ? 1 : 0,
+  )
 
   const older = total - windowTurns
   return {
     recalled,
     boundary:
-      `This conversation has ${String(total)} turns. You can see the last ` +
-      `${String(windowTurns)}; ${String(older)} earlier ${older === 1 ? 'turn is' : 'turns are'} ` +
-      'out of view. ' +
-      (recalled.length > 0
-        ? `${String(recalled.length)} older ${recalled.length === 1 ? 'turn' : 'turns'} matching this ` +
+      (older > 0
+        ? `This conversation has ${String(total)} turns. You can see the last ` +
+          `${String(windowTurns)}; ${String(older)} earlier ${older === 1 ? 'turn is' : 'turns are'} ` +
+          'out of view. '
+        : `This conversation has ${String(total)} turns; those older than ${String(windowMinutes)} minutes ` +
+          'are out of view. ') +
+      (today.length > 0
+        ? `Every earlier turn from today (${String(today.length)}) has been retrieved below, because the question asks ` +
+          'about something said earlier: quote the one that answers it, with its time. '
+        : '') +
+      (matching.length > 0
+        ? `${String(matching.length)} older ${matching.length === 1 ? 'turn' : 'turns'} matching this ` +
           'question have been retrieved below — quote them if they answer it. '
-        : 'Nothing older matched this question. ') +
+        : today.length > 0
+          ? ''
+          : 'Nothing older matched this question. ') +
       'If you are asked about something earlier and cannot establish it from what is ' +
       'here, say plainly that you cannot rather than guessing across the gap.',
   }
@@ -7448,7 +7517,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                           : `\n\nEarlier in this conversation:\n${memory.recalled
                               .map(
                                 (m) =>
-                                  `- ${String(m.minutesAgo)} minutes ago he said: ${m.said}` +
+                                  `- ${m.local ? `At ${m.local} (${String(m.minutesAgo)} minutes ago)` : `${String(m.minutesAgo)} minutes ago`} he said: ${m.said}` +
                                   (m.answered === ''
                                     ? ''
                                     : `\n  and the answer was: ${m.answered}`),
@@ -7830,6 +7899,24 @@ export function instructionHandler(outer: InstructionDeps): Handler {
           openNow.filter((p) => !p.reserved).map((p) => p.name),
         )
         if (unread !== null) said = unread
+        // "I have no record of what you told me today" over turns this chat's own record holds (QA F39).
+        if (claimsNoRecordOfSaid(said)) {
+          const earlier = saidEarlierReply(
+            [
+              ...memory.recalled.map((m) => ({
+                said: m.said,
+                answered: m.answered,
+                local: m.local ?? null,
+              })),
+              ...turnsBefore.map((t) => ({ said: t.said, answered: t.answered, local: null })),
+            ],
+            instruction,
+          )
+          if (earlier !== null) {
+            said = earlier
+            wroteInCode = true
+          }
+        }
       }
       // A project is not created from a chat "yes", and the reply says what a project needs (0.117.3).
       if (answering) {
@@ -7979,13 +8066,17 @@ export function instructionHandler(outer: InstructionDeps): Handler {
       // phrases, and `capabilityCorrection` reads correctly for both.
       const cannotReally = capabilityLies(said, cap)[0] ?? null
       const denied = contradictsReality(said, reach)
+      // QA F65: the wrong sentence is REPLACED by the true one, so the answer says one thing. The appended correction is
+      // only the fallback for a quote that cannot be found in the answer.
+      const capVerdict = cannotReally?.verdict === 'false_denial' ? 'false_denial' : 'false_offer'
       const answerC =
         cannotReally === null
           ? said
-          : `${said}\n\n${capabilityCorrection(
-              cannotReally.verdict === 'false_denial' ? 'false_denial' : 'false_offer',
-              cannotReally.what,
-            )}`
+          : // A false DENIAL is replaced in place (F65). A false OFFER keeps the appended line, because the promise
+            // guard downstream has the model rewrite the whole answer, which says what was and was not sent.
+            ((capVerdict === 'false_denial'
+              ? withCapabilityCorrected(said, capVerdict, cannotReally.what, cannotReally.quote)
+              : null) ?? `${said}\n\n${capabilityCorrection(capVerdict, cannotReally.what)}`)
       const answer0 =
         denied === null
           ? answerC

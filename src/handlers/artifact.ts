@@ -316,6 +316,25 @@ export function askWhich(
   )
 }
 
+/**
+ * Where a made document is, said truly (QA F42, 7 December 2026).
+ *
+ * The delivery said "It is in the project's documents as well, so you can open it from the dashboard", and Docs & Files
+ * did not show it: a document the team makes is saved as a DRAFT (`app.record_file_document`), and drafts stay out of
+ * Docs & Files until approved (#28), which the page says itself ("N drafts the team made are not here yet"). The sentence
+ * now says it is a draft, where it is reviewed, with the address, and that approving it puts it in Docs & Files.
+ */
+export function whereItIs(projectSlug: string): string {
+  if (projectSlug.trim() === '') {
+    return ' It is saved as a draft with your documents; approve it and it becomes the current version. Ask me to send it anywhere else.'
+  }
+  return (
+    ' It is saved in this project as a draft for you to review, so it is not in Docs & Files yet: open ' +
+    `https://ai-team-hq.vercel.app/p/${encodeURIComponent(projectSlug)}/team to approve it, and it then appears in Docs & Files. ` +
+    'Ask me to send it anywhere else.'
+  )
+}
+
 export function artifactHandler(deps: ArtifactDeps): Handler {
   const { db, router } = deps
   return {
@@ -991,15 +1010,13 @@ export function artifactHandler(deps: ArtifactDeps): Handler {
           */
           ...(typeof kept.path === 'string' && kept.path !== '' ? { storagePath: kept.path } : {}),
         },
-        body:
-          `${finalReport.title} — ${String(kept.pages)} pages, from ${String(
-            finalReport.sources.length,
-          )} source(s).${versionLine}${
-            typeof kept.logoNote === 'string'
-              ? ` The style asks for a logo and I left it off: ${kept.logoNote.replace(/^the logo was not drawn: /, '')}.`
-              : ''
-          } It is in the project’s documents as well, so you can open it ` +
-          'from the dashboard or ask me to send it anywhere else.',
+        body: `${finalReport.title} — ${String(kept.pages)} pages, from ${String(
+          finalReport.sources.length,
+        )} source(s).${versionLine}${
+          typeof kept.logoNote === 'string'
+            ? ` The style asks for a logo and I left it off: ${kept.logoNote.replace(/^the logo was not drawn: /, '')}.`
+            : ''
+        }${whereItIs(projectSlug)}`,
         evidence: 'verified',
         model: String(drafted.model ?? '') || null,
         sources: finalReport.sources.map((x) => `${x.ref} ${x.label}`),
