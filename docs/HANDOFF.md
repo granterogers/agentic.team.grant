@@ -1,6 +1,19 @@
-> ## 2026-12-07 (latest) - OFF-PROJECT BACKUP, LIVE SUITES ON THE TEST OFFICE, #375 AND #370 CLOSED (0.182.0 to 0.192.0)
+> ## 2026-12-08 (latest) - THE DISK IO ALERT: THE STATEMENT RECORD WAS SPILLING ON EVERY SCRAPE (0.193.0, 0.194.0)
 >
-> Live now: page 0.192.0 (`ai-team-me34lau0w`), hq-api v1130, worker v1179, migrations to 1145. Details per release are
+> Live now: page 0.192.0 (`ai-team-me34lau0w`, unchanged), hq-api v1130, worker v1179, **migrations to 1147**.
+>
+> - **Cause:** temp files, not reads (1,855 GB since 25 August). Supabase's metrics exporter reads `pg_stat_statements`
+>   about once a minute, and with 13.7 MB of statement text each read spilled 15.6 MB. 11.5 MB of that text was the
+>   restore rehearsal's multi-row INSERTs (#456).
+> - **Fix:** migrations 1146 and 1147 add a daily prune (`app.prune_statement_record`, pg_cron
+>   `prune-statement-record` at 04:41 UTC), and the rehearsal now loads through `json_to_recordset`. Measured live:
+>   each read spills 0 bytes, and five minutes of watching showed 0 temp (it was about 17 MB a minute). ADR-0085.
+> - **Still costing CPU, not disk:** `app.hq_pulse` and `app.model_order` read 10k to 20k cached pages per call (#406
+>   item 3).
+>
+> ## 2026-12-07 - OFF-PROJECT BACKUP, LIVE SUITES ON THE TEST OFFICE, #375 AND #370 CLOSED (0.182.0 to 0.192.0)
+>
+> Live then: page 0.192.0 (`ai-team-me34lau0w`), hq-api v1130, worker v1179, migrations to 1145. Details per release are
 > in `docs/ops/deployment-state.json`.
 >
 > - **Weekly off-project backup** (#510, ADR-0084, migrations 1143 and 1144). `office.offsite_backup` seals the newest

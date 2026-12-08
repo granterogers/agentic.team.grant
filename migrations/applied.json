@@ -891,5 +891,7 @@
   "1142_the_daily_series_reads_only_its_window.sql": "bbb4c4245ef68cf32c0ddf55429c2b2838e49291e5b2ff073a9d4313eb7d5819",
   "1143_a_weekly_copy_leaves_the_project.sql": "ba89e77925ed8a6c2d511fcf80e2b1e135b8779cdf88d73315f2257af261f519",
   "1144_the_google_card_says_which_permission_is_missing.sql": "025d56be811c46ad6b0b4874e3eb3694cf0e54e92a6187fe930492b4927963d5",
-  "1145_a_project_named_by_its_slug_is_found.sql": "737a9f397465e3cfdbbd6a35acb7063c101074da98082c83453e57177ac60468"
+  "1145_a_project_named_by_its_slug_is_found.sql": "737a9f397465e3cfdbbd6a35acb7063c101074da98082c83453e57177ac60468",
+  "1146_the_statement_record_forgets_its_one_offs.sql": "9bb7bcfef4ee93937622b7da2dde4b8a31e5d086ff26ab23c3fca77625869041",
+  "1147_the_statement_record_prune_fits_in_memory.sql": "e29b0f2b7d30cb35064bd043bebee6b5f0e93590e812d1ac6b348276f8114859"
 }
