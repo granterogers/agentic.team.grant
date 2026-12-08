@@ -897,5 +897,7 @@
   "1148_a_typed_project_turn_goes_to_the_team_and_the_record_says_which_job_it_started.sql": "85150dc221847eaa6f9019b8ff858686301ba4c01511ad30e2f2d2b75c912fd6",
   "1149_team_turns_leave_the_page_room_to_read.sql": "751f0287daa01d3404eb0bb9125ba742357b2337cff554c2844164c08ef02d32",
   "1150_a_project_is_created_once_per_request.sql": "fe9b9a495c3f10926861642337c0f12b5805a134227560525338db70a283b0d4",
-  "1151_the_project_brief_holds_the_schedule_and_the_contacts.sql": "a89e29e4d598e09e457d3954acd6f2340cd242c0e6f7e9e451e636ed77ddb391"
+  "1151_the_project_brief_holds_the_schedule_and_the_contacts.sql": "a89e29e4d598e09e457d3954acd6f2340cd242c0e6f7e9e451e636ed77ddb391",
+  "1152_a_turn_of_more_than_one_sentence_is_not_a_quick_question.sql": "9433f7d53959b72ac14349316912ab20935af5410137c946dd3782db91bf6e6e",
+  "1153_what_was_said_earlier_today_is_found.sql": "403e0ea73b24b102ee993e4e3aa2e37c151166468a52ce2fdd90e5407e93a5c1"
 }
