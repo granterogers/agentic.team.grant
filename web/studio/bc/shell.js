@@ -83,6 +83,8 @@ export const mount = (c) => {
       ctx?.askActivity?.()
       const lately = ctx?.officeActivity?.() ?? null
       if (scope === '' && Array.isArray(lately)) return lately
+      // No projects means the office has not answered (every office has its catch-all project): unknown, not empty (QA F25).
+      if (PROJECTS.length === 0) return null
       return PROJECTS.filter((p) => scope === '' || p.slug === scope).flatMap((p) => (Array.isArray(p.activity) ? p.activity : []).map((a) => ({ ...a, project: p.name })))
     },
     today: () => ctx?.activityToday?.() ?? null,
@@ -3791,9 +3793,18 @@ const allActivity = () => {
     a.line !== undefined
       ? `${a.line.byline === '' ? '' : `${a.line.byline}: `}${a.line.sentence}`.trim()
       : `${whoName(a.who) || 'The team'} ${a.verb ?? 'changed'} ${a.what ?? ''}`.trim()
+  /*
+    QA F25 (7 December 2026): with the office not answering, this said "Nothing yet" under the banner that said it had not
+    answered. With no projects read there is nothing known, so the body says the read failed (or is still on its way).
+  */
+  const unknown = rows.length === 0 && PROJECTS.length === 0
   return `<h1 class="bcsectiontitle">Activity</h1>
     ${
-      rows.length === 0
+      unknown
+        ? source.state === 'unreachable' || source.state === 'stale'
+          ? errorState('The activity could not be loaded just now.', button('Try again', { 'data-bc-retry-office': '1' }))
+          : skeleton(4)
+        : rows.length === 0
         ? empty({ title: 'Nothing yet', body: 'What happens across your projects is listed here.' })
         : `<div class="bclist">${rows
             .map(

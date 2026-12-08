@@ -30,7 +30,7 @@
 
 import { currentPerson } from '../office/person.ts'
 import { type ConsequenceEvidence, consequenceClaims, unevidencedClaims } from './consequence.ts'
-import { datesIn, isoForMention, MONTH_WORD, wrongWeekday } from './derivable.ts'
+import { datesIn, isoForMention, MONTH_WORD, slashDate, wrongWeekday } from './derivable.ts'
 import type { Domain } from './provenance.ts'
 
 /** How an output was produced. The only input the exemption is allowed to read. */
@@ -1979,6 +1979,20 @@ export const metadataProblems = (m: OutputMetadata): readonly MetadataProblem[] 
         problem:
           `the text pairs a weekday with a date it does not fall on ("${mismatch}"). ` +
           'Give the date as it was given, or the weekday the calendar says.',
+      })
+    }
+  }
+
+  // A date in numbers and slashes (QA F44): ambiguous to the reader and invisible to the grounding check above.
+  {
+    const slashed = slashDate(m.body ?? '')
+    if (slashed !== null) {
+      problems.push({
+        field: 'body',
+        problem:
+          `the text writes a date as numbers ("${slashed}"), which a reader in the UK takes day-first and the ` +
+          'grounding check cannot read. Write it as "11 December" or "Thu 11 Dec", and only a date stored on the item ' +
+          'or said in the request.',
       })
     }
   }

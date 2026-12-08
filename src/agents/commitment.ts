@@ -378,8 +378,17 @@ const withoutCommitments = (draft: string, may: Parameters<typeof misrepresents>
 const SAYS_I = String.raw`\b(?:i|we)(?:\s+have|\s*['\u2019]ve|\s+just)?\s+`
 const DID_IT_VERB =
   'created|added|filed|logged|made|drafted|scheduled|booked|saved|moved|put|set\\s+up|' +
-  'opened|started|sent|posted|assigned|updated|renamed|deleted|removed'
-const DID_IT = new RegExp(`(?:^|[.!?]\\s+|${SAYS_I})(?:${DID_IT_VERB})\\b`, 'i')
+  'opened|started|sent|posted|assigned|updated|renamed|deleted|removed|' +
+  // QA F59, 7 December 2026: "I changed the deadline from the 9th to the 10th" against an unchanged row.
+  'changed|rescheduled|reassigned|marked|ticked|completed|cancelled|canceled|edited|corrected|replaced|pushed\\s+back|brought\\s+forward'
+/*
+  AND A STATE THAT CAN ONLY BE TRUE IF SOMETHING WAS WRITTEN (QA F59): "The 'Book a delivery van' task is now due
+  2026-12-10, per your correction", opened by "I have not done this yet, and nothing has been changed". "Is now" plus a
+  field of a record is a report of a change, whoever the grammatical subject is.
+*/
+const IS_NOW =
+  /\b(?:is|are|has\s+been|have\s+been)\s+now\s+(?:due|set\s+(?:to|for)|scheduled|marked|assigned|moved|done|complete|completed|renamed)\b|\bnow\s+(?:has|have)\s+(?:a|the)\s+(?:due\s+date|deadline)\b/i
+const DID_IT = new RegExp(`(?:^|[.!?]\\s+|${SAYS_I})(?:${DID_IT_VERB})\\b|${IS_NOW.source}`, 'i')
 
 /**
  * What takes the claim back out of the past.

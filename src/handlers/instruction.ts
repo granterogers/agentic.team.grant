@@ -131,6 +131,7 @@ import {
 
 const entitled = allEntitled
 
+import { datesSaidLine } from '../agents/derivable.ts'
 import { asksAboutHisOwnList, extractionRequest } from '../agents/extract.ts'
 import {
   admitFallbackAnswer,
@@ -7201,6 +7202,10 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                   (asksWhatIsNext(instruction) ? `${NAME_THE_PROJECT_LINE}\n\n` : '') +
                   // F48: a to-do is filed without an owner; the reply must not hold it back to ask for one.
                   (asksForAnUnownedTodo(instruction) ? `${NO_OWNER_NEEDED_LINE}\n\n` : '') +
+                  // F41 F44: the message's dates, worked out in code by the resolver that files them.
+                  ((dates) => (dates === '' ? '' : `${dates}\n\n`))(
+                    datesSaidLine(instruction, routeNow, routeTz),
+                  ) +
                   (turns.length === 0
                     ? // A first message has no earlier turns to answer by mistake, but the model still
                       // needs the exact words it is answering, or it answers from the office's other context.

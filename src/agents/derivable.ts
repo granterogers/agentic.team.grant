@@ -90,6 +90,86 @@ const RELATIVE: readonly RegExp[] = [
   /\b(?:on|by|before|until|for|from)?\s*the\s+\d{1,2}(?:st|nd|rd|th)\b/gi,
 ]
 
+/*
+  THE DATES A MESSAGE SAYS, WORKED OUT BEFORE THE REPLY IS WRITTEN (QA of 7 December 2026, F41 and F44).
+
+  "Schedule the tasting next Thursday at 3pm", sent on Monday 7 December, was answered "next Thursday, 2026-12-12": a
+  Saturday the model reached by its own arithmetic, while the deterministic writer would have filed the 17th. The
+  gates below catch a weekday that contradicts its date after the fact; this says the date in the prompt first, from
+  the same resolver that files due dates, so the reply and the record agree. When "next <weekday>" could also mean the
+  one later this week, both are named and the reply is asked to say which it used.
+*/
+export interface DateSaid {
+  readonly phrase: string
+  readonly iso: string
+  readonly alsoThisWeek: string | null
+}
+
+const longDay = (iso: string): string =>
+  new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+
+export function datesSaid(text: string, now: Date, timeZone: string): DateSaid[] {
+  const said = String(text ?? '')
+  const out: DateSaid[] = []
+  const seen = new Set<string>()
+  for (const re of RELATIVE) {
+    for (const hit of said.matchAll(re)) {
+      const phrase = hit[0].trim()
+      const key = phrase.toLowerCase()
+      if (phrase === '' || seen.has(key)) continue
+      const normal = phrase.replace(/^\s*(?:by|before|until|for|from)?\s*the\s+/i, 'on the ')
+      const iso = whenFor(normal, now, timeZone)
+      if (iso === null) continue
+      seen.add(key)
+      const bare = /^next\s+((?:sun|mon|tues?|wednes?|thurs?|fri|satur)day)$/i.exec(phrase)
+      const sooner = bare === null ? null : whenFor(String(bare[1]), now, timeZone)
+      out.push({ phrase, iso, alsoThisWeek: sooner !== null && sooner !== iso ? sooner : null })
+    }
+  }
+  return out
+}
+
+/** The prompt line for `datesSaid`, or '' when the message says no date. */
+export function datesSaidLine(text: string, now: Date, timeZone: string): string {
+  const dates = datesSaid(text, now, timeZone)
+  if (dates.length === 0) return ''
+  const each = dates.map((d) =>
+    d.alsoThisWeek === null
+      ? `"${d.phrase}" is ${longDay(d.iso)} (${d.iso})`
+      : `"${d.phrase}" is ${longDay(d.iso)} (${d.iso}), or ${longDay(d.alsoThisWeek)} (${d.alsoThisWeek}) if this week's was meant; say which you used`,
+  )
+  return (
+    `Dates in this message, worked out in code on the office calendar (${timeZone}; today is ${longDay(whenFor('today', now, timeZone) ?? now.toISOString().slice(0, 10))}): ` +
+    `${each.join('; ')}. Use these dates; do not work out a weekday or a date yourself. ` +
+    'Write a date as "Thursday 10 December" or "Thu 10 Dec", never as 12/10 or 10/12. A due date you mention must ' +
+    'be the one stored on the item; if it has none, say it has no date.'
+  )
+}
+
+/*
+  A DATE WRITTEN AS NUMBERS AND SLASHES (QA F44, 7 December 2026). "Pay the deposit - due 12/11" meant 11 December to
+  the model and reads as 12 November to a reader in the UK; it also escapes every date shape the grounding check reads,
+  so an invented due date in that form went through unchecked. Only after a word that introduces a date ("due", "on",
+  "by", ...) and with numbers that could be a day and a month, so "24/7" and "1/2 the budget" are left alone.
+*/
+export function slashDate(body: string): string | null {
+  const hit =
+    /\b(?:due|on|by|for|until|till|before|from|dated?)\s+(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\b/i.exec(
+      String(body ?? ''),
+    )
+  if (hit === null) return null
+  const a = Number(hit[1])
+  const b = Number(hit[2])
+  if (a < 1 || b < 1 || a > 31 || b > 31 || (a > 12 && b > 12)) return null
+  return hit[0].trim()
+}
+
 /**
  * Every ISO date the grounding names, directly or relatively.
  */
@@ -143,6 +223,14 @@ export function wrongWeekday(body: string, now: Date = new Date()): string | nul
     new RegExp(String.raw`\b(\d{4}-\d{2}-\d{2})\s*[(,–-]?\s*${WEEKDAY}\b`, 'gi'),
   ))
     pairs.push({ said: m[0], iso: isoForMention(String(m[1]), now), weekday: String(m[2]) })
+  /*
+    Thursday, 2026-12-12 · Tuesday 2026-12-12 (QA F41, 7 December 2026: "next Thursday, 2026-12-12" was a Saturday and
+    passed, because only the date-first order was read).
+  */
+  for (const m of text.matchAll(
+    new RegExp(String.raw`\b${WEEKDAY}\b[,(]?\s*(\d{4}-\d{2}-\d{2})\b`, 'gi'),
+  ))
+    pairs.push({ said: m[0], iso: isoForMention(String(m[2]), now), weekday: String(m[1]) })
   // Wednesday 28 September · Wed, 28 Sep · Wednesday 28th September · Wednesday, September 28
   for (const m of text.matchAll(
     new RegExp(

@@ -400,6 +400,8 @@ export const createActivity = (deps) => {
   // inferred from ledger events: an event saying work started is history, not a statement that it has not since finished.
   const happeningNow = () => {
     if (S.view !== 'all') return ''
+    // No projects read means nothing is known about what is running (QA F25): say nothing rather than "nothing is running".
+    if (projects().length === 0) return ''
     const items = projects()
       .filter((p) => S.scope === '' || p.slug === S.scope)
       .flatMap((p) => (Array.isArray(p.requests) ? p.requests : []).filter((r) => r?.state === 'working').map((r) => ({ p, r })))
