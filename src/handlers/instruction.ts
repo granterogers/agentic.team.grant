@@ -215,6 +215,13 @@ import { refusalFor } from '../agents/sensitive.ts'
 import { optionFor } from '../agents/spoken-answer.ts'
 import { nameSubjects } from '../agents/subject.ts'
 import {
+  asksForAnUnownedTodo,
+  itemTitle,
+  NO_OWNER_NEEDED_LINE,
+  type TaskList,
+  taskList,
+} from '../agents/task-list.ts'
+import {
   NEEDS_A_TITLE,
   resolveElliptical,
   type TaskRequest,
@@ -1490,6 +1497,55 @@ async function addTask(
     `Added it: **${answer?.title ?? asked.title}**` +
     (extra.length === 0 ? '.' : ` — ${extra.join(', ')}.`)
   )
+}
+
+/**
+ * A list of to-dos, one per item (QA F13, F26, F64, R73, F56; 7 December 2026).
+ *
+ * Each item goes through `addTask` on its own, so each carries its own date ("pay deposit by the 28th" is dated, the
+ * next item is not) and lands in the project the turn was asked in. The reply names every title, and every item the
+ * office refused, so it can never say "Added it" when part of the request was not done.
+ */
+async function addTasks(
+  db: SqlExecutor,
+  job: Job,
+  list: TaskList,
+  now: Date = new Date(),
+  timeZone: string = OPERATOR_TIMEZONE,
+): Promise<string> {
+  const added: string[] = []
+  const refused: string[] = []
+  for (const item of list.items) {
+    const said = await addTask(
+      db,
+      job,
+      { title: itemTitle(item), matched: list.matched },
+      item,
+      now,
+      timeZone,
+    )
+    if (said.startsWith('Added it: '))
+      added.push(said.slice('Added it: '.length).replace(/\.$/, ''))
+    else
+      refused.push(
+        `“${item}”: ${said.replace(/^I could not add that one: /, '').replace(/\.$/, '')}`,
+      )
+  }
+  const lines = [
+    added.length === 0
+      ? 'I could not add any of them.'
+      : `Added ${added.length === list.items.length ? 'all ' : ''}${added.length} to-do${added.length === 1 ? '' : 's'}:`,
+    ...added.map((a) => `- ${a}`),
+    ...(refused.length === 0
+      ? []
+      : [`Not added (${refused.length}):`, ...refused.map((r) => `- ${r}`)]),
+    ...(list.said !== null && list.said !== list.items.length
+      ? [
+          `You said ${list.said}; I found ${list.items.length} in the list, so those are what I added.`,
+        ]
+      : []),
+  ]
+  return lines.join('\n')
 }
 
 /**
@@ -5109,8 +5165,22 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                   return null
                 })
 
+      /*
+        A LIST STATED IN THE MESSAGE IS FILED ITEM BY ITEM (QA F13, F26, F64, R73, F56). Read from his own words first,
+        because a cleaned single-sentence reading can lose the colon and the separators that make it a list. It claims
+        the turn ahead of the extraction reader ("turn these notes into action items: a, b, c" holds its items, so there
+        is nothing to go and read) and ahead of the one-task reader.
+      */
+      const listed =
+        forwarded || isBranch || wantsFile !== null || alreadyOn !== null
+          ? null
+          : (taskList(instruction) ?? firstOf(taskList))
       const pullOut =
-        job.projectId === null || wantsFile !== null || isBranch || alreadyOn !== null
+        job.projectId === null ||
+        wantsFile !== null ||
+        isBranch ||
+        alreadyOn !== null ||
+        listed !== null
           ? null
           : firstOf(extractionRequest)
       const extracting =
@@ -5223,6 +5293,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         settles !== null ||
         stops !== null ||
         subOf !== null ||
+        listed !== null ||
         forwarded
           ? null
           : deferred
@@ -5402,6 +5473,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
       // sentence, `taskRequest` must not also file one from the same words —
       // and neither must it file one the personal-task path has already taken.
       const asked =
+        listed !== null ||
         pullOut !== null ||
         noted !== null ||
         isBranch ||
@@ -6008,25 +6080,27 @@ export function instructionHandler(outer: InstructionDeps): Handler {
               .catch(() => null)
 
       const filed =
-        asked !== null
-          ? await addTask(deps.db, job, asked, instruction, nowAt, officeTz)
-          : namedLater === null
-            ? null
-            : await addTask(
-                deps.db,
-                job,
-                { title: namedLater, matched: 'answered the title question' },
-                /*
+        listed !== null
+          ? await addTasks(deps.db, job, listed, nowAt, officeTz)
+          : asked !== null
+            ? await addTask(deps.db, job, asked, instruction, nowAt, officeTz)
+            : namedLater === null
+              ? null
+              : await addTask(
+                  deps.db,
+                  job,
+                  { title: namedLater, matched: 'answered the title question' },
+                  /*
                   The TITLE only, not the instruction. This branch is Grant
                   answering "what should I call it?", so the sentence in front
                   of us is a name — a date in the earlier turn belonged to the
                   earlier turn and reading it here would date a task from a
                   different question.
                 */
-                namedLater,
-                nowAt,
-                officeTz,
-              )
+                  namedLater,
+                  nowAt,
+                  officeTz,
+                )
 
       /*
         NOTHING ABOVE CLAIMED THE TURN, SO ASK WHAT THE GOAL ACTUALLY NEEDS.
@@ -7125,6 +7199,8 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                   `${SET_ASIDE_LINE}\n\n` +
                   (asksToSendOutside(instruction) ? `${OUTSIDE_SEND_LINE}\n\n` : '') +
                   (asksWhatIsNext(instruction) ? `${NAME_THE_PROJECT_LINE}\n\n` : '') +
+                  // F48: a to-do is filed without an owner; the reply must not hold it back to ask for one.
+                  (asksForAnUnownedTodo(instruction) ? `${NO_OWNER_NEEDED_LINE}\n\n` : '') +
                   (turns.length === 0
                     ? // A first message has no earlier turns to answer by mistake, but the model still
                       // needs the exact words it is answering, or it answers from the office's other context.

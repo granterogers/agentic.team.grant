@@ -854,6 +854,13 @@ const firstOccurrence = (
   const hh = clock?.hh ?? 9
   const mm = clock?.mm ?? 0
   const today = localDay(now, timeZone)
+  // A day of each month (R75): this month's when it is still ahead, else next month's.
+  if (rec.monthDay != null) {
+    const thisMonth = wallClock(today.y, today.m, rec.monthDay, hh, mm, timeZone)
+    return thisMonth.getTime() > now.getTime()
+      ? thisMonth
+      : wallClock(today.y, today.m + 1, rec.monthDay, hh, mm, timeZone)
+  }
   if (rec.weekday === null && rec.days >= 7) {
     return wallClock(today.y, today.m, today.d + rec.days, hh, mm, timeZone)
   }

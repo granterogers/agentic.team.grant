@@ -57,8 +57,38 @@ import {
   stepOldestFingerprint,
 } from './step-approval.ts'
 import { CHIEF_OF_STAFF, taskHome } from './task-home.ts'
+import { itemTitle, taskList } from './task-list.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
+
+/*
+  A PLANNER'S STEP LABEL IS NOT A TITLE (QA of 7 December 2026, F64). "Please add these as three separate to-dos: Buy a
+  cash float; Print loyalty cards; Test the card reader" was planned as three `task.create` steps whose `why` was
+  "add to-do", and that label was filed three times as the title while the three real titles were lost. A `why` that
+  names only the act ("add to-do", "create task 2") says nothing about the work.
+*/
+const GENERIC_STEP =
+  /^\s*(?:(?:add|create|make|file|put|log|record|new)\s+)?(?:(?:a|an|the|one|another|new)\s+)?(?:to-?do|task|item|entry|reminder)s?(?:\s*(?:#|no\.?)?\s*\d+)?(?:\s+(?:item|task))?\s*[.:]?\s*$/i
+
+/**
+ * The title a `task.create` step files. Its own `why`, when that names the work; when it names only the act, the item of
+ * the list the request carried that this step stands for (by the number in its id: s1, step-2, 3), or the request
+ * itself when there is no list. Null when it is a list and the step cannot say which item it is: three tasks of one
+ * whole sentence would be as wrong as three called "add to-do", so the step is refused out loud instead.
+ */
+export const stepTaskTitle = (
+  step: Pick<PlanStep, 'id' | 'why'>,
+  request: string,
+): string | null => {
+  const why = step.why.trim()
+  if (why !== '' && !GENERIC_STEP.test(why)) return why.slice(0, 200)
+  const list = taskList(request)
+  if (list === null) return request.slice(0, 200)
+  const n = /(\d+)\s*$/.exec(step.id)
+  const index = n === null ? -1 : Number(n[1]) - 1
+  const item = index >= 0 ? list.items[index] : undefined
+  return item === undefined ? null : itemTitle(item).slice(0, 200)
+}
 
 /** What an executor is given. Deliberately small and all canonical. */
 export interface Doing {
@@ -477,7 +507,13 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
           'the step it depends on found nothing, so there is nothing to put on the list',
         )
       }
-      const title = (step.why === '' ? request : step.why).slice(0, 200)
+      const title = stepTaskTitle(step, request)
+      if (title === null) {
+        return nothing(
+          'task.create',
+          'the plan named this to-do only as "add to-do", so which item of your list it is could not be told',
+        )
+      }
       const detail =
         upstream.length === 0
           ? ''

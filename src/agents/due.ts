@@ -260,6 +260,38 @@ export function dueOn(text: string, now: Date, timeZone = OPERATOR_TIMEZONE): Du
   if (calendar !== undefined) return calendar
 
   /*
+    "by the 28th", "due 20th" (QA F13, 7 December 2026: "pay deposit by the 28th" was filed with no date). A day of the
+    month with its ordinal and no month is the next time that day comes round: this month if it is still ahead (today
+    included), otherwise next month. The preposition is required, so "the 3rd floor" and "hire 2 baristas" are not
+    dates, and a day the month does not have (the 31st in a 30-day month) is declined rather than rolled over.
+  */
+  const ordinal =
+    /\b(?:by|on|due|before|until|till)\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:of\s+)?[a-z]{3})/i.exec(
+      said,
+    )
+  if (ordinal !== null) {
+    const day = Number(ordinal[1])
+    if (day >= 1 && day <= 31) {
+      const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate()
+      let y = t.y
+      let m = t.m
+      if (day < t.d) {
+        m += 1
+        if (m > 12) {
+          m = 1
+          y += 1
+        }
+      }
+      if (day <= daysIn(y, m)) {
+        return {
+          on: iso(y, m, day),
+          from: ordinal[0].replace(/^(?:by|on|due|before|until|till)\s+/i, ''),
+        }
+      }
+    }
+  }
+
+  /*
     "end of the week" / "end of the month" — both have an unambiguous answer,
     and both are checked BEFORE the weekday, because the first draft of the
     weekday pattern was `(mon|tue|...)[a-z]*` and matched the "mon" inside
@@ -418,6 +450,19 @@ export function assignedTo(text: string): string | null {
  */
 export const withoutTheDate = (title: string, due: Due | null): string => {
   if (due === null) return title
+  /*
+    A date in brackets goes with its brackets: "Pay the deposit (due 28 Dec)" was cut to "Pay the deposit (" (QA F16).
+    Only a bracket that holds the consumed words and nothing longer than a date's own few words.
+  */
+  const bracketed = /\s*\(([^()]{0,40})\)/g
+  for (const m of title.matchAll(bracketed)) {
+    if ((m[1] ?? '').toLowerCase().includes(due.from.toLowerCase())) {
+      const out = (title.slice(0, m.index ?? 0) + title.slice((m.index ?? 0) + m[0].length))
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (out !== '') return out
+    }
+  }
   const at = title.toLowerCase().lastIndexOf(due.from.toLowerCase())
   if (at === -1) return title
   /*

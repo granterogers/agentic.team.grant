@@ -36,7 +36,7 @@ describe('the handler writes it under its parent and vetoes the flat readers', (
       /const forGrant =\s*wantsFile !== null \|\|\s*isBranch \|\|\s*changesHis !== null \|\|\s*settles !== null \|\|\s*(?:stops !== null \|\|\s*)?subOf !== null/,
     )
     expect(src).toMatch(
-      /const asked =\s*pullOut !== null \|\|\s*noted !== null \|\|\s*isBranch \|\|\s*subOf !== null \|\|\s*settles !== null/,
+      /const asked =\s*(?:listed !== null \|\|\s*)?pullOut !== null \|\|\s*noted !== null \|\|\s*isBranch \|\|\s*subOf !== null \|\|\s*settles !== null/,
     )
   })
   it('writes through my_task_add with the resolved parent', () => {

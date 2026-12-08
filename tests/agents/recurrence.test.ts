@@ -244,3 +244,51 @@ describe('the sentence says whether the repeat stuck', () => {
     expect(s).toContain('one-off')
   })
 })
+
+/*
+  QA of 7 December 2026, R75: "Send the progress summary every first of the month" filed the whole sentence as a
+  one-off's title with no repeat. A day of each month from the 1st to the 28th is '1 month' on the calendar.
+*/
+describe('R75: a day of each month is a repeat the office keeps', () => {
+  it.each([
+    ['Send the progress summary every first of the month', 1, 'every first of the month'],
+    ['Remind me on the 15th of every month to pay the rent.', 15, 'on the 15th of every month'],
+    ['Remind me every month on the 3rd to file receipts.', 3, 'every month on the 3rd'],
+    ['Remind me monthly on the tenth to check the meter.', 10, 'monthly on the tenth'],
+    ['Remind me each 1st day of the month to back up.', 1, 'each 1st day of the month'],
+  ])('%s', (said, monthDay, phrase) => {
+    expect(recurrenceOf(said)).toMatchObject({ every: '1 month', monthDay, phrase, weekday: null })
+  })
+
+  it('a day not every month has is refused by name, not kept as a sliding date', () => {
+    expect(recurrenceOf('Remind me on the 31st of every month to pay rent.')).toEqual({
+      unsupported: 'on the 31st of every month',
+    })
+  })
+
+  it('"every first of the month" becomes a repeating to-do on the 1st, with the repeat out of the title', () => {
+    const got = personalTaskRequest(
+      'I need to send the progress summary every first of the month.',
+      WED,
+      ATHENS,
+    )
+    expect(got?.title).toBe('Send the progress summary')
+    expect(got?.repeat?.every).toBe('1 month')
+    expect(got?.repeat?.label).toBe('every month on the 1st')
+    expect(got?.repeatUnsupported ?? null).toBeNull()
+    // Said on 7 October: the 1st of this month has passed, so the first one is 1 November.
+    expect(got?.due).toBe('2026-11-01')
+  })
+
+  it('a reminder series on a day still ahead this month starts this month, at nine', () => {
+    const got = personalTaskRequest(
+      'Remind me on the 15th of every month to pay the rent.',
+      WED,
+      ATHENS,
+    )
+    expect(got?.title).toBe('Pay the rent')
+    expect(got?.due ?? null).toBeNull()
+    expect(dayOf(got)).toBe('2026-10-15')
+    expect(got?.remindAt).toBe('2026-10-15T06:00:00.000Z')
+  })
+})

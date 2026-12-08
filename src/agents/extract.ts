@@ -147,6 +147,18 @@ const NOT_ASKING = /\b(?:i (?:made|wrote|pulled|listed)|there (?:are|were)|here 
 const ABOUT_HIS_LIST =
   /\b(?:do|have|did|got|need|should)\s+i\b|\bi(?:'ve|\s+have)?\s+(?:got|to\s+do|on)\b|\b(?:my|mine)\b|\b(?:today|tonight|tomorrow|this\s+(?:week|month|morning|afternoon)|next\s+week|overdue|late|due)\b/i
 
+/** A "source" that is the open project itself (QA F56). */
+const THE_PROJECT_ITSELF =
+  /^(?:(?:this|the|our|my)\s+)?(?:whole|entire|full|complete)?\s*(?:project|workspace|thing|lot)(?:\s+(?:as\s+a\s+whole|so\s+far))?$|^(?:everything|all\s+of\s+it|it\s+all)(?:\s+(?:here|in\s+(?:this|the)\s+project))?$/i
+
+/*
+  A "source" that is the message itself (QA F56): "turn these notes into action items: …", "make to-dos from the notes
+  below". The words point at text he typed, not at a document called "these notes"; the list reader takes the items
+  after the colon, and with no items there is nothing to go and read, so it is not an extraction at all.
+*/
+const THE_MESSAGE_ITSELF =
+  /^(?:(?:these|those)\s+(?:notes|points|items|bullets|lines|things|ideas)|(?:notes|text|list|points|items)\s+(?:below|above|here)|following|above|below)\b/i
+
 /** Long enough that the source name is a sentence rather than a thing. */
 const SOURCE_MAX = 120
 
@@ -175,6 +187,13 @@ export function extractionRequest(instruction: string): ExtractRequest | null {
       .replace(/^(?:the|that|this|our|my)\s+/i, '')
       .replace(/[?!]+$/, '')
     if (raw === undefined || raw === '' || raw.length > SOURCE_MAX) continue
+    /*
+      "This whole project", "the entire project", "everything here" name the project, not a document in it (QA F56, 7
+      December 2026: "Scan this whole project and create tasks…" answered "I could not find anything here called 'whole
+      project'"). They are the unsourced extraction: what the project holds.
+    */
+    if (THE_PROJECT_ITSELF.test(raw)) return { from: null, matched: hit[0].slice(0, 80) }
+    if (THE_MESSAGE_ITSELF.test(raw)) return null
     return { from: raw, matched: hit[0].slice(0, 80) }
   }
 

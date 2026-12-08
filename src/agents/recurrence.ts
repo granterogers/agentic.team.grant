@@ -36,6 +36,8 @@ export interface Recurrence {
   readonly days: number
   /** 0 = Sunday .. 6 = Saturday, when the sentence named a day of the week. */
   readonly weekday: number | null
+  /** 1..28, when the repeat is a day of each month ("every first of the month"); `every` is then '1 month'. */
+  readonly monthDay?: number | null
   /** The words that said it, so a title can lose them and a reply can quote them. */
   readonly phrase: string
   /** How to say it back: "every Monday", "every day", "every 2 weeks". */
@@ -135,12 +137,81 @@ const build = (
   label: days === 7 && weekday !== null ? `every ${WEEKDAY_NAME[weekday]}` : label,
 })
 
+/*
+  A DAY OF EACH MONTH (QA of 7 December 2026, R75). "Send the progress summary every first of the month" matched
+  nothing here ("every first" is followed by "of", not a unit), so the whole sentence became a one-off's title and the
+  repeat was dropped in silence. `repeat_every` is an interval and Postgres adds '1 month' to a date on the calendar,
+  so a day of the month IS a repeat this office can keep, as long as every month has that day: the 1st to the 28th.
+  The 29th to the 31st would slide to the 28th after February and stay there, so those are refused out loud.
+  A plain "every month" or "monthly" names no day and stays refused (it would have to invent one).
+*/
+const ORDINAL_WORD: Readonly<Record<string, number>> = {
+  first: 1,
+  second: 2,
+  third: 3,
+  fourth: 4,
+  fifth: 5,
+  sixth: 6,
+  seventh: 7,
+  eighth: 8,
+  ninth: 9,
+  tenth: 10,
+  fifteenth: 15,
+  twentieth: 20,
+}
+const DAY_OF_MONTH = String.raw`(\d{1,2}(?:st|nd|rd|th)|${Object.keys(ORDINAL_WORD).join('|')})`
+const MONTH_DAY = [
+  // "every first of the month", "each 15th of the month", "on every 1st day of each month"
+  new RegExp(
+    String.raw`\b(?:on\s+)?(?:every|each)\s+${DAY_OF_MONTH}\s+(?:day\s+)?of\s+(?:the|each|every)\s+month\b`,
+    'i',
+  ),
+  // "on the first of every month", "the 15th of each month"
+  new RegExp(
+    String.raw`\b(?:on\s+)?the\s+${DAY_OF_MONTH}\s+(?:day\s+)?of\s+(?:every|each)\s+month\b`,
+    'i',
+  ),
+  // "every month on the 1st", "monthly on the fifteenth"
+  new RegExp(String.raw`\b(?:every|each)\s+month\s+on\s+the\s+${DAY_OF_MONTH}\b`, 'i'),
+  new RegExp(String.raw`\bmonthly\s+on\s+the\s+${DAY_OF_MONTH}\b`, 'i'),
+]
+const ordinalSuffix = (n: number): string =>
+  n % 10 === 1 && n !== 11
+    ? 'st'
+    : n % 10 === 2 && n !== 12
+      ? 'nd'
+      : n % 10 === 3 && n !== 13
+        ? 'rd'
+        : 'th'
+
+const monthDayOf = (said: string): Recurrence | UnsupportedRecurrence | null => {
+  for (const re of MONTH_DAY) {
+    const hit = re.exec(said)
+    if (hit === null) continue
+    const raw = String(hit[1]).toLowerCase()
+    const day = ORDINAL_WORD[raw] ?? Number.parseInt(raw, 10)
+    const phrase = hit[0]
+    if (!Number.isInteger(day) || day < 1 || day > 28) return { unsupported: phrase }
+    return {
+      every: '1 month',
+      days: 30,
+      weekday: null,
+      monthDay: day,
+      phrase,
+      label: `every month on the ${String(day)}${ordinalSuffix(day)}`,
+    }
+  }
+  return null
+}
+
 /**
  * The repeat a sentence asks for: a `Recurrence`, an `unsupported` (it asks for
  * one this office cannot keep, and says which), or null (it asks for none).
  */
 export function recurrenceOf(text: string): Recurrence | UnsupportedRecurrence | null {
   const said = String(text ?? '')
+  const monthly = monthDayOf(said)
+  if (monthly !== null) return monthly
   const every = EVERY.exec(said)
   if (every !== null) {
     const phrase = every[0]

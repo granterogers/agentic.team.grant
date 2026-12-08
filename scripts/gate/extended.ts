@@ -467,6 +467,12 @@ export const EXTENDED: readonly Proof[] = [
       okRe: 'PASS 12-create-once',
     },
   ),
+  p(
+    'qa-1207-task-list',
+    31,
+    'a list of to-dos in one message files one to-do per item, each with its own title and date, and the reply names every one; a day of each month is a monthly repeat (QA F13 F26 F56 R73 R75)',
+    { timeoutS: 300 },
+  ),
   via('sql', 'ux-mcp-tools', 1, 'MCP tools per office', {
     file: 'ux-be/03-mcp-tools',
     okRe: 'PASS 03',
