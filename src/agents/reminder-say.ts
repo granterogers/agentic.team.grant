@@ -41,6 +41,19 @@ export interface ReminderFacts {
   readonly timeZone: string
 }
 
+/** "2026-12-17" as "Thursday 17 December". A calendar day, so it is read at noon UTC and no zone can move it. */
+export const dayInWords = (iso: string): string => {
+  const at = new Date(`${iso.slice(0, 10)}T12:00:00Z`)
+  if (Number.isNaN(at.getTime())) return iso
+  const weekday = at.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })
+  const dayMonth = at.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  })
+  return `${weekday} ${dayMonth}`
+}
+
 export function reminderSentence(f: ReminderFacts): string {
   const parts: string[] = []
   // A series has no due date; its first reminder's day is what the sentence names.
@@ -48,7 +61,8 @@ export function reminderSentence(f: ReminderFacts): string {
     f.due === null && f.series === true && f.remindAt !== null
       ? localIsoDay(new Date(f.remindAt), f.timeZone)
       : f.due
-  const on = day === null ? '' : ` for ${day}`
+  // In words, "for Thursday 17 December", never "for 2026-12-17" (QA F44, 7 December 2026: dates read as numbers).
+  const on = day === null ? '' : ` for ${dayInWords(day)}`
   const head =
     day === null
       ? `That is on your list — "${f.title}", no date on it yet.`

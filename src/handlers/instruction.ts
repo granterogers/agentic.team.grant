@@ -5658,7 +5658,8 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                       ? null
                       : { id: byName.id, title: byName.title }
                 if (change.name != null && byName === null) {
-                  return `I have not changed anything — I could not find one open task matching "the ${change.name} one". Say its name as it is on the list.`
+                  // Quoted as said ("booking the marquee"), not wrapped as "the booking the marquee one" (QA F59).
+                  return `I have not changed anything — I could not find exactly one open task matching "${change.name}". Say its name as it is on the list.`
                 }
                 /*
                   SEVERAL things it could mean, so it asks which — and names
@@ -5697,7 +5698,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                 const name = change.title ?? String(subject.title ?? 'that task')
                 return change.due === null
                   ? `Changed — "${name}", ${change.matched.join(' and ')}.`
-                  : `Changed — "${name}" is now due ${change.due}.`
+                  : `Changed — "${name}" is now due ${onDay(change.due)}.`
               })
               .catch(async (error: unknown) => {
                 await deps.db

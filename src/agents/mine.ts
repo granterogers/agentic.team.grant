@@ -988,6 +988,37 @@ const URGENCY: ReadonlyArray<readonly [RegExp, number]> = [
 const RENAME =
   /\b(?:call\s+(?:it|that|this)|rename\s+(?:it|that|this|the\s+[a-z0-9'’ -]{2,40}?\s+(?:one|task|to-?do|reminder))(?:\s+to)?|make\s+(?:it|that|this)\s+called|change\s+(?:the\s+)?(?:wording|title|name)(?:\s+of\s+(?:it|that|this))?\s+to)\s+(.{2,120}?)\s*$/i
 
+/* "to the 10th", "until the 3rd": a day of the month that `whenFor` reads only after "on" or "by". */
+const TO_THE_DAY = /\b(?:to|until|till)\s+the\s+(\d{1,2}(?:st|nd|rd|th)?)\b/i
+
+/*
+  "The deadline for booking the venue is now the 10th" (QA F59, 7 December 2026).
+
+  A correction said as a statement about the task, with no verb aimed at it: the change reader below wanted "move",
+  "make" or "change" and a referent, found neither, and the turn went to the model, which wrote "Deadline updated to
+  Thursday 10 December" over a row still due on the 17th. The task is NAMED here, so the handler finds it by name on
+  the person's open list and asks when the name picks none or several, exactly as "move the venue one to Friday" does.
+  Only a date the calendar code can read counts: "the deadline for the bid is tight" is not a change.
+*/
+const DEADLINE_IS =
+  /^\s*(?:(?:actually|so|ok(?:ay)?|right|sorry)[,\s]+)?(?:the\s+)?(?:deadline|due\s+date)\s+(?:for|on|of)\s+(?:the\s+)?(.{2,80}?)\s+(?:is\s+now|is|has\s+moved\s+to|has\s+changed\s+to|moves\s+to|changes\s+to|should\s+be|becomes|will\s+be)\s+(?:now\s+)?(.{2,60}?)[\s.!]*$/i
+
+const deadlineIs = (said: string, now: Date, timeZone: string): PersonalTaskChange | null => {
+  const m = DEADLINE_IS.exec(said)
+  if (m === null) return null
+  const tail = String(m[2] ?? '')
+  const due =
+    whenFor(tail, now, timeZone) ??
+    (/^the\s+\d{1,2}(?:st|nd|rd|th)?\b/i.test(tail) ? whenFor(`on ${tail}`, now, timeZone) : null)
+  if (due === null) return null
+  const name = String(m[1] ?? '')
+    .replace(/\s+(?:one|task|to-?do|reminder)$/i, '')
+    .trim()
+    .toLowerCase()
+  if (name === '') return null
+  return { due, priority: null, title: null, matched: ['a new date'], name }
+}
+
 /** The quotes round a dictated title, in a matched pair only. */
 const unquote = (t: string): string =>
   /^(['\u2018\u201c"])(.+)\1$/u.test(t)
@@ -1009,6 +1040,8 @@ export function personalTaskChange(
     referent-ish word and a date, and it is plainly a NEW task.
   */
   if (personalTaskRequest(said, now, timeZone) !== null) return null
+  const deadline = deadlineIs(said, now, timeZone)
+  if (deadline !== null) return deadline
   if (!CHANGING.test(said)) return null
 
   const matched: string[] = []
@@ -1026,7 +1059,10 @@ export function personalTaskChange(
   */
   let residue = said
 
-  const due = whenFor(said, now, timeZone)
+  // "move it to the 10th": a day of the month after "to" is the date "on the 10th" would be (QA F59).
+  const due =
+    whenFor(said, now, timeZone) ??
+    (TO_THE_DAY.test(said) ? whenFor(said.replace(TO_THE_DAY, 'on the $1'), now, timeZone) : null)
   if (due !== null) {
     matched.push('a new date')
     residue = residue.replace(WHEN_WORDS, ' ')
@@ -1222,7 +1258,12 @@ export function pickByName<T extends { readonly title: string }>(
   if (words.length === 0) return null
   const fits = candidates.filter((c) => {
     const title = c.title.toLowerCase()
-    return words.every((w) => title.includes(w))
+    // "booking the venue" names "Book the venue" (QA F59): a word ending -ing or -ed also fits by its stem.
+    return words.every(
+      (w) =>
+        title.includes(w) ||
+        (w.length > 5 && /(?:ing|ed)$/.test(w) && title.includes(w.replace(/(?:ing|ed)$/, ''))),
+    )
   })
   return fits.length === 1 ? (fits[0] ?? null) : null
 }

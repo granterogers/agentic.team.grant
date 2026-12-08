@@ -209,7 +209,7 @@ describe('the sentence says what is stored, in the zone it used', () => {
       'That is on your list — "Book the venue", no date on it yet.',
     )
     expect(reminderSentence({ ...plain, due: '2026-09-22', title: 'Ring the venue' })).toBe(
-      'That is on your list for 2026-09-22 — "Ring the venue".',
+      'That is on your list for Tuesday 22 September — "Ring the venue".',
     )
   })
 })

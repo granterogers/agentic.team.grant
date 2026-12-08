@@ -388,7 +388,17 @@ const DID_IT_VERB =
 */
 const IS_NOW =
   /\b(?:is|are|has\s+been|have\s+been)\s+now\s+(?:due|set\s+(?:to|for)|scheduled|marked|assigned|moved|done|complete|completed|renamed)\b|\bnow\s+(?:has|have)\s+(?:a|the)\s+(?:due\s+date|deadline)\b/i
-const DID_IT = new RegExp(`(?:^|[.!?]\\s+|${SAYS_I})(?:${DID_IT_VERB})\\b|${IS_NOW.source}`, 'i')
+/*
+  AND A FIELD OF A RECORD REPORTED AS CHANGED, WITH NO ONE DOING IT (QA F59, live on v1185): "Deadline updated to
+  Thursday 10 December 2026. Noted per your request." over a row still due on the 17th. The field is the subject and
+  the participle is the claim; neither a pronoun nor a verb at the start of the sentence is there for DID_IT to find.
+*/
+const FIELD_CHANGED =
+  /\b(?:deadline|due\s+date|title|owner|assignee|reminder|priority)\s+(?:has\s+been\s+|have\s+been\s+|was\s+|is\s+)?(?:now\s+)?(?:updated|changed|moved|rescheduled|reassigned|renamed|pushed\s+back|brought\s+forward|set\s+(?:to|for))\b/i
+const DID_IT = new RegExp(
+  `(?:^|[.!?]\\s+|${SAYS_I})(?:${DID_IT_VERB})\\b|${IS_NOW.source}|${FIELD_CHANGED.source}`,
+  'i',
+)
 
 /**
  * What takes the claim back out of the past.
