@@ -901,5 +901,6 @@
   "1152_a_turn_of_more_than_one_sentence_is_not_a_quick_question.sql": "9433f7d53959b72ac14349316912ab20935af5410137c946dd3782db91bf6e6e",
   "1153_what_was_said_earlier_today_is_found.sql": "403e0ea73b24b102ee993e4e3aa2e37c151166468a52ce2fdd90e5407e93a5c1",
   "1154_stop_is_a_stop.sql": "570161d020527a30464b3a01d8d5677c816c9c381f6b29982080ff95dac7e450",
-  "1155_an_answer_lists_the_todos_it_made.sql": "02fedc4eff39000f92f6971fb7bd92fa4bb6d87ab0d4f39e695a54c732dbd92e"
+  "1155_an_answer_lists_the_todos_it_made.sql": "02fedc4eff39000f92f6971fb7bd92fa4bb6d87ab0d4f39e695a54c732dbd92e",
+  "1156_a_decision_waiting_in_settings_carries_its_answers.sql": "654cff6da3f9c34ea5122b4c477b0bae30fc14e35b10ffd7e625fbcd560d9e88"
 }
