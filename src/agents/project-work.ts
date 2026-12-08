@@ -57,17 +57,50 @@ export interface WorkBrief {
   readonly context?: ProjectContext
 }
 
+export interface ProjectEvent {
+  readonly title: string
+  /** The local calendar day in the office's zone, ISO. */
+  readonly day: string
+  /** The local start, HH:MM, or null for an all-day event. */
+  readonly time: string | null
+  readonly all_day: boolean
+  readonly location: string | null
+}
+
+export interface ProjectContact {
+  readonly name: string
+  readonly role: string | null
+  readonly org: string | null
+  readonly email: string | null
+  readonly phone: string | null
+}
+
 export interface ProjectContext {
   readonly documents: { readonly total: number; readonly titles: readonly string[] }
   readonly team: readonly { readonly name: string; readonly role: string }[]
+  /** The Schedule module, from yesterday on (1151, QA F66). Absent from an older read, which is "not read". */
+  readonly events?: { readonly total: number; readonly items: readonly ProjectEvent[] }
+  /** The Contacts module, with email and phone as stored (1151, QA F33). Absent from an older read. */
+  readonly contacts?: { readonly total: number; readonly items: readonly ProjectContact[] }
+}
+
+/*
+  Each task's state in the words of the Card Table's columns (QA F52, 7 December 2026): asked which episode tasks were
+  "in progress", the team said their status "isn't stored in the data I can see", while the board showed the column. A
+  task with no state word read as having no status, so every state is now named, and named as the board names it.
+*/
+const COLUMN: Readonly<Record<string, string>> = {
+  todo: 'not started',
+  doing: 'in progress',
+  blocked: 'stuck',
+  done: 'done',
 }
 
 const sentence = (t: WorkTask): string => {
   const bits: string[] = []
   if (t.state === 'blocked')
-    bits.push(t.blocked_on !== null && t.blocked_on !== '' ? `blocked: ${t.blocked_on}` : 'blocked')
-  else if (t.state === 'doing') bits.push('in progress')
-  else if (t.state === 'done') bits.push('done')
+    bits.push(t.blocked_on !== null && t.blocked_on !== '' ? `stuck: ${t.blocked_on}` : 'stuck')
+  else if (COLUMN[t.state] !== undefined) bits.push(String(COLUMN[t.state]))
   if (t.starts_on !== null && t.due_on !== null && t.starts_on !== t.due_on)
     bits.push(`${t.starts_on} to ${t.due_on}`)
   else if (t.due_on !== null) bits.push(`due ${t.due_on}${t.late ? ' (late)' : ''}`)
@@ -87,6 +120,50 @@ const documentsLine = (b: WorkBrief): string => {
   const titles =
     d.titles.length === 0 ? '' : ` Most recent: ${d.titles.map((t) => `"${t}"`).join('; ')}.`
   return `The project "${b.name}" holds ${String(d.total)} document${d.total === 1 ? '' : 's'}.${titles}`
+}
+
+/** "Tue 15 Dec 14:00 Record ep 4 (Studio B)": one schedule entry, its day in words (F44). */
+const eventSentence = (e: ProjectEvent): string => {
+  const at = new Date(`${e.day}T12:00:00Z`)
+  const day = Number.isNaN(at.getTime())
+    ? e.day
+    : at.toLocaleDateString('en-GB', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        timeZone: 'UTC',
+      })
+  return `- ${day}${e.all_day || e.time === null ? ' (all day)' : ` ${e.time}`}: ${e.title}${
+    e.location === null ? '' : ` (${e.location})`
+  }`
+}
+
+/** The Schedule module (F66): what is on it from yesterday on, or that it is empty. Nothing when it was not read. */
+const scheduleLine = (b: WorkBrief): string => {
+  const ev = b.context?.events
+  if (ev === undefined) return ''
+  if (ev.total === 0) return `The Schedule of "${b.name}" holds no events from yesterday onwards.`
+  const more =
+    ev.total > ev.items.length
+      ? ` The first ${String(ev.items.length)} are listed; ${String(ev.total - ev.items.length)} more follow.`
+      : ''
+  return `The Schedule of "${b.name}" (events from yesterday onwards, office time; ${String(ev.total)} in all):${more}\n${ev.items
+    .map(eventSentence)
+    .join('\n')}`
+}
+
+/** The Contacts module (F33): each contact with email and phone as stored, and "none stored" said only of an empty field. */
+const contactsLine = (b: WorkBrief): string => {
+  const cs = b.context?.contacts
+  if (cs === undefined) return ''
+  if (cs.total === 0) return `The project "${b.name}" holds no contacts.`
+  const one = (c: ProjectContact): string => {
+    const who = [c.role, c.org].filter((x) => x !== null && x !== '').join(', ')
+    return `- ${c.name}${who === '' ? '' : ` (${who})`}: email ${c.email ?? 'none stored'}; phone ${c.phone ?? 'none stored'}`
+  }
+  const more =
+    cs.total > cs.items.length ? ` ${String(cs.total - cs.items.length)} more are not listed.` : ''
+  return `Contacts on the project "${b.name}" (${String(cs.total)}), as stored on their cards:${more}\n${cs.items.map(one).join('\n')}`
 }
 
 /** The team, once: each permanent role and the person in it, so "who handles finance" has an answer in front of the model. */
@@ -118,12 +195,24 @@ export function projectWorkSpine(briefs: readonly WorkBrief[]): string {
             (b.shown < c.total
               ? ` The ${String(b.shown)} most pressing are listed; the other ${String(c.total - b.shown)} are not shown here.`
               : ' All of them are listed.')
-      const tasks = c.total === 0 ? head : `${head}\n${b.tasks.map(sentence).join('\n')}`
-      return b.context === undefined
-        ? tasks
-        : `${tasks}\n${documentsLine(b)}${b.here === true ? `\n${teamLine(b.context)}` : ''}`
+      const tasks =
+        c.total === 0
+          ? head
+          : `${head} Each task's status is its column on the Card Table: not started, in progress, stuck or done.\n${b.tasks.map(sentence).join('\n')}`
+      if (b.context === undefined) return tasks
+      return [
+        tasks,
+        documentsLine(b),
+        scheduleLine(b),
+        contactsLine(b),
+        ...(b.here === true ? [teamLine(b.context)] : []),
+      ]
+        .filter((s) => s !== '')
+        .join('\n')
     })
-    .join('\n\n')}`
+    .join(
+      '\n\n',
+    )}\n\nOnly the project${briefs.length === 1 ? '' : 's'} above ${briefs.length === 1 ? 'was' : 'were'} read on this turn (QA F51). What any other project holds was not read, so it is not known here: whether it has open tasks, documents or dates is unknown, not none.`
 }
 
 interface Named {
@@ -353,6 +442,102 @@ const CLAIMS_NONE_BLOCKED =
   /\bno\s+(?:tasks?\s+|items?\s+)?(?:(?:are|is)\s+)?(?:(?:currently|recorded|flagged)\s+)*blocked\b|\bnothing\s+(?:is\s+|are\s+)?(?:(?:currently|recorded)\s+)*(?:flagged\s+as\s+)?blocked\b|\bno\s+blocked\s+(?:tasks?|items?)\b/i
 const CLAIMS_NONE_OVERDUE =
   /\bno\s+(?:tasks?\s+|items?\s+)?(?:(?:are|is)\s+)?(?:(?:currently|recorded)\s+)*overdue\b|\bnothing\s+(?:is\s+|are\s+)?(?:(?:currently|recorded)\s+)*overdue\b|\bnone\s+(?:are|is)\s+overdue\b/i
+
+/*
+  A MODULE SAID TO BE EMPTY THAT IS NOT (QA F33, F66, 7 December 2026).
+
+  "Email: no email on record" for Dana Fields, whose card holds dana@example.com; "I have no record of a detailed recording
+  schedule" over a Schedule holding two recording events. Both are absence claims about something the brief now holds, so
+  the sentence that makes the claim is replaced by what the store says. A sentence is replaced only when the store
+  contradicts it: an empty field, or an empty Schedule, leaves the reply alone.
+*/
+const NO_FIELD =
+  /\b(?:no|without\s+an?|missing\s+(?:an?|the|their))\s+(e-?mail|phone(?:\s+number)?|number)(?:\s+address)?(?:\s+(?:is\s+)?(?:on\s+(?:record|file)|recorded|stored|listed|saved|available))?\b|\b(?:don(?:'|’)?t|do\s+not)\s+have\s+(?:an?\s+|their\s+|(?:his|her)\s+)?(e-?mail|phone(?:\s+number)?)/i
+const NO_SCHEDULE =
+  /\b(?:no\s+record\s+of\s+(?:a|an|any|the)?\s*(?:[a-z-]+\s+){0,3}(?:schedule|events?|dates?|sessions?)|(?:the\s+)?schedule\s+is\s+empty|nothing\s+(?:is\s+)?(?:on|in)\s+the\s+schedule|no\s+(?:events?|sessions?)\s+(?:are\s+|is\s+)?(?:scheduled|recorded|on\s+the\s+schedule))\b/i
+
+const sentencesOf = (text: string): string[] => text.match(/[^.!?\n]+[.!?]*\s*/g) ?? [text]
+
+const fieldOf = (word: string): 'email' | 'phone' => (/mail/i.test(word) ? 'email' : 'phone')
+
+export function correctedModuleDenials(reply: string, briefs: readonly WorkBrief[]): string | null {
+  const contacts = briefs.flatMap((b) => b.context?.contacts?.items ?? [])
+  const scheduled = briefs.filter((b) => (b.context?.events?.total ?? 0) > 0)
+  let changed = false
+  const names = (s: string): ProjectContact | undefined =>
+    contacts.find((c) =>
+      new RegExp(`\\b${escapeRe(c.name.split(/\s+/)[0] ?? c.name)}\\b`, 'i').test(s),
+    )
+  // "Get Dana Fields's email. We have the name but no email on record.": the contact named last is the one meant.
+  let lastNamed: ProjectContact | undefined
+  const out = sentencesOf(reply).map((s) => {
+    const inThis = names(s)
+    const field = NO_FIELD.exec(s)
+    if (field !== null) {
+      const which = fieldOf(String(field[1] ?? field[2] ?? ''))
+      const subject = inThis ?? lastNamed ?? (contacts.length === 1 ? contacts[0] : undefined)
+      const who = subject !== undefined && subject[which] !== null ? subject : undefined
+      if (inThis !== undefined) lastNamed = inThis
+      if (who !== undefined) {
+        changed = true
+        return `${who.name}'s ${which} is on their contact card: ${String(who[which])}. `
+      }
+    }
+    if (inThis !== undefined) lastNamed = inThis
+    if (NO_SCHEDULE.test(s) && scheduled.length > 0) {
+      const b = scheduled[0] as WorkBrief
+      const ev = b.context?.events
+      const items = (ev?.items ?? []).slice(0, 4).map((e) => eventSentence(e).replace(/^- /, ''))
+      changed = true
+      return `The Schedule of ${b.name} holds ${String(ev?.total ?? 0)} event${ev?.total === 1 ? '' : 's'} from yesterday on: ${items.join('; ')}. `
+    }
+    return s
+  })
+  return changed ? out.join('').trim() : null
+}
+
+/*
+  "NO OPEN TASKS" ABOUT A PROJECT THAT WAS NOT READ (QA F51, 7 December 2026).
+
+  A Monday briefing across the QA projects said four of them had "no open tasks or updates recorded"; they held 5, 7, 5
+  and 8. At most MAX_PROJECTS_OF_WORK projects are read on a turn, and the others were simply not in front of the model,
+  which wrote their absence as a fact. A sentence that says a project has nothing, where that project is one the office
+  has but this turn did not read, is replaced by the truth: it was not read from here.
+*/
+const SAYS_NOTHING =
+  /\bno\s+(?:recorded\s+|open\s+|outstanding\s+|current\s+|new\s+|active\s+)*(?:tasks?|to-?dos?|updates?|activity|work|items?)\b|\bnothing\s+(?:is\s+)?(?:open|outstanding|recorded|on\s+(?:it|the\s+list)|new)\b|\b(?:has|have)\s+nothing\b/i
+
+/** A project's name as it is said: "QA – Home Office Move" is also "Home Office Move". */
+const spokenNames = (name: string): string[] => {
+  const tail = name.replace(/^[^–—:-]{1,12}\s*[–—:-]\s*/, '').trim()
+  return tail !== '' && tail !== name ? [name, tail] : [name]
+}
+
+export function unreadProjectClaims(
+  reply: string,
+  briefs: readonly WorkBrief[],
+  officeProjects: readonly string[],
+): string | null {
+  const read = new Set(briefs.map((b) => b.name.toLowerCase()))
+  const unread = officeProjects.filter((n) => !read.has(n.toLowerCase()))
+  if (unread.length === 0) return null
+  let changed = false
+  // A line of a list ("Home Office Move – no open tasks") is its own claim, so lines are split as well as sentences.
+  const out = reply.split(/(\n)/).map((line) =>
+    sentencesOf(line)
+      .map((s) => {
+        if (!SAYS_NOTHING.test(s)) return s
+        const named = unread.find((n) =>
+          spokenNames(n).some((spoken) => new RegExp(`\\b${escapeRe(spoken)}\\b`, 'i').test(s)),
+        )
+        if (named === undefined) return s
+        changed = true
+        return `${named}: I have not read its tasks from here, so I am not saying it has none. `
+      })
+      .join(''),
+  )
+  return changed ? out.join('').trim() : null
+}
 
 export function contradictedCounts(reply: string, brief: WorkBrief): string | null {
   const overdue = brief.tasks.filter((t) => t.late === true && t.state !== 'done')

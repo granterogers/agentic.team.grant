@@ -69,10 +69,12 @@ describe('projectWorkSpine', () => {
 
   it('says a late task is late, a blocked one why, and where a subtask sits', () => {
     const s = projectWorkSpine([brief()])
+    // Every state is named as the Card Table names it (QA F52): todo is "not started", blocked is "stuck".
     expect(s).toContain(
-      'Book the return flight (due 2026-09-28 (late); with you; under "Flights and hotels"; [bookings])',
+      'Book the return flight (not started; due 2026-09-28 (late); with you; under "Flights and hotels"; [bookings])',
     )
-    expect(s).toContain('blocked: Waiting for the ryokan to reply')
+    expect(s).toContain('stuck: Waiting for the ryokan to reply')
+    expect(s).toContain("Each task's status is its column on the Card Table")
   })
 
   it('says a project with no tasks holds none, which is a fact and not an order', () => {
@@ -83,7 +85,10 @@ describe('projectWorkSpine', () => {
         tasks: [],
       }),
     ])
-    expect(s).toBe('The project "Japan Spring Trip" holds no tasks.')
+    // Followed by the read-scope sentence (QA F51): other projects are unknown, not empty.
+    expect(s).toMatch(
+      /^The project "Japan Spring Trip" holds no tasks\.\n\nOnly the project above was read/,
+    )
     expect(s.toLowerCase()).not.toMatch(/\b(do not|never|must not)\b/)
   })
 

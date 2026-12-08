@@ -474,6 +474,12 @@ export const EXTENDED: readonly Proof[] = [
     { timeoutS: 300 },
   ),
   p(
+    'qa-1207-modules',
+    11,
+    'migration 1151: the brief the team reads holds the Schedule, contacts with email and phone, and each task’s Card Table column; a reply saying "no record of a schedule" or "no email on record" against them carries the store instead (QA F66 F33 F52)',
+    { timeoutS: 300 },
+  ),
+  p(
     'qa-1207-f59-deadline',
     9,
     '"the deadline for X is now the 10th" moves the named to-do and says the day in words; a name that fits none or two changes nothing (QA F59 F44)',

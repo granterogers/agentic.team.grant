@@ -195,9 +195,11 @@ import {
   claimsNobodyOnTeam,
   claimsNoRecord,
   contradictedCounts,
+  correctedModuleDenials,
   projectReadingLine,
   roleHolderLine,
   teamReadingLine,
+  unreadProjectClaims,
 } from '../agents/project-work.ts'
 import {
   type Context,
@@ -7816,6 +7818,18 @@ export function instructionHandler(outer: InstructionDeps): Handler {
           said = `${line} I wrote that from the project's own records. Ask for any part you want in more detail.`
           wroteInCode = true
         }
+      }
+      // "No email on record" with the email on the card, "no record of a schedule" over the Schedule's events (QA F33, F66).
+      if (answering) {
+        const fixed = correctedModuleDenials(said, projectWorkBriefs)
+        if (fixed !== null) said = fixed
+        // "Home Office Move - no open tasks" about a project this turn never read (QA F51).
+        const unread = unreadProjectClaims(
+          said,
+          projectWorkBriefs,
+          openNow.filter((p) => !p.reserved).map((p) => p.name),
+        )
+        if (unread !== null) said = unread
       }
       // A project is not created from a chat "yes", and the reply says what a project needs (0.117.3).
       if (answering) {
