@@ -497,6 +497,16 @@ export const EXTENDED: readonly Proof[] = [
       okRe: 'PASS 15-stop-is-a-stop',
     },
   ),
+  via(
+    'sql',
+    'ux-an-answer-lists-its-todos',
+    1,
+    'migration 1155: each answer in the chat record lists the to-dos its job made, in order, with date, state and project; an answer whose job made nothing lists none, and a to-do no turn made is listed under no answer (QA W1c)',
+    {
+      file: 'ux-be/16-an-answer-lists-its-todos',
+      okRe: 'PASS 16-an-answer-lists-its-todos',
+    },
+  ),
   p(
     'qa-1207-f39-earlier',
     7,

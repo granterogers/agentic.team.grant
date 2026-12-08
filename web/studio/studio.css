@@ -1731,6 +1731,23 @@ button.woutfile:focus-visible { outline: 2px solid var(--accent); outline-offset
 /* F30: a late answer names the question it answers; F40: the dock says when newer messages are still on their way. */
 .msgabout { display: block; color: var(--ink-3); margin-bottom: 4px; }
 .dockfresh { margin: 4px 0 8px; color: var(--ink-3); text-align: center; }
+/* W1c: one chip per to-do an answer made, read from the store (1155), with Open and Undo. */
+.resultchips { list-style: none; margin: 8px 0 2px; padding: 0; display: grid; gap: 6px; }
+.rchip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  padding: 4px 4px 4px 10px; border-radius: 10px;
+  background: var(--accent-wash);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.rchipmark { color: var(--accent); font: 600 13px/1 var(--text); }
+.rchiptext { flex: 1 1 12rem; min-width: 0; font: 500 13px/1.35 var(--text); color: var(--ink); overflow-wrap: anywhere; }
+.rchipmeta { color: var(--ink-3); font-weight: 400; }
+.rchipacts { display: flex; gap: 4px; margin-left: auto; }
+/* A mouse needs no finger-sized button beside 13px words; a coarse pointer keeps the 44px floor. */
+.rchipacts .btn { min-height: 30px; padding: 0 10px; font-size: 13px; }
+@media (pointer: coarse) { .rchipacts .btn { min-height: 44px; padding: 0 14px; } }
+.rchip.undone { background: var(--sunken); border-color: var(--edge); }
+.rchip.undone .rchiptitle { text-decoration: line-through; color: var(--ink-3); }
 .ctxchip {
   display: inline-flex; align-items: center; gap: 6px;
   font: 500 12.5px/1 var(--text); padding: 5px 9px; border-radius: 999px;

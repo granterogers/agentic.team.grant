@@ -2241,6 +2241,26 @@ function paintDock() {
     STOP, ON THE TURN THAT IS RUNNING (QA F55). The same words a person would type, through the same door: the office
     reads a bare "Stop." before anything is queued (1154) and cancels this chat's waiting or running turn at once.
   */
+  /*
+    W1c: Undo on a result chip cancels that to-do through the same door the To-dos page uses (task_state), and Put back
+    reopens it. The chip shows what the press did only once the office has said it was done.
+  */
+  for (const b of el.querySelectorAll('[data-chip-undo], [data-chip-putback]')) {
+    b.addEventListener('click', async () => {
+      const id = b.dataset.chipUndo ?? b.dataset.chipPutback
+      const undoing = b.dataset.chipUndo !== undefined
+      const ok = await attempt(
+        b,
+        undoing ? 'Undoing…' : 'Putting back…',
+        async () => await act('task_state', { p_task_id: id, p_state: undoing ? 'cancelled' : 'todo' }),
+        undoing ? 'Undone.' : 'Put back.',
+      )
+      if (ok !== null) {
+        chipUndone.set(id, undoing)
+        paintDock()
+      }
+    })
+  }
   for (const b of el.querySelectorAll('[data-chat-stop]')) {
     b.addEventListener('click', () => {
       if (!p) return
@@ -3823,6 +3843,40 @@ const saidBy = (who, m) => {
   return `${name}${role}${at}${to}${where}`
 }
 
+/*
+  W1C: WHAT AN ANSWER CHANGED, BESIDE IT (QA 7 December 2026; Grant's "Do now" rank 3).
+
+  Replies said "Added it" for one of twelve items (F13, F26) and filed a to-do called "the usual" (R27), and nothing next
+  to the reply showed what was really stored. The chat record now carries, for each answer, the to-dos its job made, read
+  from the store (1155); each is drawn as a chip with Open (the project's To-dos) and Undo (the to-do is cancelled, and
+  Put back reopens it). A chip says what the store holds, so a reply that claims more or less than that is visible at once.
+  Undone here is this page's own record of a press; the store's state is the truth on the next read.
+*/
+const chipUndone = new Map()
+function resultChips(m) {
+  const chips = Array.isArray(m.chips) ? m.chips : []
+  if (chips.length === 0) return ''
+  const items = chips.map((c) => {
+    const undone = chipUndone.has(c.id) ? chipUndone.get(c.id) : c.state === 'cancelled'
+    const due = typeof c.due_on === 'string' && c.due_on !== ''
+      ? new Date(`${c.due_on}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+      : ''
+    const meta = [due, typeof c.project_name === 'string' ? c.project_name : ''].filter((x) => x !== '').join(' · ')
+    const open = typeof c.project === 'string' && c.project !== ''
+      ? `<a class="btn" href="/p/${encodeURIComponent(c.project)}/tasks" data-chip-open aria-label="Open the to-do ${esc(c.title)}">Open</a>` : ''
+    const act = undone
+      ? `<button class="btn" data-chip-putback="${esc(c.id)}" aria-label="Put back the to-do ${esc(c.title)}">Put back</button>`
+      : `<button class="btn" data-chip-undo="${esc(c.id)}" aria-label="Undo the to-do ${esc(c.title)}">Undo</button>`
+    return `<li class="rchip ${undone ? 'undone' : ''}">
+      <span class="rchipmark" aria-hidden="true">${undone ? '↺' : '✓'}</span>
+      <span class="rchiptext"><span class="aonly">${undone ? 'Undone: to-do' : 'To-do added:'} </span><span class="rchiptitle">${esc(c.title)}</span>${
+        meta !== '' ? ` <span class="rchipmeta">· ${esc(meta)}</span>` : ''}</span>
+      <span class="rchipacts">${open}${canWrite() ? act : ''}</span>
+    </li>`
+  })
+  return `<ul class="resultchips" aria-label="What this answer changed">${items.join('')}</ul>`
+}
+
 const bubble = (m) => {
     if (m.from === 'grant') {
       /*
@@ -3919,6 +3973,7 @@ const bubble = (m) => {
             : ''
         }
         ${prose(m.text)}
+        ${resultChips(m)}
         <!--
           A failure that can be tried again (#215).
 

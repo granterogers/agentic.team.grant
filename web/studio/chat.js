@@ -254,6 +254,8 @@ const asBubble = (m) => ({
   delivery: m.delivery ?? null,
   undelivered: Number(m.undelivered ?? 0),
   job: m.job ?? null,
+  // W1c (QA 7 December 2026, 1155): the to-dos the job behind this answer made, read from the store, one chip each.
+  chips: Array.isArray(m.changes) ? m.changes.filter((c) => c && typeof c.id === 'string' && typeof c.title === 'string') : [],
 })
 
 /**
