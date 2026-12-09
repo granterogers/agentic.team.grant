@@ -92,3 +92,35 @@ as NOT YET BUILT, so it could only refuse them. #285 asks for executors one at a
 - The planner's step for the words is `draft.create`, whose prompt writes up material for Grant. For a reply, the request
   ("reply to Ben saying...") is what shapes the text, and he reads every word before it exists. Making `draft.create`
   write as a letter when its output is a reply is a prompt change that needs measuring first.
+
+## Addendum, 9 December 2026: a draft may carry the project's own files (#516)
+
+- Migration `1169_a_draft_attaches_only_its_own_projects_files.sql`; code `src/google/mail.ts` (`replyMessage`,
+  `attachmentHeaders`, `uploadRequest`, the caps) and `src/agents/perform.ts` (`draftAttachments`, `filesNamed`);
+  tests `tests/google/create-draft.test.ts` (R516_h-j), `tests/agents/a-draft-carries-only-its-projects-files.test.ts`;
+  replica proof `draft-attachments-516` (extended tier).
+
+1. **Which files is the database's answer.** `app.draft_attachable_files(job, project)` lists the stored files of the
+   job's OWN project in the job's office: in play, not superseded, not missing at the source, with a storage path and
+   a size. Never another project's, never another office's, never a URL. The worker refuses the whole draft if the
+   list ever holds a row of another project (a second lock), and reads bytes only from the office's private bucket by
+   the listed storage path.
+2. **Which of them is the request's words.** The step looks at the files only when the request or the step asks for
+   something to be attached ("attach", "enclose" and their forms), and takes the files named there by the name the
+   project's Documents show, as whole words, with or without the extension; where one name is part of another the
+   longer is meant. Deterministic, so the question, a resume and the write see the same files. A request that asks
+   for a file the project does not hold gets a question that says "Nothing is attached" rather than a guess.
+3. **His yes names each file.** The question lists every file by name and size; the files' ids and sizes join the
+   fingerprint (`exact.attach`), so a different set, or the same file replaced, is a new question. A draft with no
+   files binds exactly what it always did. A question that could not show the words and every name whole (the
+   blocker's 2,000 characters) is not offered. At the write, each file must read back at exactly the size he approved.
+4. **The caps are named constants in `mail.ts`:** at most 5 files and 18 MiB of files together (about 24.6 MiB as
+   base64, under Gmail's 25 MB message limit), the finished message measured again against 25 MB, and above 5 MB of
+   message the draft goes through Gmail's upload address (`multipart/related`, `message/rfc822`) instead of JSON. Each
+   is a judgement and says why beside it.
+5. **The MIME** is `multipart/mixed`: the words as the same base64 text part, then each file as base64 in 76-character
+   lines, its name said twice (a short quoted ASCII stand-in and the exact RFC 2231 / RFC 5987 `filename*`, cut into
+   numbered continuations). A filename loses control characters and slashes, a type that is not a plain token becomes
+   `application/octet-stream`, and a boundary found inside a part is refused rather than used.
+
+`gmail.send` stays off; 1169 refuses to run beside a switched-on send.

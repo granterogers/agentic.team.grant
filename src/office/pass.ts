@@ -42,6 +42,7 @@ import { combinedNotifier, pagerChannel } from '../channels/notify.ts'
 import { announceStart, sayStillWorking } from '../channels/progress.ts'
 import { replyChannel } from '../channels/reply.ts'
 import type { SqlExecutor } from '../db/executor.ts'
+import { supabaseObjectStore } from '../files/object-store.ts'
 import { artifactHandler } from '../handlers/artifact.ts'
 import { backupHandler } from '../handlers/backup.ts'
 import { briefingHandler } from '../handlers/briefing.ts'
@@ -560,7 +561,21 @@ export const buildPass = async (
       writing something plausible, which is why it is optional rather than
       mocked.
     */
-    pursueHandler({ db, ...(cannotThink ? {} : { router: new ProviderRouter(db, orKey) }) }),
+    pursueHandler({
+      db,
+      ...(cannotThink ? {} : { router: new ProviderRouter(db, orKey) }),
+      /*
+        #516: a draft that carries files reads them from the office's private bucket, by the storage path of a document
+        `app.draft_attachable_files` listed for the job's own project. No service key, no reader: the draft is then
+        refused out loud rather than made without the file he approved.
+      */
+      ...(serviceKey === ''
+        ? {}
+        : {
+            files: async (path: string) =>
+              (await supabaseObjectStore(projectRef, serviceKey).read(path))?.bytes ?? null,
+          }),
+    }),
     /*
       Turning a request into a finished file (#258).
 

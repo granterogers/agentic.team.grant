@@ -38,7 +38,7 @@ import {
   planningCatalogue,
 } from '../agents/goal.ts'
 import { stoppedPartWay, stoppedToAsk } from '../agents/pause-words.ts'
-import type { Observation } from '../agents/perform.ts'
+import type { Observation, ReadProjectFile } from '../agents/perform.ts'
 import { byStepId, compile, performable } from '../agents/perform.ts'
 import { howComposed } from '../agents/provenance.ts'
 import { assess, capabilityInWords, RECONSIDERED } from '../agents/satisfied.ts'
@@ -60,6 +60,11 @@ export interface PursueDeps {
    * failure direction.
    */
   readonly router?: ProviderRouter
+  /**
+   * The project's stored files, for a `gmail.draft` step that attaches some (#516). Optional, and absent means a draft
+   * that needs a file is refused out loud rather than made without it.
+   */
+  readonly files?: ReadProjectFile
 }
 
 /**
@@ -216,7 +221,17 @@ export function pursueHandler(deps: PursueDeps): Handler {
         db,
         job.jobId,
         VERSION,
-        compile(working, db, job.jobId, job.projectId, request, deps.router, round, job),
+        compile(
+          working,
+          db,
+          job.jobId,
+          job.projectId,
+          request,
+          deps.router,
+          round,
+          job,
+          deps.files,
+        ),
         job,
       )
       let outcome = assess(
@@ -259,7 +274,7 @@ export function pursueHandler(deps: PursueDeps): Handler {
           db,
           job.jobId,
           VERSION,
-          compile(next, db, job.jobId, job.projectId, request, deps.router, round, job),
+          compile(next, db, job.jobId, job.projectId, request, deps.router, round, job, deps.files),
           job,
         )
         if (run.kind === 'done') Object.assign(everySeen, run.outcomes)

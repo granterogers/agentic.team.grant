@@ -284,6 +284,11 @@ export const EXTENDED: readonly Proof[] = [
     "what one office reads is its own: a project's connector health is its office's (another office's dead credential never shows), public.needs_me holds only the operator office's questions and the app role cannot read it, studio_waiting reads the project's office, and the dispatcher fires one office when asked (the scheduler's form still fires all); red on the pre-1166 definitions (#513)",
   ),
   p(
+    'draft-attachments-516',
+    16,
+    "a Gmail draft attaches only its own dashboard project's stored files: another project's (same office, by name or by id) and another office's are never listed, a job of another office gets nothing, archived, superseded, missing and unstored documents are not attachable, a job that does not exist is refused, and the worker's own selection attaches only the project's file; the function without its project filter is shown listing the sibling's file (sabotage control); red without 1169 (#516)",
+  ),
+  p(
     'removed-todo-375',
     10,
     'a to-do removed through the real writer is not in the project’s list, a finished one still is as done and an open one still is, putting it back lists it again and the row is never deleted; 1097’s reader is shown listing it again (sabotage control) (#375 item 6)',
