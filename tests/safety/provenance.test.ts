@@ -177,8 +177,18 @@ describe('which commands are asked', () => {
   })
 
   it('stamps the commit on the page it ships (the deployed page is attributable to a SHA)', () => {
-    const page = readFileSync('scripts/deploy/hq-page-delta.ts', 'utf8')
-    expect(page).toMatch(/meta: \{ gitCommitSha: process\.env\.DEPLOY_SOURCE_SHA/)
+    // Both page deploys stamp it through one helper (#427, which added the page fingerprint to the same meta).
+    for (const [script, by] of [
+      ['scripts/deploy/hq-page-delta.ts', 'deploy:hq-page'],
+      ['scripts/deploy/hq.ts', 'deploy:hq'],
+    ] as const) {
+      const page = readFileSync(script, 'utf8')
+      expect(page, script).toContain(
+        `meta: deploymentMeta(${script.endsWith('hq.ts') ? 'fingerprint' : 'check.fingerprint'}, '${by}', process.env.DEPLOY_SOURCE_SHA)`,
+      )
+    }
+    const helper = readFileSync('scripts/deploy/lib/page-fingerprint.ts', 'utf8')
+    expect(helper).toMatch(/\{ gitCommitSha: sourceSha \}/)
   })
 })
 
