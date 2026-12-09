@@ -16,7 +16,7 @@
   A NOTE ON COMMENTS IN THIS FILE: functions here return template literals, and a backtick inside a comment inside one ends the
   string. Comments inside returned templates use plain words only, and this file keeps its comments outside them.
 */
-import { activeFilters, appendPage, clock, describe, destinationFor, exactTime, filterFeed, fromFeedRow, groupByDay, howWeKnow, kindWords, plainTitle, queryFor, RANGES, safeFacts, sortFeed, stageOf, VIEWS } from './activity-model.js'
+import { activeFilters, appendPage, clock, describe, destinationFor, exactTime, filterFeed, fromFeedRow, groupByDay, howWeKnow, kindsOffered, kindWords, plainTitle, queryFor, RANGES, safeFacts, sortFeed, stageOf, VIEWS } from './activity-model.js'
 
 const PAGE = 40
 const HELD_MAX = 400
@@ -58,6 +58,8 @@ export const createActivity = (deps) => {
     project: '',
     range: '',
     system: false,
+    // What it touched or which door it came through (activity-model KINDS). Offered only on the ledger-off path, over held rows.
+    kind: '',
     panel: false,
     events: [],
     next: null,
@@ -93,7 +95,13 @@ export const createActivity = (deps) => {
     return sortFeed(raw.map((r, i) => fromFeedRow(r, i, ctxFor())).filter((e) => e !== null))
   }
   const legacyOn = () => S.enabled !== true && feedRows(S.scope) !== null
-  const feedShown = (all) => filterFeed(all, S, { scopeProject: scopeProject() })
+  // The filters in force. Kind is answered only over held rows, so the ledger's server-side queries never carry one: if the ledger
+  // comes on while a kind is chosen, it is not shown as a chip for a filter nothing applies.
+  const filters = () => (legacyOn() ? S : { ...S, kind: '' })
+  const feedShown = (all) => filterFeed(all, filters(), { scopeProject: scopeProject() })
+  // The kinds the held rows of this scope can answer, counted before any other filter so the list does not shift under the person.
+  // The System toggle (QA F68) decides whether bookkeeping lines are among them, as it decides whether they are shown.
+  const kinds = () => (legacyOn() ? kindsOffered(filterFeed(feed() ?? [], { system: S.system }, { scopeProject: scopeProject() })) : [])
 
   // ---------------------------------------------------------------------------------------------- reading
   const withDeadline = (p, ms) =>
@@ -337,7 +345,8 @@ export const createActivity = (deps) => {
   }
 
   const controls = () => {
-    const counts = activeFilters(S, { agentName, projectName, scopeProject: scopeProject() })
+    const counts = activeFilters(filters(), { agentName, projectName, scopeProject: scopeProject() })
+    const offeredKinds = kinds()
     // Completed and Errors are queries over a recorded outcome; the older feed records none, so it offers only what it can answer.
     const chips = VIEWS.filter((v) => !legacyOn() || v.id === 'all' || v.id === 'attention').map((v) => {
       const on = S.view === v.id
@@ -365,6 +374,7 @@ export const createActivity = (deps) => {
       <div class="bcact-panel" id="bcact-panel" ${S.panel ? '' : 'hidden'}>
         <label class="bcact-field"><span>Who</span><select data-act-sel="agent" data-act-focus="sel:agent"><option value="">Everyone</option>${agents}</select></label>
         ${scopeProject() === '' ? `<label class="bcact-field"><span>Project</span><select data-act-sel="project" data-act-focus="sel:project"><option value="">All projects</option>${projs}</select></label>` : ''}
+        ${offeredKinds.length === 0 ? '' : `<label class="bcact-field"><span>What</span><select data-act-sel="kind" data-act-focus="sel:kind"><option value="">Everything</option>${offeredKinds.map((k) => `<option value="${esc(k.id)}"${S.kind === k.id ? ' selected' : ''}>${esc(k.name)} (${String(k.n)})</option>`).join('')}</select></label>`}
         <label class="bcact-field"><span>When</span><select data-act-sel="range" data-act-focus="sel:range">${ranges}</select></label>
       </div>
     </div>`
@@ -379,7 +389,7 @@ export const createActivity = (deps) => {
     if (S.error !== '' && S.events.length === 0)
       return `<div class="bcempty" role="alert"><b>The activity could not be loaded</b><span>${esc(S.error)}</span><button type="button" class="bcbtn bcbtn--outline" data-act-retry data-act-focus="retry">Try again</button></div>`
     if (S.events.length === 0) {
-      const narrowed = activeFilters(S, { scopeProject: scopeProject() }).length > 0
+      const narrowed = activeFilters(filters(), { scopeProject: scopeProject() }).length > 0
       return narrowed
         ? '<div class="bcempty"><b>Nothing matches</b><span>No activity in the whole history fits these filters.</span><button type="button" class="bcbtn bcbtn--outline" data-act-clear="all" data-act-focus="x:all">Clear the filters</button></div>'
         : '<div class="bcempty"><b>Nothing yet</b><span>What you and your team do is listed here, newest first.</span></div>'
@@ -446,7 +456,7 @@ export const createActivity = (deps) => {
     if (all.length === 0)
       return `<div class="bcempty"><b>Nothing yet</b><span>What you and your team do is listed here, newest first.</span></div>${systemToggle}`
     const shown = feedShown(all)
-    const narrowed = activeFilters(S, { scopeProject: scopeProject() }).length > 0
+    const narrowed = activeFilters(filters(), { scopeProject: scopeProject() }).length > 0
     if (shown.length === 0)
       return `<div class="bcempty"><b>Nothing matches</b><span>None of the most recent activity fits these filters.</span><button type="button" class="bcbtn bcbtn--outline" data-act-clear="all" data-act-focus="x:all">Clear the filters</button></div>${systemToggle}`
     const count = narrowed ? `${String(shown.length)} of the ${String(all.length)} most recent` : `the ${String(all.length)} most recent`
@@ -579,6 +589,7 @@ export const createActivity = (deps) => {
           if (k === 'all' || k === 'agent') S.agent = ''
           if (k === 'all' || k === 'project') S.project = ''
           if (k === 'all' || k === 'range') S.range = ''
+          if (k === 'all' || k === 'kind') S.kind = ''
           if (!legacyOn()) reload()
           paint()
         } else if ((b = hit('[data-act-more]'))) {

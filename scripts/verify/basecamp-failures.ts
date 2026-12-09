@@ -32,6 +32,7 @@
  */
 import '../../src/safety/arm.ts'
 import { chromium, type Page } from 'playwright'
+import { fulfillStandIn, STAND_IN_PATH } from './lib/standin-office.ts'
 import { serveLive } from './serve-live.ts'
 import { serveStudio } from './serve-studio.ts'
 
@@ -136,15 +137,19 @@ const openWith = async (
       return
     }
     /*
-      A READ IS REFUSED AT ONCE rather than passed through. Letting it travel
-      means letting it travel to the real office, which this container cannot
-      reach - so it stalled for thirty seconds and the surface under test never
-      finished drawing. The page falls back to its prototype rows when a read
-      fails, which is exactly the state these sections want: something on
-      screen, and a write that still goes to the office.
+      A READ IS ANSWERED BY A STAND-IN OFFICE, and only the write is refused.
+
+      Reads used to be refused at once, on the premise that the page then fell
+      back to its prototype rows: something on screen, and a write that still
+      went to the office. Since #426 (1869d7ecd, 5 October) a signed-in person
+      whose office does not answer is shown no invented projects at all - the
+      page says "That project could not be found" - so every drive below lost
+      its form and clicked at nothing for thirty seconds. The office has to be
+      stood in for, honestly, the way the voice suites do (bdc149525): one
+      project, empty lists, nothing that reaches a real office.
     */
     if (!body.includes('"action"')) {
-      await route.abort('connectionfailed')
+      await fulfillStandIn(route)
       return
     }
     if (how === 'abort') {
@@ -197,10 +202,11 @@ type Drive = {
   run: (page: Page) => Promise<void>
 }
 
+/* The drives are signed in, so they stand on the stand-in office's project, not on the prototype's. */
 const drives: Drive[] = [
   {
     what: 'a task that will not save',
-    path: `${slug}/tasks`,
+    path: `${STAND_IN_PATH}/tasks`,
     how: 'status',
     run: async (page) => {
       /*
@@ -226,7 +232,7 @@ const drives: Drive[] = [
   },
   {
     what: 'a message that will not send',
-    path: slug,
+    path: STAND_IN_PATH,
     how: 'status',
     run: async (page) => {
       /*
@@ -252,7 +258,7 @@ const drives: Drive[] = [
   },
   {
     what: 'a source that will not connect',
-    path: `${slug}/sources`,
+    path: `${STAND_IN_PATH}/sources`,
     how: 'rpc-error',
     run: async (page) => {
       await page.locator('[data-bc-source-add]').first().click()
@@ -481,7 +487,7 @@ for (const d of drives) {
     the file.
   */
   await page.route('**/voice-token**', (r) => r.fulfill({ status: 503, body: 'no' }))
-  await page.goto(url(slug), { waitUntil: 'domcontentloaded' })
+  await page.goto(url(STAND_IN_PATH), { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('[data-bc-voice]')
   await page.waitForTimeout(400)
   const quiet = await visibleText(page)
@@ -559,8 +565,13 @@ for (const d of drives) {
   page.on('pageerror', (e) => {
     thrown.push(e.message)
   })
+  /*
+    "Nothing here is made up" is the could-not-look sentence itself (SOURCE_STATE.unreachable, 1869d7ecd, #426): it says
+    nothing was invented, not that the office holds nothing. Only that exact sentence is let through; every claim of
+    emptiness the pattern always caught is still caught.
+  */
   const EMPTY =
-    /\bno (tasks|documents|contacts|sources|messages|records)\b|\bnothing (here|yet|to show|due)\b|\bis empty\b/i
+    /\bno (tasks|documents|contacts|sources|messages|records)\b|\bnothing (here|yet|to show|due)\b(?! is made up)|\bis empty\b/i
   for (const [name, path] of [
     ['to-dos', `${slug}/tasks`],
     ['contacts', `${slug}/contacts`],
@@ -597,7 +608,7 @@ for (const d of drives) {
 // biome-ignore lint/complexity/noUselessLoneBlockStatements: the block scopes this proof's constants from the rest of the file
 {
   for (const [name, withToken, refuse, wantRetry] of [
-    ['with no token, the prototype says it is the prototype', false, false, false],
+    ['with no token, the page says the person is not signed in', false, false, false],
     ['with a token and the office unreachable, the page says that instead', true, true, true],
   ] as [string, boolean, boolean, boolean][]) {
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 950 } })
@@ -620,11 +631,26 @@ for (const d of drives) {
     const strip = page.locator('.bcnotlive')
     const said =
       (await strip.count()) === 0 ? '' : (await strip.first().innerText()).replace(/\n+/g, ' ')
-    check(
-      `${name}: the page says what is on screen`,
-      said.trim() !== '',
-      'no notice at all, beside invented records',
-    )
+    if (withToken) {
+      check(
+        `${name}: the page says what is on screen`,
+        said.trim() !== '',
+        'no notice at all, beside invented records',
+      )
+    } else {
+      /*
+        THE SIGNED-OUT PAGE CARRIES NO BANNER, by the owner's decision: "The prototype and the Sample are played as
+        ordinary projects: no banner says they are not the real office" (Grant, 14 October 2026; da613ac71, shell.js
+        notLive, docs/HANDOFF.md). What the page still owes a person is that it does not pass itself off as their
+        office: the header offers Sign in, which a signed-in page never shows.
+      */
+      const signIn = page.locator('.bctop a.bcsignlink:visible', { hasText: 'Sign in' })
+      check(
+        `${name}: the header offers Sign in, so the page does not pass for the person's own office`,
+        (await signIn.count()) === 1,
+        `${String(await signIn.count())} visible Sign in link(s) in the header`,
+      )
+    }
     /*
       THE TWO STATES MUST NOT WEAR THE SAME WORDS. "You are not signed in" is
       ordinary and "your office has gone down" is not, and #119's whole point
@@ -749,8 +775,10 @@ for (const d of drives) {
       body: JSON.stringify({ error: 'the office is having trouble' }),
     })
   })
+  /* Signed in, so the project has to come from an office (#426): the stand-in answers the reads; the turn is stubbed above. */
+  await ctx.route('**/hq-api**', fulfillStandIn)
   const page = await ctx.newPage()
-  await page.goto(url(`${slug}/chat`), { waitUntil: 'domcontentloaded' })
+  await page.goto(url(`${STAND_IN_PATH}/chat`), { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('[data-bc-sayform]')
   await page.waitForTimeout(900)
   await page.fill('#bc-say', 'Can you book the next interview?')

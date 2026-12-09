@@ -28,6 +28,28 @@ export const RANGES = [
   { id: '30', name: 'Last 30 days', days: 30 },
 ]
 
+/*
+  WHAT IT TOUCHED, OR WHICH DOOR IT CAME THROUGH (HQ-ACT-005 to HQ-ACT-009, 9 December 2026).
+
+  The project Activity page offered these as chips (Integrations, Sync, Documents, Tasks, Calendar) until 12 October, when the
+  ledger-off path started drawing the office's activity rows through this timeline (3b439236c) and only Who, Project and When came
+  across. The ledger is off in production, so that is the page people have, and the requirements that named these filters lost them
+  without a decision. They are back as one more filter over the rows already held. A kind is offered only when a held row matches it:
+  a filter whose every result would be empty is a dead control. The ledger's own server-side filters are unchanged (PHASE-6-UX).
+*/
+const INTEGRATION_DOORS = new Set(['chatgpt', 'claude', 'mcp', 'external assistant', 'telegram', 'slack', 'voice'])
+export const KINDS = [
+  { id: 'integration', name: 'Integrations', test: (e) => INTEGRATION_DOORS.has(String(e?.source_interface ?? '')) },
+  { id: 'sync', name: 'Sync', test: (e) => e?.category === 'sync' || /sync/.test(String(e?.source_interface ?? '')) },
+  { id: 'document', name: 'Documents', test: (e) => e?.category === 'document' },
+  { id: 'task', name: 'Tasks', test: (e) => e?.category === 'task' },
+  { id: 'calendar', name: 'Calendar', test: (e) => e?.category === 'calendar' },
+]
+
+/** The kinds some of these rows match, in a stable order, each with how many it matches. */
+export const kindsOffered = (events) =>
+  KINDS.map((k) => ({ id: k.id, name: k.name, n: (Array.isArray(events) ? events : []).filter(k.test).length })).filter((k) => k.n > 0)
+
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
 
 /** The instant a range starts at, in the person's own day: Today is since local midnight, N days is N-1 midnights back. */
@@ -59,11 +81,12 @@ export const queryFor = ({ view = 'all', agent = '', project = '', range = '' },
 }
 
 /** The filters that are actually narrowing, as removable chips. Order is stable so the row of chips does not jump. */
-export const activeFilters = ({ view, agent, project, range }, { agentName = (s) => s, projectName = (s) => s, scopeProject = '' } = {}) => {
+export const activeFilters = ({ view, agent, project, range, kind = '' }, { agentName = (s) => s, projectName = (s) => s, scopeProject = '' } = {}) => {
   const out = []
   if (view === 'completed' || view === 'problems') out.push({ key: 'view', label: VIEWS.find((x) => x.id === view)?.name ?? view })
   if (agent !== '') out.push({ key: 'agent', label: agentName(agent) })
   if (project !== '' && scopeProject === '') out.push({ key: 'project', label: projectName(project) })
+  if (typeof kind === 'string' && kind !== '') out.push({ key: 'kind', label: KINDS.find((x) => x.id === kind)?.name ?? kind })
   if (range !== '') out.push({ key: 'range', label: RANGES.find((x) => x.id === range)?.name ?? range })
   return out
 }
@@ -318,15 +341,18 @@ export const sortFeed = (events) =>
  * The filters, applied to the rows already held (the older feed has no server-side filter). A project page narrows to its own project
  * first; the person's choices narrow further. Never throws.
  */
-export const filterFeed = (events, { agent = '', project = '', range = '', system = false } = {}, { scopeProject = '', now = new Date() } = {}) => {
+export const filterFeed = (events, { agent = '', project = '', range = '', system = false, kind = '' } = {}, { scopeProject = '', now = new Date() } = {}) => {
   const since = sinceFor(range, now)
   const sinceMs = since === '' ? Number.NEGATIVE_INFINITY : Date.parse(since)
   const p = scopeProject !== '' ? scopeProject : project
+  // An unknown kind matches nothing rather than everything: a filter that silently widened would be a lie about what is shown.
+  const k = typeof kind === 'string' && kind !== '' ? (KINDS.find((x) => x.id === kind) ?? { test: () => false }) : null
   return events.filter((e) => {
     // QA F68: the office's own bookkeeping is shown only when the person asks for it (the System toggle).
     if (e.system === true && system !== true) return false
     if (agent !== '' && e.actor !== agent) return false
     if (p !== '' && e.project_id !== p) return false
+    if (k !== null && !k.test(e)) return false
     if (since !== '' && !(Date.parse(e.at) >= sinceMs)) return false
     return true
   })
