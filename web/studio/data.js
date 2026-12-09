@@ -142,9 +142,9 @@ const FALLBACK_PROJECTS = [
     ],
     documents: [
       { title: 'WS01 — Legacy Opening Assessment', kind: 'pdf', origin: 'Yours', size: '34,606 words', file: '/samples/ws01.pdf', lines: [78, 100, 94, 97, 62, 88, 91, 74] },
-      { title: 'Grant Rogers Avatar Document', kind: 'doc', origin: 'Yours', size: '27,841 words', lines: [66, 100, 90, 96, 71, 93] },
+      { title: 'Client Avatar Document', kind: 'doc', origin: 'Yours', size: '27,841 words', lines: [66, 100, 90, 96, 71, 93] },
       { title: 'WS02 — Creating Client Vision', kind: 'pdf', origin: 'Yours', size: '21,370 words', file: '/samples/journey.pdf', lines: [84, 98, 86, 92, 58, 79] },
-      { title: 'Grant Interview Questions', kind: 'pdf', origin: 'Yours', size: '11,616 words', lines: [70, 96, 88, 60] },
+      { title: 'Coaching Interview Questions', kind: 'pdf', origin: 'Yours', size: '11,616 words', lines: [70, 96, 88, 60] },
       { title: 'Journey VS Destination', kind: 'pdf', origin: 'Yours', size: '8,683 words', file: '/samples/journey.pdf', lines: [82, 94, 90, 68, 86] },
       { title: 'Course one-pager', kind: 'made', origin: 'Oliver · 2 days ago', size: 'A4', file: '/samples/one-pager.pdf', lines: [70, 100, 88] },
       { id: 'proto-drive-1', title: 'Customer research report', kind: 'doc', origin: 'Google Drive', connector: 'drive', external_ref: 'proto-drive-ref-1', size: '12,480 words', modified_at: '2026-10-02T09:12:00Z', lines: [78, 96, 90, 70] },
@@ -259,7 +259,7 @@ const FALLBACK_PROJECTS = [
         email: 'm.oyelaran@northgate.example', phone: '+44 7700 900243',
         where: 'Leeds', last: 'Yesterday',
         next: 'Interview two of five', nextDue: '16 September',
-        docs: ['Zoom Call (Interview Sync)', 'Grant Interview Questions.pdf'],
+        docs: ['Zoom Call (Interview Sync)', 'Coaching Interview Questions.pdf'],
         note: 'First of the five interviews. Answers are the basis of the avatar document.',
       },
       {

@@ -35,44 +35,44 @@
       {
         "id": "I41",
         "title": "#41 Deep end-to-end systems test — bulletproof the whole stack",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "docs/testing/e2e-2026-12-09.md maps all eight sections to the suite that drives each, with this week's result, what was not re-run, and what no machine can test; closed 9 Dec"
       },
       {
         "id": "I172",
         "title": "#172 Gmail project intelligence — the correspondence is part of the project record",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "builder A2, migration 1161, ADR-0087; released 0.213.0, applied 9 Dec; closed with comment 7553099077"
       },
       {
         "id": "I213",
         "title": "#213 Rotate the Slack bot token and signing secret — both were pasted into chat",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "closed waiting only on Grant: one Slack console visit (steps in #213 comment 7553945502 and docs/HANDOFF.md)"
       },
       {
         "id": "I280",
         "title": "#280 The coherence gates are blind to the passive voice — two still are, deliberately",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "builder A1 plus the conditional-promise exemption (e2e-failure 52/52); worker v1203; closed with comment 7553092808"
       },
       {
         "id": "I285",
         "title": "#285 Nine granted capabilities have no executor, so the planner can only refuse them",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "builder A2, migration 1161, ADR-0087; closed with comment 7553098157"
       },
       {
         "id": "I286",
         "title": "#286 The planner's crossing rate is not pinned — the instrument is noisier than the thing it measures",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "measured on production 9 Dec: 7/60 = 11.7% (95% CI 5.8-22.2%); suite runner forwards arguments (0.214.0); closed with comment 7553716361"
       },
       {
         "id": "I287",
         "title": "#287 The planning path has never run through Telegram or Slack themselves, only through the door they write to",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "Telegram proven (job cd490119, 3 steps, 3 in-thread deliveries); Slack half waits on Grant sending one message after #213; closed with comment 7554018699"
       },
       {
         "id": "I288",
@@ -83,20 +83,20 @@
       {
         "id": "I292",
         "title": "#292 An obligation stated as a fact, and work stated as prose, are both read as idle thoughts",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "builder A3, migration 1160, ADR-0088; closed with comment 7553094925"
       },
       {
         "id": "I300",
         "title": "#300 Which of the office's questions are actually waiting on you: 5 per 30 days, not 49",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "builder A3, migration 1160, ADR-0088; closed with comment 7553095960"
       },
       {
         "id": "I353",
         "title": "#353 The feedback loop terminates: a thumbs up is recorded and nothing ever reads it (#59)",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "builder A1, migration 1164, npm run levels; closed with comment 7553093861"
       },
       {
         "id": "I372",
@@ -113,8 +113,8 @@
       {
         "id": "I387",
         "title": "#387 Decide what act_with_review adds now that suggest lets internal work proceed; grant task.extract/drive.ingest",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "builder B1, migration 1163, ADR-0090; page 0.213.0; closed with comment 7553097116"
       },
       {
         "id": "I397",
@@ -131,14 +131,14 @@
       {
         "id": "I406",
         "title": "#406 Multi-user polish from P4: empty-chat sample banner, Slack-provision job noise, gateway latency under concurrency",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "items 1-5 resolved or decided (latency measured, owner-named sample titles renamed); repo private is an optional owner step; closed with comment 7554049589"
       },
       {
         "id": "I410",
         "title": "#410 A second person cannot connect their own Telegram or Slack: both are deployment channels, operator-only",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "slack-oauth v1 deployed 9 Dec, probe green; slack:add-redirect (0.215.0); closed waiting only on Grant's Slack console steps (comment 7553944655)"
       },
       {
         "id": "I412",
@@ -149,8 +149,8 @@
       {
         "id": "I413",
         "title": "#413 Telegram notification quality - deduplicate incidents, actionable recovery, readable messages",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "builder B3, migration 1165 (incident back-off), ADR-0084 addendum; closed with comment 7553100081"
       },
       {
         "id": "I414",
@@ -167,20 +167,20 @@
       {
         "id": "I416",
         "title": "#416 Project context contract - the loaded project is authoritative; Telegram shows the project name",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "live Telegram-origin proof in the Sample office: asked which project, the name alone resolved and the original question was answered; ADR-0063 addendum; buttons decided against; closed with comment 7554266350"
       },
       {
         "id": "I425",
         "title": "#425 Worker: sample-aware identity for the public Sample's team (held release)",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "sample:public-ui --chat on the deployed page 27/27, one voice, GBP 88,000 from the Sample's papers; Activity reader shipped 0.213.0; closed with comment 7554267423"
       },
       {
         "id": "I427",
         "title": "#427 Vercel Functions Storage: shrink ai-team-hq function bundles and cut repeat deployments",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "fingerprint skip live; 59 superseded deployments deleted (digest 4b785d61fca2906b), 56.0% to 22.9% of 10 GB; closed with comment 7553728160"
       },
       {
         "id": "I430",
@@ -221,14 +221,14 @@
       {
         "id": "I476",
         "title": "#476 EPIC: Chief of Staff Reliability — persistent requirements and traffic-light tracking",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "merged 531b571c4, migrations 1078-1084 applied, check:reliability green; register stays the tracker, open rows in #517; closed with comment 7554368744"
       },
       {
         "id": "I510",
         "title": "#510 Backups survive losing the project: a weekly encrypted copy to the owner's Google Drive",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "chunked copy shipped 0.213.0; closed waiting only on Grant: publish the Google consent screen (7-day Testing expiry killed the sign-in 9 Dec) and Reconnect Google (comment 7554009998)"
       }
     ],
     "nextAction": "Triage every Issue (what remains, size, what needs Grant's physical act), then work them smallest-risk first, releasing as each is ready.",

@@ -5,6 +5,20 @@
 **Development branch:** `claude/chief-of-staff-reliability` (from `main` at `f23af36`; `main` not modified; no merge; no production contact)
 **Baseline:** `b0b006f6`. **Source-preservation checkpoint:** recorded in the epic comment for this checkpoint.
 
+> **Status, 9 December 2026: merged and live; the epic is closed and this register is the tracker.**
+> - The branch was merged to `main` in `531b571c4` (16 October 2026).
+> - Its migrations 1078 to 1084 are applied to production and recorded in `migrations/applied.json`.
+> - The worker running them is live (v1203 today).
+> - The branch-phase execution rules ECS-001 to ECS-006 (no merge, no push to `main`, no deploy, no production
+>   migration, no production config change) described that phase only. Grant's written standing permission of
+>   4 December 2026 (CLAUDE.md, "Deploys and migrations") supersedes them. Destructive production acts still need his
+>   confirmation (ECS-006 in spirit).
+> - The counts below are this register's last reconciled checkpoint and still pass `npm run check:reliability`. The
+>   status column was not re-scored at merge time. Many AMBER rows were proven by the replica gate after merge
+>   (`verify:critical` 75/75 on 9 December).
+> - Remaining work is tracked here, not in a parallel list. The follow-up Issue linked from #476 names the concrete open
+>   items.
+
 **Reload order after compaction or restart (ECS-017):** epic #476 → `chief-of-staff-master-spec-consolidated.md` (authoritative) → `chief-of-staff-incident.md` → `chief-of-staff-requirements.md` → this file → `chief-of-staff-decisions.md` → `chief-of-staff-test-matrix.md` → `git status` and `git log` on the development branch. Then run `npm run check:reliability`.
 
 ## Reconciliation (must match the register; checked by `npm run check:reliability`)

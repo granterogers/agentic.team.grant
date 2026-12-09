@@ -1,4 +1,62 @@
-> ## 2026-12-09 (latest) - THE QA HANDOFF OF 7 DECEMBER, F01 TO F69, CLOSED OUT (0.195.0 to 0.211.0, ADR-0086)
+> ## 2026-12-09 (latest) - THE WHOLE BACKLOG CLOSED (mission BACKLOG-CLOSE-2026-12-09, 0.212.0 to 0.216.0)
+>
+> Live now: worker v1203, hq-api v1160, slack-oauth v1 (first deploy), **migrations to 1165** (913 applied). The page
+> carries 0.216.0 after this release. Exact deploys are in `docs/ops/deployment-state.json`. All 33 Issues open at 12:43
+> UTC are closed. Each was closed as done, decided (Grant pre-approved the recommendations), or waiting only on a
+> physical act by Grant (below). Each closing comment carries the evidence. `docs/agent/EXECUTION-STATE.json` lists them.
+>
+> - **Six builders merged and released (0.213.0, migrations 1160 1161 1163 1164 1165):**
+>   - #280: coherence gates catch the fluent and passive forms. A promise made on the owner's approval is exempt.
+>   - #353: a thumbs down on Slack asks for the correction; `npm run levels` reads the feedback.
+>   - #292 #300: an unanswered request waits on Needs me; prose obligations are offered as to-dos.
+>   - #285 #172: three reads and a draft have executors.
+>   - #387: the dial offers three settings.
+>   - #427: identical page redeploys are skipped.
+>   - #510 #413 #425: the chunked Drive copy, incident back-off, the team reads its own Activity.
+> - **Storage:**
+>   - #468: backups keep 7 daily and 4 weekly, about 600 MB of 1 GB.
+>   - #427: 59 superseded Vercel deployments deleted, 56% to 22.9% of 10 GB.
+> - **Measured:**
+>   - #286: planner crossing rate 11.7% (95% CI 5.8 to 22.2%). `npm run suite -- <name> -- <args>` now forwards
+>     arguments.
+>   - #406: section latency p95 under 1.3 s at 4 parallel.
+> - **Proven live:**
+>   - #416: Telegram asks which project, and the name alone answers the original question (ADR-0063 addendum).
+>   - #425: the public Sample turn, 27/27.
+>   - #287: Telegram half.
+> - **Documented:**
+>   - #41: `docs/testing/e2e-2026-12-09.md`, the coverage map and what no machine can test.
+>   - #476: merged and applied; the register stays the tracker; open rows in #517.
+>
+> ### Waiting on Grant (physical acts only; everything before each is done)
+> 1. **Google is disconnected (most urgent).** The consent screen is in Testing, so Google expires the sign-in every 7
+>    days. It died between 09:26 and 13:40 UTC today, seven days after it was stored.
+>    - First https://console.cloud.google.com/auth/audience → **Publish app** → **Confirm**.
+>    - Then https://ai-team-hq.vercel.app/settings/google → **Reconnect Google** → allow everything, including the Drive
+>      file permission.
+>    - This also unblocks the weekly off-project backup (#510).
+> 2. **One Slack console visit (#213, #410):**
+>    - regenerate the signing secret;
+>    - copy the Client ID;
+>    - add the redirect `https://baujwlzcziasnfhhkchg.supabase.co/functions/v1/slack-oauth`;
+>    - revoke and reinstall the bot token;
+>    - paste the two secrets into Settings → Reconnect Slack;
+>    - activate public distribution;
+>    - give any session the Client ID.
+>
+>    Exact clicks are in #410 and #213. The vault's Slack configuration token is dead (87 refresh failures since 10
+>    September). It only matters to the scripts that edit the app, and needs a new pair from the same console if those
+>    are wanted.
+> 3. **After Slack works (#287):** send the bot one composed request in Slack; a session reads the plan from canonical
+>    state.
+> 4. **Optional:** make the GitHub repository private (#406; Settings → Danger Zone → Change visibility). Also optional:
+>    read Vercel → Usage to see whether Deployment Storage shares the 10 GB (#427).
+> 5. **Still open from before:** the office clock is Europe/Athens; change it in Settings if it should follow you.
+>
+> Not done from this session: the production parts of `gate:safe`. The session's own safety review declined to run a
+> production-flagged gate. The static part and `verify:critical` (75/75) ran instead.
+
+> ## 2026-12-09 - THE QA HANDOFF OF 7 DECEMBER, F01 TO F69, CLOSED OUT (0.195.0 to 0.211.0, ADR-0086)
 >
 > Live now: page 0.211.0, hq-api v1155, worker v1199, voice v817, **migrations to 1159**. Exact deploys are in
 > `docs/ops/deployment-state.json`. The handoff's batches ran in its order: S1 honesty, S1/S2, UX "Do now", S3, S4.

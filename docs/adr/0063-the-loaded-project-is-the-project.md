@@ -49,3 +49,23 @@ on the dashboard.
   reverses this decision and needs an ADR and evidence, not preference. `verify:basecamp-project-turn` (offline, 37 checks)
   and `npm run sample:dock` (the real page, as the Sample) assert it; `npm run verify:named-project` asserts the Telegram half
   including its negatives.
+
+## Addendum, 9 December 2026: a typed name is the answer (#416 closed)
+
+**Proven live** on production (worker v1203), in the Sample office, with Telegram-origin messages written through
+`app.enqueue_inbound` exactly as the adapter writes them:
+
+1. "What is outstanding on this project?", with nothing established, was filed under Conversations. After 36 s the team
+   replied: *"Which project do you mean? You have "Autumn Menu Research", "Riverside Café Launch" or "Winter Market
+   Pop-up". Tell me which and I will pick it up from there."*
+2. The next message was only "Autumn Menu Research". It resolved to that project (0880's name matcher), and the team
+   answered the **original** question: the six tasks that are not done, in due order. The two done tasks were left out,
+   matching `public.tasks` for that project.
+
+So the question's promise ("I will pick it up from there") is kept: the conversation remembers the pending ask, and the
+name alone is the answer.
+
+**Decided: no project-selection buttons.** The plain-text question works, and the person's reply can be one word.
+Buttons would need a per-channel callback path (Telegram inline keyboard, Slack block action), each mapping back to the
+same name. That adds a second way to answer and no capability. Revisit only if a person is seen answering the question with
+something the matcher cannot resolve. The probe is kept in the run log for #416, not as a suite: it spends two model turns.

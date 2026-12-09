@@ -403,11 +403,18 @@ for (const name of chosen) {
       .catch(() => null)
     await page.getByText('Riverside Café Launch').first().click()
     await page.waitForTimeout(1500)
-    await page.locator('[data-bc-dock]').first().click()
+    // Since the chat dock merge (QA-A) the team chat opens from the top bar's "Chat with Team", as a visitor finds it.
+    await page
+      .getByRole('button', { name: /chat with team/i })
+      .first()
+      .click()
     await page.waitForTimeout(800)
     // The dock's composer is addressed the way a person finds it: by what it asks, and by its Send button.
-    const box = page.getByPlaceholder(/Ask the team about/i).first()
-    await box.waitFor({ state: 'visible', timeout: 15000 })
+    const box = page.getByPlaceholder(/Ask the team about|Message the team/i).first()
+    await box.waitFor({ state: 'visible', timeout: 15000 }).catch(async (e: unknown) => {
+      await page.screenshot({ path: `${out}/${tag}-4-chat-no-composer.png` })
+      throw e
+    })
     const before = (await page.locator('body').innerText()).replace(/\s+/g, ' ')
     await box.fill('What is the total budget for the Riverside site, and who supplies the coffee?')
     await page
