@@ -1,3 +1,16 @@
+> ## 2026-12-09 (evening) - Google reconnected; the office clock follows the device (0.225.0)
+>
+> - **Google is reconnected** (Grant, about 18:58 UTC; the vault's `google.refresh_token` was renewed then). Whether the
+>   consent screen was also published (so the sign-in stops expiring every 7 days) cannot be read from here; if Google
+>   stops again around 16 December, it was not. Gmail, Calendar and Drive work is unblocked, and #519 can start.
+> - **The office clock follows the device by default (migration 1176, hq-api v1167, page 0.225.0):** a signed-in
+>   person's page sends its system time zone once per zone per browser; the office keeps it unless
+>   `offices.timezone_follows_device` is false (nothing sets that yet). The operator's office also moves the deployment's
+>   `grant.timezone` (the morning briefing and the daily series). The greeting reads the device clock.
+> - **Grant set aside the machine-key rotation (#512)** for now ("You can ignore number 3"). The procedure stays ready.
+> - **Still waiting on Grant:** the Slack console visit (#213, #410), then one composed request in Slack (#287). A
+>   co-working prompt for it was given in conversation.
+>
 > ## 2026-12-09 (later) - the follow-ups #511 to #518 (same mission, extended at 15:20 UTC)
 >
 > Grant asked "why did yo stop?": the eight follow-ups opened during the run joined the scope. Done so far:
