@@ -37,11 +37,19 @@ export async function seeProblem(
   service: string,
   problem: string,
   evidence: Readonly<Record<string, string | number | boolean>>,
-  remindHours = 24,
+  /**
+   * The reminder BASE in hours, for a caller that needs its own. Left out, the database uses the setting
+   * `incidents.remind_base_hours` (24) and backs off from it: base, 3 × base, then weekly (1164).
+   */
+  remindHours?: number,
 ): Promise<IncidentVerdict> {
+  const base =
+    remindHours === undefined || !Number.isFinite(remindHours)
+      ? 'null'
+      : String(Math.max(1, Math.trunc(remindHours)))
   try {
     const { rows } = await db.execute(
-      `select app.incident_seen(${lit(office)}::uuid, ${lit(service)}, ${lit(problem)}, ${lit(JSON.stringify(evidence))}::jsonb, ${String(Math.max(1, Math.trunc(remindHours)))}) as r`,
+      `select app.incident_seen(${lit(office)}::uuid, ${lit(service)}, ${lit(problem)}, ${lit(JSON.stringify(evidence))}::jsonb, ${base}) as r`,
     )
     const r = asObject((rows[0] as { r?: unknown } | undefined)?.r)
     const reason = r.reason === 'reminder' || r.reason === 'quiet' ? r.reason : 'first'

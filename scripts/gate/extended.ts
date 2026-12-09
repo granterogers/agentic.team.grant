@@ -547,6 +547,16 @@ export const EXTENDED: readonly Proof[] = [
       okRe: 'PASS 20-a-reconnect-chore-names-the-service-in-words',
     },
   ),
+  via(
+    'sql',
+    'ux-an-unresolved-incident-reminds-less-often',
+    1,
+    'migration 1164: an unresolved incident is told at once, reminded after the base (24 h), then 3 days later, then weekly, never daily for ever; the base is the setting incidents.remind_base_hours and a malformed one reads 24; a recurrence after a fix starts again at the base (#413). Fails before 1164 (control)',
+    {
+      file: 'ux-be/21-an-unresolved-incident-reminds-less-often',
+      okRe: 'PASS 21-an-unresolved-incident-reminds-less-often',
+    },
+  ),
   p(
     'qa-1207-f39-earlier',
     7,
