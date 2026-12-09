@@ -660,8 +660,12 @@ const POLICY_BASELINE: Readonly<Record<string, boolean>> = {
     be able to tell "somebody disabled a capability on purpose" from "somebody
     disabled a capability by accident", which is the whole point of a drift
     check.
+
+    Enabled by 1161 (#172, ADR-0087), on purpose, once `createDraft` existed: a
+    reply in his own Drafts, shown to him word for word and made only after his
+    yes to exactly those words. gmail.send stays false above.
   */
-  'gmail.draft': false,
+  'gmail.draft': true,
   'notebook.read': true,
 }
 const live = await db.execute(`

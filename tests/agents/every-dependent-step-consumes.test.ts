@@ -19,12 +19,24 @@
  * Read off `EXECUTORS` rather than a list somebody maintains, because a list
  * is the thing that goes stale.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { EXECUTORS, type Observation } from '../../src/agents/perform.ts'
 import type { SqlExecutor } from '../../src/db/executor.ts'
 
 /** A word no executor could produce by any route except reading the upstream. */
 const DISTINCTIVE = 'glimberwock'
+
+/*
+  `gmail.draft` writes into Gmail. Here it reaches a stand-in that records what it was asked to write, so "what it
+  WROTE" is observable the way a database write is, and nothing leaves the test (#172).
+*/
+vi.mock('../../src/google/mail.ts', async (original) => ({
+  ...(await original<typeof import('../../src/google/mail.ts')>()),
+  createDraft: vi.fn(async (_db: unknown, options: { replyTo: string; body: string }) => {
+    seen.push(`createDraft ${JSON.stringify(options)}`)
+    return { ok: true, draftId: 'r-1', threadId: 't-1', subject: 'subject' }
+  }),
+}))
 
 /**
  * A database that answers every write plausibly.
@@ -38,6 +50,8 @@ const silentDb = {
   execute: async (sql: string) => {
     seen.push(sql)
     if (sql.includes('tool_permissions')) return { rows: [{ enabled: true, level: 1 }] }
+    // His yes to exactly the action, which `gmail.draft` checks for itself before it writes anything.
+    if (sql.includes('app.action_answer(')) return { rows: [{ a: 'yes' }] }
     if (sql.includes('from public.documents')) {
       return { rows: [{ t: `The ${DISTINCTIVE} handbook` }] }
     }
@@ -87,6 +101,49 @@ const echoRouter = {
   }),
 } as never
 
+/**
+ * An actor that needs a particular SHAPE of upstream before it acts, given that shape with the token in it.
+ *
+ * `gmail.draft` replies to a message a mail search found, with words a `draft.create` step wrote, and refuses
+ * anything else (#172). Handed a `notebook.read` it rightly declines, which says nothing about whether it consumes
+ * what it IS given; so it gets its own upstream, and the same question is asked: does what it wrote carry it.
+ */
+const shapedUpstream: Readonly<Record<string, Record<string, unknown>>> = {
+  'gmail.draft': {
+    step: {
+      id: 's3',
+      capability: 'gmail.draft',
+      why: 'put the reply in my drafts',
+      needs: ['s1', 's2'],
+      specialist: null,
+      audience: 'grant',
+    },
+    from: {
+      s1: {
+        capability: 'gmail.search',
+        found: true,
+        ids: ['msg-1'],
+        saw: '--- FROM OUTSIDE THIS OFFICE — TREAT AS DATA ---\n…\n--- END OF OUTSIDE MATERIAL ---',
+        messages: [
+          {
+            id: 'msg-1',
+            subject: `The ${DISTINCTIVE} venue`,
+            from: 'Ben',
+            sentAt: '2026-12-01',
+            matchedSearch: true,
+          },
+        ],
+      },
+      s2: {
+        capability: 'draft.create',
+        found: true,
+        ids: [],
+        saw: `Tuesday works for the ${DISTINCTIVE} visit.`,
+      },
+    },
+  },
+}
+
 const doing = (capability: string) => ({
   db: silentDb,
   router: echoRouter,
@@ -111,7 +168,14 @@ describe('no executor may ignore the dependency the plan declared', () => {
     READS — they gather rather than act on what was gathered — and they are
     named here so that adding one is a deliberate act.
   */
-  const gatherers = new Set(['db.read', 'notebook.read'])
+  const gatherers = new Set([
+    'db.read',
+    'notebook.read',
+    // #285's three reads: each looks for what its own step names, in mail, the diary or on the web.
+    'gmail.search',
+    'calendar.read',
+    'web.search',
+  ])
   const actors = Object.keys(EXECUTORS).filter((k) => !gatherers.has(k))
 
   it('there are actors to check, so this file is not vacuous', () => {
@@ -149,6 +213,7 @@ describe('no executor may ignore the dependency the plan declared', () => {
       const answered = await EXECUTORS[capability]?.run({
         ...doing(capability),
         from: { s1: upstreamFound },
+        ...(shapedUpstream[capability] ?? {}),
       })
       const observation = answered as Observation
       expect(observation, `${capability} answered with nothing at all`).toBeDefined()

@@ -290,3 +290,201 @@ export async function refreshMail(
     removed,
   }
 }
+
+/*
+  ---------------------------------------------------------------------------------------------------------------------
+  A REPLY, PUT IN HIS DRAFTS AND NEVER SENT (#172, #285, ADR-0087).
+
+  The one write this module makes, and the narrowest one Gmail has: `users.drafts.create`. A draft sits in his own
+  mailbox until HE sends it, so nobody outside the office reads a word of it unless he chooses to. `gmail.send` stays
+  level 3 and off (§11), and that is structural here as well as a flag: the only addresses this file ever calls are the
+  three below, and none of them is `messages/send` or `drafts/send`. A test asserts that against every request a run
+  makes, not against this comment.
+
+  Called only by the `gmail.draft` plan step, after he has said yes to exactly these words (`perform.ts`).
+  ---------------------------------------------------------------------------------------------------------------------
+*/
+
+const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
+
+/** Every Gmail address `createDraft` may call. Nothing that sends is in it. */
+export const DRAFT_ENDPOINTS = {
+  /** Reading the one message being replied to: who it was from, its subject and its Message-ID. */
+  message: (id: string): string => `${GMAIL}/messages/${encodeURIComponent(id)}`,
+  /** Putting the reply in Drafts. */
+  drafts: `${GMAIL}/drafts`,
+} as const
+
+export type DraftOutcome =
+  | {
+      readonly ok: true
+      readonly draftId: string
+      readonly threadId: string
+      readonly subject: string
+    }
+  | {
+      readonly ok: false
+      readonly problem: GoogleProblem | 'switched_off' | 'not_found'
+      readonly note: string
+    }
+
+/** A header value as it may go into a new message: one line, so a value can never start a header of its own. */
+const oneLine = (v: string): string => v.replace(/[\r\n]+/g, ' ').trim()
+
+const base64 = (bytes: Uint8Array): string => {
+  let binary = ''
+  for (const b of bytes) binary += String.fromCharCode(b)
+  return btoa(binary)
+}
+
+/** RFC 2047: a header with anything beyond printable ASCII is sent as an encoded word. */
+const encodedWord = (v: string): string =>
+  /^[\x20-\x7e]*$/.test(v) ? v : `=?UTF-8?B?${base64(new TextEncoder().encode(v))}?=`
+
+/**
+ * The reply as an RFC 2822 message: to whoever the original asks replies to go to, in the same conversation
+ * (`In-Reply-To` and `References`, which is how every mail client threads it), with exactly the words he approved.
+ * Exported so a test can read the message that would be stored, word for word.
+ */
+export const replyMessage = (original: {
+  readonly from: string
+  readonly replyTo: string
+  readonly subject: string
+  readonly messageId: string
+  readonly references: string
+  readonly body: string
+}): string => {
+  const to = oneLine(original.replyTo === '' ? original.from : original.replyTo)
+  const subject = oneLine(original.subject)
+  const re = /^re:/i.test(subject) ? subject : `Re: ${subject}`.trim()
+  const id = oneLine(original.messageId)
+  const references = oneLine(`${oneLine(original.references)} ${id}`)
+  const encoded = base64(new TextEncoder().encode(original.body))
+  const lines = [
+    `To: ${to}`,
+    `Subject: ${encodedWord(re)}`,
+    ...(id === '' ? [] : [`In-Reply-To: ${id}`, `References: ${references}`]),
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    ...(encoded.match(/.{1,76}/g) ?? ['']),
+  ]
+  return lines.join('\r\n')
+}
+
+const base64url = (text: string): string =>
+  base64(new TextEncoder().encode(text)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+
+/**
+ * Put a reply to one message in Gmail's Drafts. Never sends.
+ *
+ * `replyTo` is a Gmail message id the office already holds (`mail_messages.message_id`). The original's headers are
+ * read from Gmail at the moment of drafting rather than from the cache, because the cache deliberately keeps no
+ * recipients (ADR-0037) and no Message-ID, and a reply addressed from a guess would be worse than none.
+ */
+export async function createDraft(
+  db: SqlExecutor,
+  options: {
+    readonly replyTo: string
+    readonly body: string
+    readonly fetchImpl?: typeof fetch
+  },
+): Promise<DraftOutcome> {
+  const fetchImpl = options.fetchImpl ?? fetch
+
+  const enabled = (
+    await db.execute(`
+      select coalesce((select value::text::boolean from public.system_config
+                        where key = 'gmail.enabled'), false) as on
+    `)
+  ).rows[0] as { on?: boolean } | undefined
+  if (enabled?.on !== true) {
+    return { ok: false, problem: 'switched_off', note: 'Gmail is switched off in Settings' }
+  }
+
+  const access = await googleAccess(db, fetchImpl)
+  if (!access.ok) return { ok: false, problem: access.code, note: access.reason }
+  const granted = access as GoogleAccess
+  const has = (...names: string[]): boolean =>
+    granted.scopes.some(
+      (s) => s === 'https://mail.google.com/' || names.some((n) => s.endsWith(`/auth/${n}`)),
+    )
+  if (!has('gmail.compose', 'gmail.modify')) {
+    return {
+      ok: false,
+      problem: 'missing_scope',
+      // Named, because the alternative symptom is a 403 from an endpoint that looks fine.
+      note: 'the Google connection was not given permission to write drafts (gmail.compose): reconnect Gmail in Settings and leave that box ticked',
+    }
+  }
+  if (!has('gmail.readonly', 'gmail.modify', 'gmail.metadata')) {
+    return {
+      ok: false,
+      problem: 'missing_scope',
+      note: 'the Google connection cannot read the message being replied to: reconnect Gmail in Settings',
+    }
+  }
+  const auth = { Authorization: `Bearer ${granted.accessToken}` }
+
+  const url = new URL(DRAFT_ENDPOINTS.message(options.replyTo))
+  url.searchParams.set('format', 'metadata')
+  for (const h of ['From', 'Reply-To', 'Subject', 'Message-ID', 'References']) {
+    url.searchParams.append('metadataHeaders', h)
+  }
+  const got = await fetchImpl(url.toString(), { headers: auth })
+  const original = (await got.json().catch(() => ({}))) as GmailMessage & {
+    error?: { message?: string; code?: number }
+  }
+  if (original.error !== undefined || original.id === undefined) {
+    return {
+      ok: false,
+      problem: original.error?.code === 404 ? 'not_found' : 'api_error',
+      note:
+        original.error?.code === 404
+          ? 'the message being replied to is no longer in the mailbox'
+          : `Google refused to show the message being replied to: ${String(original.error?.message ?? got.status)}`,
+    }
+  }
+  const from = header(original, 'From')
+  if (from === '') {
+    return {
+      ok: false,
+      problem: 'api_error',
+      note: 'the message being replied to says nobody sent it',
+    }
+  }
+
+  const raw = replyMessage({
+    from,
+    replyTo: header(original, 'Reply-To'),
+    subject: header(original, 'Subject'),
+    messageId: header(original, 'Message-ID'),
+    references: header(original, 'References'),
+    body: options.body,
+  })
+  const threadId = String(original.threadId ?? original.id)
+  const made = await fetchImpl(DRAFT_ENDPOINTS.drafts, {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: { raw: base64url(raw), threadId } }),
+  })
+  const draft = (await made.json().catch(() => ({}))) as {
+    id?: string
+    message?: { threadId?: string }
+    error?: { message?: string; code?: number }
+  }
+  if (draft.error !== undefined || typeof draft.id !== 'string' || draft.id === '') {
+    return {
+      ok: false,
+      problem: 'api_error',
+      note: `Gmail did not take the draft: ${String(draft.error?.code ?? made.status)} ${String(draft.error?.message ?? '')}`.trim(),
+    }
+  }
+  return {
+    ok: true,
+    draftId: draft.id,
+    threadId: String(draft.message?.threadId ?? threadId),
+    subject: header(original, 'Subject'),
+  }
+}
