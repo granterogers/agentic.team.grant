@@ -905,5 +905,6 @@
   "1156_a_decision_waiting_in_settings_carries_its_answers.sql": "654cff6da3f9c34ea5122b4c477b0bae30fc14e35b10ffd7e625fbcd560d9e88",
   "1157_a_reminder_says_which_clock_it_keeps.sql": "744c645e06b23e9e8688b71583e8275ffa04ec6c1383a6be6ea3925901cc6091",
   "1158_an_archived_project_stops_asking.sql": "4ecdcc1c504dee1cf64ba8bc08e0726ed0fdb1482c0813b108617d419d580488",
-  "1159_a_reconnect_chore_names_the_service_in_words.sql": "382c8c47376ccf90eaabeda481d5f9595406a74c86e2baf68ce15be7ebe6ed38"
+  "1159_a_reconnect_chore_names_the_service_in_words.sql": "382c8c47376ccf90eaabeda481d5f9595406a74c86e2baf68ce15be7ebe6ed38",
+  "1162_a_harness_blocker_files_a_harness_task.sql": "650394fd19f8054efd904cd1070aff9e8dbdd7f2189338e6364398dc9993dbd8"
 }
