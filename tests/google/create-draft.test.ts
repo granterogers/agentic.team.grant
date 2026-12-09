@@ -6,7 +6,16 @@
  * original's subject, and across every path - success and each refusal - no request ever names a send endpoint.
  */
 import { describe, expect, it } from 'vitest'
-import { createDraft, DRAFT_ENDPOINTS, replyMessage } from '../../src/google/mail.ts'
+import {
+  createDraft,
+  DRAFT_ATTACHMENTS_MOST_BYTES,
+  DRAFT_ATTACHMENTS_MOST_FILES,
+  DRAFT_ENDPOINTS,
+  DRAFT_SIMPLE_UPLOAD_MOST_BYTES,
+  GMAIL_MESSAGE_MOST_BYTES,
+  replyMessage,
+  uploadRequest,
+} from '../../src/google/mail.ts'
 
 const NO_SENDING = /\/send\b/
 
@@ -128,6 +137,236 @@ describe('R172 createDraft', () => {
   })
 
   it('R172_c no address the writer may call sends', () => {
-    expect([DRAFT_ENDPOINTS.drafts, DRAFT_ENDPOINTS.message('x')].join(' ')).not.toMatch(NO_SENDING)
+    expect(
+      [DRAFT_ENDPOINTS.drafts, DRAFT_ENDPOINTS.message('x'), DRAFT_ENDPOINTS.upload].join(' '),
+    ).not.toMatch(NO_SENDING)
+  })
+})
+
+/*
+  R516: files with a draft (#516). The MIME a draft carries, the caps, and the upload address for a big one.
+*/
+const ORIGINAL = {
+  from: 'Ben <ben@example.com>',
+  replyTo: '',
+  subject: 'Venue',
+  messageId: '<id-2@example.com>',
+  references: '',
+  body: 'See attached.',
+}
+const pdf = (n: number, fill = 0x25): Uint8Array => new Uint8Array(n).fill(fill)
+
+/** The message's parts, split on its own boundary, as header block and body. */
+const partsOf = (mime: string, boundary: string): { head: string; body: string }[] => {
+  const between = mime.split(`\r\n--${boundary}`)
+  expect(between.at(-1)?.startsWith('--')).toBe(true) // the closing delimiter
+  return between.slice(1, -1).map((p) => {
+    const [head, ...rest] = p.replace(/^\r\n/, '').split('\r\n\r\n')
+    return { head: head ?? '', body: rest.join('\r\n\r\n') }
+  })
+}
+
+describe('R516 a draft that carries files', () => {
+  it('R516_h is multipart/mixed: the words first, then each file, every base64 line at most 76 characters', () => {
+    const bytes = pdf(1000, 0xfe)
+    const mime = replyMessage(
+      ORIGINAL,
+      [{ filename: 'Floor plan.pdf', mime: 'application/pdf', bytes }],
+      '=_ga_test',
+    )
+    const [head] = mime.split('\r\n\r\n')
+    expect(head).toContain('Content-Type: multipart/mixed; boundary="=_ga_test"')
+    expect(head).toContain('MIME-Version: 1.0')
+    const parts = partsOf(mime, '=_ga_test')
+    expect(parts.length).toBe(2)
+    expect(parts[0]?.head).toBe(
+      'Content-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64',
+    )
+    expect(
+      Buffer.from((parts[0]?.body ?? '').replace(/\r\n/g, ''), 'base64').toString('utf8'),
+    ).toBe('See attached.')
+    expect(parts[1]?.head).toContain('Content-Type: application/pdf;\r\n\tname="Floor plan.pdf"')
+    expect(parts[1]?.head).toContain(
+      'Content-Disposition: attachment;\r\n\tfilename="Floor plan.pdf"',
+    )
+    expect(parts[1]?.head).toContain('Content-Transfer-Encoding: base64')
+    const lines = (parts[1]?.body ?? '').split('\r\n').filter((l) => l !== '')
+    expect(lines.every((l) => l.length <= 76 && /^[A-Za-z0-9+/=]+$/.test(l))).toBe(true)
+    expect(lines.slice(0, -1).every((l) => l.length === 76)).toBe(true)
+    expect(Buffer.from(lines.join(''), 'base64').equals(Buffer.from(bytes))).toBe(true)
+    // no line of the whole message runs past 998 characters (RFC 5322 §2.1.1)
+    expect(mime.split('\r\n').every((l) => l.length <= 998)).toBe(true)
+  })
+
+  it('R516_h a non-ASCII filename travels exactly as RFC 2231 / RFC 5987 filename*, beside an ASCII stand-in', () => {
+    const name = 'Été «final».pdf'
+    const mime = replyMessage(
+      ORIGINAL,
+      [{ filename: name, mime: 'application/pdf', bytes: pdf(10) }],
+      '=_ga_t',
+    )
+    const head = partsOf(mime, '=_ga_t')[1]?.head ?? ''
+    expect(head).toContain('filename="_t_ _final_.pdf"')
+    const star = /filename\*=UTF-8''([^\s;]+)/.exec(head)?.[1] ?? ''
+    expect(star).not.toBe('')
+    expect(decodeURIComponent(star)).toBe(name)
+    // only attr-chars and %XX in the encoded value
+    expect(star).toMatch(/^(?:[A-Za-z0-9!#$&+\-.^_`|~]|%[0-9A-F]{2})+$/)
+
+    // a long one is cut into numbered continuations, each line short, and joins back to the exact name
+    const long = `${'Überweisungsbestätigung '.repeat(5).trim()}.pdf`
+    const folded =
+      partsOf(
+        replyMessage(
+          ORIGINAL,
+          [{ filename: long, mime: 'application/pdf', bytes: pdf(10) }],
+          '=_ga_t',
+        ),
+        '=_ga_t',
+      )[1]?.head ?? ''
+    const pieces = [...folded.matchAll(/filename\*(\d+)\*=(?:UTF-8'')?([^\s;]+)/g)]
+    expect(pieces.length).toBeGreaterThan(1)
+    expect(pieces.map((m) => Number(m[1]))).toEqual(pieces.map((_, i) => i))
+    expect(decodeURIComponent(pieces.map((m) => m[2]).join(''))).toBe(long)
+    expect(folded.split('\r\n').every((l) => l.length <= 78)).toBe(true)
+  })
+
+  it('R516_h a filename or type cannot start a header of its own, end the quoted name, or escape its part', () => {
+    const mime = replyMessage(
+      ORIGINAL,
+      [
+        {
+          filename: 'a"b\\c\r\nBcc: everyone@example.com\r\n\r\n--=_ga_x--.pdf',
+          mime: 'application/pdf\r\nBcc: everyone@example.com',
+          bytes: pdf(10),
+        },
+      ],
+      '=_ga_t',
+    )
+    const lines = mime.split('\r\n')
+    expect(lines.filter((l) => /^bcc:/i.test(l))).toEqual([])
+    // the only lines that start a delimiter are the message's own: the filename began no part and closed nothing
+    expect(lines.filter((l) => l.startsWith('--'))).toEqual(['--=_ga_t', '--=_ga_t', '--=_ga_t--'])
+    expect(mime).toContain('Content-Type: application/octet-stream;')
+    const head = partsOf(mime, '=_ga_t')[1]?.head ?? ''
+    const quoted = /filename="([^"]*)"/.exec(head)?.[1] ?? ''
+    expect(quoted).not.toMatch(/["\\\r\n]/)
+    // a part that holds the boundary, and a boundary that is not a plain token, are refused rather than used
+    expect(() =>
+      replyMessage(
+        ORIGINAL,
+        [{ filename: 'x --=_ga_t y', mime: 'text/plain', bytes: pdf(1) }],
+        '=_ga_t',
+      ),
+    ).toThrow('occurs in a part')
+    expect(() =>
+      replyMessage(
+        ORIGINAL,
+        [{ filename: 'x', mime: 'text/plain', bytes: pdf(1) }],
+        'bad"boundary',
+      ),
+    ).toThrow()
+  })
+
+  it('R516_h CONTROL: with no files the message is exactly the single text part it always was', () => {
+    expect(replyMessage(ORIGINAL)).toBe(replyMessage(ORIGINAL, []))
+    expect(replyMessage(ORIGINAL)).toContain('Content-Type: text/plain; charset="UTF-8"\r\n')
+    expect(replyMessage(ORIGINAL)).not.toContain('multipart')
+  })
+
+  it('R516_i files above the cap, too many files, or an empty one are refused before Google is asked anything', async () => {
+    const g = google()
+    const over = await createDraft(db(), {
+      replyTo: 'm-1',
+      body: 'x',
+      attachments: [
+        {
+          filename: 'big.pdf',
+          mime: 'application/pdf',
+          bytes: pdf(DRAFT_ATTACHMENTS_MOST_BYTES + 1),
+        },
+      ],
+      fetchImpl: g.fetchImpl,
+    })
+    expect(over).toMatchObject({ ok: false, problem: 'too_large' })
+    expect(String((over as { note: string }).note)).toContain(
+      'more than the 18.0 MB a draft can carry',
+    )
+    const many = await createDraft(db(), {
+      replyTo: 'm-1',
+      body: 'x',
+      attachments: Array.from({ length: DRAFT_ATTACHMENTS_MOST_FILES + 1 }, (_, i) => ({
+        filename: `f${String(i)}.txt`,
+        mime: 'text/plain',
+        bytes: pdf(1),
+      })),
+      fetchImpl: g.fetchImpl,
+    })
+    expect(many).toMatchObject({ ok: false, problem: 'too_large' })
+    const empty = await createDraft(db(), {
+      replyTo: 'm-1',
+      body: 'x',
+      attachments: [{ filename: 'e.txt', mime: 'text/plain', bytes: new Uint8Array(0) }],
+      fetchImpl: g.fetchImpl,
+    })
+    expect(empty).toMatchObject({ ok: false, problem: 'bad_attachment' })
+    expect(g.requests).toEqual([])
+    // the caps sit under Gmail's own limit, base64 and line breaks included
+    expect(DRAFT_ATTACHMENTS_MOST_BYTES * (4 / 3) * (78 / 76)).toBeLessThan(
+      GMAIL_MESSAGE_MOST_BYTES,
+    )
+  })
+
+  it('R516_j a small draft with a file goes up as JSON; one above about 5 MB goes through the upload address', async () => {
+    const small = google()
+    const a = await createDraft(db(), {
+      replyTo: 'm-1',
+      body: 'x',
+      attachments: [{ filename: 'a.pdf', mime: 'application/pdf', bytes: pdf(1024) }],
+      fetchImpl: small.fetchImpl,
+    })
+    expect(a.ok).toBe(true)
+    expect(small.requests.at(-1)?.url).toBe(DRAFT_ENDPOINTS.drafts)
+
+    const big = google()
+    const uploads: { url: string; contentType: string; body: string }[] = []
+    const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === DRAFT_ENDPOINTS.upload) {
+        uploads.push({
+          url,
+          contentType: String(
+            (init?.headers as Record<string, string> | undefined)?.['Content-Type'],
+          ),
+          body: String(init?.body ?? ''),
+        })
+        return new Response(JSON.stringify({ id: 'r-big', message: { threadId: 't-1' } }), {
+          status: 200,
+        })
+      }
+      return big.fetchImpl(input, init)
+    }) as typeof fetch
+    const bytes = pdf(DRAFT_SIMPLE_UPLOAD_MOST_BYTES, 0x41)
+    const b = await createDraft(db(), {
+      replyTo: 'm-1',
+      body: 'x',
+      attachments: [{ filename: 'plans.pdf', mime: 'application/pdf', bytes }],
+      fetchImpl,
+    })
+    expect(b).toMatchObject({ ok: true, draftId: 'r-big' })
+    expect(big.requests.some((r) => r.url === DRAFT_ENDPOINTS.drafts)).toBe(false)
+    expect(uploads.length).toBe(1)
+    const boundary = /boundary="([^"]+)"/.exec(uploads[0]?.contentType ?? '')?.[1] ?? ''
+    expect(uploads[0]?.contentType).toMatch(/^multipart\/related; boundary="ga_upload_[0-9a-f]+"$/)
+    const body = uploads[0]?.body ?? ''
+    expect(
+      body.startsWith(
+        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{"message":{"threadId":"t-1"}}\r\n--${boundary}\r\nContent-Type: message/rfc822\r\n\r\nTo: bookings@example.com\r\n`,
+      ),
+    ).toBe(true)
+    expect(body.endsWith(`\r\n--${boundary}--\r\n`)).toBe(true)
+    expect(body).toContain('filename="plans.pdf"')
+    expect(uploadRequest('raw', 't').body).toContain('Content-Type: message/rfc822')
+    for (const r of [...big.requests, ...uploads]) expect(r.url).not.toMatch(NO_SENDING)
   })
 })

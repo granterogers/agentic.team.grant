@@ -43,7 +43,13 @@
 import { recordToolCall } from '../activity/record.ts'
 import { defaultSearchProvider } from '../browser/search.ts'
 import type { SqlExecutor } from '../db/executor.ts'
-import { createDraft } from '../google/mail.ts'
+import { extensionFor } from '../files/store.ts'
+import {
+  createDraft,
+  DRAFT_ATTACHMENTS_MOST_BYTES,
+  DRAFT_ATTACHMENTS_MOST_FILES,
+  type DraftAttachment,
+} from '../google/mail.ts'
 import { raiseBlocker } from '../inference/record.ts'
 import { fingerprint, type Outcome, type Paused, type Step } from '../jobs/checkpoint.ts'
 import { type Claimed, callerArgs } from '../jobs/fence.ts'
@@ -125,7 +131,17 @@ export interface Doing {
    * child the step starts is made under its author's claim and a worker that lost the job makes none.
    */
   readonly held?: Claimed
+  /**
+   * The bytes of one of the dashboard project's stored files, by its storage path (#516), or null when there is no such
+   * object. Only `gmail.draft` reads it, and only for files `app.draft_attachable_files` listed for this job's own
+   * project and he said yes to by name and size. Absent where storage cannot be reached, and then a draft that needs a
+   * file is refused rather than made without it.
+   */
+  readonly files?: ReadProjectFile
 }
+
+/** Reads one stored file of the project's (`Doing.files`). Never a URL: a path inside the office's private bucket. */
+export type ReadProjectFile = (storagePath: string) => Promise<Uint8Array | null>
 
 /**
  * What a step did, as facts.
@@ -333,6 +349,9 @@ export const DRAFT_WAITS =
  */
 export const DRAFT_MOST = 1_500
 
+/** How much of what a consent step shows the question holds (the blocker's `why_needed`): all of it, or it is not offered. */
+export const SHOWN_MOST = 2_000
+
 interface DraftPlan {
   readonly replyTo: MailRef
   readonly body: string
@@ -389,11 +408,181 @@ export const draftToMake = (doing: Pick<Doing, 'step' | 'from'>): DraftPlan | Ob
   return { replyTo: target, body }
 }
 
-/** Exactly what a yes to a draft is a yes to: which message it answers, and every word of it. */
-const draftBinds = (plan: DraftPlan): Consent['binds'] => ({
+/*
+  ---------------------------------------------------------------------------------------------------------------------
+  FILES WITH A DRAFT (#516).
+
+  A reply may carry files, and only files THIS dashboard project holds: a stored document of the job's own office and
+  this project, read from the office's private bucket, never a URL. Which files the project holds is the database's
+  answer (`app.draft_attachable_files`, 1169), never a list a model wrote, and the step looks only when the request or
+  the step itself asks for something to be attached.
+
+  Which of them: the ones the request (or the step) names, by the name the project's Documents show. Deterministic, so
+  the question, a resume and the write all see the same files. He is shown each by name and size, and the files' ids
+  and sizes join what his yes is a yes to, so a different set of files, or the same file grown or replaced, is a new
+  question rather than a yes he never gave.
+  ---------------------------------------------------------------------------------------------------------------------
+*/
+
+/** A stored file of this dashboard project that a draft may carry, as `app.draft_attachable_files` lists it. */
+export interface ProjectFile {
+  readonly id: string
+  readonly projectId: string
+  readonly title: string
+  readonly mime: string
+  readonly size: number
+  readonly path: string
+}
+
+/** Words that ask for a file to go with the reply. Without one the step does not look at the project's files at all. */
+const ASKS_TO_ATTACH =
+  /\b(?:attach|attaches|attaching|attached|attachment|attachments|enclose|encloses|enclosing|enclosed)\b/i
+
+/** The shortest name a file may be called by: shorter ones ("cv", "a") match words that were never meant as a file. */
+const FILE_NAME_LEAST = 4
+
+const spoken = (v: string): string =>
+  ` ${v
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()} `
+
+const namesOf = (f: ProjectFile): string[] =>
+  [spoken(f.title), spoken(f.title.replace(/\.[A-Za-z0-9]{1,5}$/, ''))].filter(
+    (n) => n.trim().length >= FILE_NAME_LEAST,
+  )
+
+/**
+ * The files `text` names, by the name each has in the project, as whole words. When two match and one's name is part of
+ * the other's ("Price list" inside "Price list 2027"), the longer one is meant. Ordered by id, so the order is stable.
+ */
+export const filesNamed = (files: readonly ProjectFile[], text: string): ProjectFile[] => {
+  const said = spoken(text)
+  const matched = files
+    .map((f) => ({ f, hit: namesOf(f).filter((n) => said.includes(n)) }))
+    .filter((m) => m.hit.length > 0)
+  const longest = (m: { hit: string[] }): string =>
+    m.hit.reduce((a, b) => (b.length > a.length ? b : a), '')
+  return matched
+    .filter(
+      (m) =>
+        !matched.some(
+          (o) =>
+            o !== m && longest(o).length > longest(m).length && longest(o).includes(longest(m)),
+        ),
+    )
+    .map((m) => m.f)
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
+/** The name a file travels under: its title, with the usual extension added when the title has none. */
+export const attachmentName = (f: Pick<ProjectFile, 'title' | 'mime'>): string => {
+  const title = f.title.trim() === '' ? 'attachment' : f.title.trim()
+  const ext = extensionFor(f.mime)
+  return /\.[A-Za-z0-9]{1,5}$/.test(title) || ext === 'bin' ? title : `${title}.${ext}`
+}
+
+const sizeInWords = (n: number): string =>
+  n < 1024 * 1024
+    ? `${String(Math.max(1, Math.round(n / 1024)))} KB`
+    : `${(n / (1024 * 1024)).toFixed(1)} MB`
+
+/** The files this dashboard project holds that a draft may carry: the database decides (1169), for the claimed job's office. */
+export const projectFilesForDraft = async (
+  db: SqlExecutor,
+  jobId: string,
+  projectId: string,
+): Promise<ProjectFile[] | null> => {
+  try {
+    const { rows } = await db.execute(`
+      select document_id::text as id, project_id::text as project, title, mime_type, byte_size, storage_path
+        from app.draft_attachable_files(${lit(jobId)}::uuid, ${lit(projectId)}::uuid)`)
+    return rows.map((r) => {
+      const row = r as Record<string, unknown>
+      return {
+        id: String(row.id ?? ''),
+        projectId: String(row.project ?? ''),
+        title: String(row.title ?? ''),
+        mime: String(row.mime_type ?? ''),
+        size: Number(row.byte_size ?? 0),
+        path: String(row.storage_path ?? ''),
+      }
+    })
+  } catch {
+    return null
+  }
+}
+
+interface DraftFiles {
+  /** The files named and held, in the order they are attached. */
+  readonly files: readonly ProjectFile[]
+  /** The request or the step asked for something to be attached. */
+  readonly asked: boolean
+}
+
+/**
+ * Which of this project's files go with the draft, or why none can. Refuses (an Observation) rather than offering a
+ * draft without what was asked for when there are too many, they are too big, or the list cannot be read.
+ */
+export const draftAttachments = async (
+  doing: Pick<Doing, 'db' | 'jobId' | 'projectId' | 'request' | 'step'>,
+): Promise<DraftFiles | Observation> => {
+  const text = `${doing.step.why}\n${doing.request}`
+  if (!ASKS_TO_ATTACH.test(text)) return { files: [], asked: false }
+  if (doing.projectId === null) return { files: [], asked: true }
+  const held = await projectFilesForDraft(doing.db, doing.jobId, doing.projectId)
+  if (held === null) {
+    return nothing(
+      'gmail.draft',
+      'the project’s files could not be read, so which to attach could not be told and no draft was offered',
+    )
+  }
+  // A second lock on the database's answer: a file of any other project is never attached, whatever listed it.
+  if (held.some((f) => f.projectId !== doing.projectId || f.path === '' || f.size <= 0)) {
+    return nothing(
+      'gmail.draft',
+      'a file that is not one of this dashboard project’s stored files was offered for attaching, so no draft was offered',
+    )
+  }
+  const files = filesNamed(held, text)
+  if (files.length > DRAFT_ATTACHMENTS_MOST_FILES) {
+    return nothing(
+      'gmail.draft',
+      `the request names ${String(files.length)} of the project’s files, and a draft carries at most ${String(DRAFT_ATTACHMENTS_MOST_FILES)}`,
+    )
+  }
+  const total = files.reduce((n, f) => n + f.size, 0)
+  if (total > DRAFT_ATTACHMENTS_MOST_BYTES) {
+    return nothing(
+      'gmail.draft',
+      `the files named come to ${sizeInWords(total)}, more than the ${sizeInWords(DRAFT_ATTACHMENTS_MOST_BYTES)} a Gmail draft can carry, so it was not offered`,
+    )
+  }
+  return { files, asked: true }
+}
+
+/**
+ * Exactly what a yes to a draft is a yes to: which message it answers, every word of it, and each file by id and size.
+ * A draft with no files binds exactly what it always has, so a yes given before files existed still answers it.
+ */
+const draftBinds = (plan: DraftPlan, files: readonly ProjectFile[] = []): Consent['binds'] => ({
   replyTo: plan.replyTo.id,
   body: plan.body,
+  ...(files.length === 0 ? {} : { attach: files.map((f) => ({ id: f.id, bytes: f.size })) }),
 })
+
+/** What the question says about files: each by name and size, or that nothing is attached when something was asked for. */
+const filesInWords = (attach: DraftFiles): string => {
+  if (attach.files.length === 0) {
+    return attach.asked
+      ? '\n\nNothing is attached: no file this dashboard project holds is named in the request.'
+      : ''
+  }
+  return `\n\nWith ${attach.files.length === 1 ? 'this file' : `these ${String(attach.files.length)} files`} from the project attached:\n${attach.files
+    .map((f) => `- ${attachmentName(f)} (${sizeInWords(f.size)})`)
+    .join('\n')}`
+}
 
 const draftSubject = (plan: DraftPlan): string => plan.replyTo.subject.slice(0, 120)
 
@@ -1121,12 +1310,26 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
     consent: async (doing): Promise<Consent | Observation> => {
       const plan = draftToMake(doing)
       if (isObservation(plan)) return plan
+      const attach = await draftAttachments(doing)
+      if (isObservation(attach)) return attach
+      const carrying =
+        attach.files.length === 0
+          ? ''
+          : ` with ${attach.files.length === 1 ? 'one file' : `${String(attach.files.length)} files`} attached`
+      const shows =
+        `This is exactly what the draft will say, word for word:\n\n${plan.body}${filesInWords(attach)}\n\n` +
+        'It goes into your Drafts as a reply in that conversation. Nothing is sent: you send it yourself, or not at all.'
+      // Every word and every file name is in front of him, or nothing is offered: a cut-off list is not a list he checked.
+      if (shows.length > SHOWN_MOST) {
+        return nothing(
+          'gmail.draft',
+          'the reply and the names of its files are longer than can be shown to you in full before it is made, so it was not offered',
+        )
+      }
       return {
-        binds: draftBinds(plan),
-        asks: `put a reply to “${draftSubject(plan)}” from ${plan.replyTo.from} in your Gmail Drafts`,
-        shows:
-          `This is exactly what the draft will say, word for word:\n\n${plan.body}\n\n` +
-          'It goes into your Drafts as a reply in that conversation. Nothing is sent: you send it yourself, or not at all.',
+        binds: draftBinds(plan, attach.files),
+        asks: `put a reply to “${draftSubject(plan)}” from ${plan.replyTo.from}${carrying} in your Gmail Drafts`,
+        shows,
         because: DRAFT_WAITS,
         options: DRAFT_OPTIONS,
       }
@@ -1134,7 +1337,9 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
     run: async (doing): Promise<Observation> => {
       const plan = draftToMake(doing)
       if (isObservation(plan)) return plan
-      const fp = await consentFingerprint(doing, draftBinds(plan))
+      const attach = await draftAttachments(doing)
+      if (isObservation(attach)) return attach
+      const fp = await consentFingerprint(doing, draftBinds(plan, attach.files))
       const { rows } = await doing.db
         .execute(`select app.action_answer(${lit(doing.jobId)}::uuid, ${lit(fp)}) as a`)
         .catch(() => ({ rows: [] as Record<string, unknown>[] }))
@@ -1144,15 +1349,50 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
           'you have not said yes to exactly this draft, so nothing was put in your Drafts',
         )
       }
-      const made = await createDraft(doing.db, { replyTo: plan.replyTo.id, body: plan.body })
+      /*
+        The files, read now from the project's own storage and held to what he said yes to: the same ids (the
+        fingerprint already holds those) and the same size, byte for byte. A file that cannot be read, or that has
+        changed since, stops the draft; a draft without a file he approved is not the draft he approved.
+      */
+      const files: DraftAttachment[] = []
+      if (attach.files.length > 0 && doing.files === undefined) {
+        return nothing(
+          'gmail.draft',
+          'the project’s files cannot be read from here, so nothing was put in your Drafts',
+        )
+      }
+      for (const f of attach.files) {
+        const bytes = await doing.files?.(f.path).catch(() => null)
+        if (bytes === null || bytes === undefined) {
+          return nothing(
+            'gmail.draft',
+            `“${attachmentName(f)}” could not be read from the project’s files, so nothing was put in your Drafts`,
+          )
+        }
+        if (bytes.byteLength !== f.size) {
+          return nothing(
+            'gmail.draft',
+            `“${attachmentName(f)}” is not the file you said yes to any more (it is ${sizeInWords(bytes.byteLength)} now), so nothing was put in your Drafts`,
+          )
+        }
+        files.push({ filename: attachmentName(f), mime: f.mime, bytes })
+      }
+      const made = await createDraft(doing.db, {
+        replyTo: plan.replyTo.id,
+        body: plan.body,
+        ...(files.length === 0 ? {} : { attachments: files }),
+      })
       if (!made.ok) return nothing('gmail.draft', `nothing was put in your Drafts: ${made.note}`)
       return {
         capability: 'gmail.draft',
         found: true,
         ids: [made.draftId],
-        saw: `Put a reply to “${draftSubject(plan)}” in your Gmail Drafts. It has not been sent.`,
+        saw:
+          `Put a reply to “${draftSubject(plan)}” in your Gmail Drafts` +
+          `${files.length === 0 ? '' : `, with ${files.map((f) => f.filename).join(', ')} attached`}. It has not been sent.`,
         threadId: made.threadId,
         sent: false,
+        ...(files.length === 0 ? {} : { attached: attach.files.map((f) => f.id) }),
       }
     },
   },
@@ -1225,6 +1465,8 @@ export const compile = (
    */
   round = 1,
   held?: Claimed,
+  /** The project's stored files, for a draft that carries some (#516, `Doing.files`). */
+  files?: ReadProjectFile,
 ): readonly Step[] =>
   plan.steps.map((step) => {
     const executor = EXECUTORS[step.capability]
@@ -1316,6 +1558,7 @@ export const compile = (
           from,
           ...(router === undefined ? {} : { router }),
           ...(held === undefined ? {} : { held }),
+          ...(files === undefined ? {} : { files }),
         }
         /*
           SHOWN BEFORE IT IS DONE (#172, #131). A step with `consent` says
@@ -1500,7 +1743,7 @@ export const compile = (
               ? {}
               : {
                   requestedAction: consent.asks.slice(0, 280),
-                  whyNeeded: consent.shows.slice(0, 2_000),
+                  whyNeeded: consent.shows.slice(0, SHOWN_MOST),
                   approvalOptions: [...consent.options],
                   declineOption: consent.options[1],
                 }),
