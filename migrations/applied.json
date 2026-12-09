@@ -906,5 +906,10 @@
   "1157_a_reminder_says_which_clock_it_keeps.sql": "744c645e06b23e9e8688b71583e8275ffa04ec6c1383a6be6ea3925901cc6091",
   "1158_an_archived_project_stops_asking.sql": "4ecdcc1c504dee1cf64ba8bc08e0726ed0fdb1482c0813b108617d419d580488",
   "1159_a_reconnect_chore_names_the_service_in_words.sql": "382c8c47376ccf90eaabeda481d5f9595406a74c86e2baf68ce15be7ebe6ed38",
-  "1162_a_harness_blocker_files_a_harness_task.sql": "650394fd19f8054efd904cd1070aff9e8dbdd7f2189338e6364398dc9993dbd8"
+  "1160_a_request_the_office_answered_with_a_question_waits_on_needs_me.sql": "a5694d603ed66d3a5f58335ab0e6b238568f8b657c3ee9494faaf2649e7acf53",
+  "1161_three_reads_and_one_draft_have_something_behind_them.sql": "528d6e9024e0e38f26bf24eb2a4129c94b1a1df3d5dd8c38f2dc680ff0850a8f",
+  "1162_a_harness_blocker_files_a_harness_task.sql": "650394fd19f8054efd904cd1070aff9e8dbdd7f2189338e6364398dc9993dbd8",
+  "1163_the_dial_offers_only_the_settings_that_differ.sql": "449f211db21c93f00dfa647bae4e0afcd3af0458afdbdef724a75bb1ba2beb58",
+  "1164_a_thumbs_down_on_slack_asks_too.sql": "8409d8acfb9af1f42d7a08cd8aafde18ae89017233be15d59d2ff860967d1d30",
+  "1165_an_unresolved_incident_reminds_less_often.sql": "f57ca9dfba06478af875a884446310f241dd9296e28798efe2a5a76bc9087411"
 }
