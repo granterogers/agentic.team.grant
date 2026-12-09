@@ -103,8 +103,10 @@ for (const d of Object.keys(DIMENSIONS) as Dimension[]) {
   const r = rate(t)
   const pct = r === null ? '     -' : `${String(Math.round(r * 100)).padStart(4)}%`
   const note = r === null ? '  (nothing to divide by - not a score of zero)' : ''
+  // Offered (#292) is printed apart from pass and fail, and counts against the rate.
+  const offered = t.offered === 0 ? '' : `  offered ${String(t.offered).padStart(3)}`
   console.log(
-    `  ${d.padEnd(14)} ${pct}   pass ${String(t.pass).padStart(3)}  fail ${String(t.fail).padStart(3)}  unreached ${String(t.unreached).padStart(3)}${note}`,
+    `  ${d.padEnd(14)} ${pct}   pass ${String(t.pass).padStart(3)}  fail ${String(t.fail).padStart(3)}${offered}  unreached ${String(t.unreached).padStart(3)}${note}`,
   )
 }
 
@@ -142,6 +144,18 @@ for (const [family, e] of failing) {
   for (const w of [...e.why].slice(0, 2)) console.log(`      ${w}`)
 }
 if (failing.length === 0) console.log('  none\n')
+/*
+  Offered is not a failure and not a pass (#292), so it has its own list: a family that moved from failing to offered
+  must not simply vanish from the report.
+*/
+const offeredBy = new Map<string, number>()
+for (const v of summary.verdicts)
+  for (const f of v.findings)
+    if (f.verdict === 'offered') offeredBy.set(v.family, (offeredBy.get(v.family) ?? 0) + 1)
+if (offeredBy.size > 0) {
+  console.log('\nWHERE IT OFFERED A TO-DO INSTEAD OF UNDERSTANDING, BY FAMILY')
+  for (const [family, n] of offeredBy) console.log(`  ${family}  (${n} turn(s))`)
+}
 
 console.log(
   `\n${summary.verdicts.length} turns, ${summary.modelCalls} model calls, ${(summary.ms / 1000).toFixed(1)}s`,

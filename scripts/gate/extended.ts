@@ -547,6 +547,16 @@ export const EXTENDED: readonly Proof[] = [
       okRe: 'PASS 20-a-reconnect-chore-names-the-service-in-words',
     },
   ),
+  via(
+    'sql',
+    'ux-a-request-answered-with-a-question-waits-on-needs-me',
+    1,
+    'migration 1160: a direct command or assignment the office answered with a question, having done nothing, puts ONE continuing item on Needs me that closes itself on his next message or an effect; a question, a greeting, a turn that acted and a harness job raise nothing; an offered to-do is filed by a yes and never by a no (#300, #292)',
+    {
+      file: 'ux-be/21-a-request-answered-with-a-question-waits-on-needs-me',
+      okRe: 'PASS 21-a-request-answered-with-a-question-waits-on-needs-me',
+    },
+  ),
   p(
     'qa-1207-f39-earlier',
     7,

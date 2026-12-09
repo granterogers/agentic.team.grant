@@ -180,6 +180,7 @@ import {
   rejectsWithoutSaying,
   withoutNegated,
 } from '../agents/negation.ts'
+import { todoOffer } from '../agents/offer-todo.ts'
 import type { CanonicalOutcome } from '../agents/outcome.ts'
 import {
   answersByFindings,
@@ -305,6 +306,7 @@ import {
 } from './attach-gate.ts'
 import { allowance, describe, officeOfJob } from './meter.ts'
 import { keepStyle } from './style-keep.ts'
+import { askToMakeTodos } from './todo-offer.ts'
 
 /**
  * The host, for saying out loud. Never the whole url.
@@ -6830,6 +6832,17 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         settled: false,
         asked: askedForWork,
       }
+      /*
+        THE TURN ENDED HAVING DONE NOTHING (#292, #300): nothing attempted, no row landed, nothing handed on, nothing
+        already waiting on him. Read from the same count as the outcome above; an unreadable count is NOT nothing, so
+        neither the offer nor the Needs me item below is made on a guess.
+      */
+      const endedWithNothing =
+        counted !== undefined &&
+        acted === 0 &&
+        landedRows === 0 &&
+        pendingChildren === 0 &&
+        Number(counted.asking ?? 0) === 0
 
       // The same retrieval the office uses, so an instruction answered in
       // Telegram cites the same corpus as one answered in Slack. §22's rule
@@ -8474,6 +8487,54 @@ export function instructionHandler(outer: InstructionDeps): Handler {
       })
 
       /*
+        AN OBLIGATION STATED AS A FACT, OR WORK STATED AS PROSE, IS OFFERED (#292).
+
+        The office admits it did not understand (`recognised` is false), and answering an unparsed obligation with a
+        pleasant remark is, from his side, being ignored. So where such a turn ended having done nothing, and his own
+        words (never a forwarded message or a colleague's branch) name a counterparty, a deliverable and a date, or two
+        or more pieces of work, the reply ends with a question composed in code, asked with the plan step's Yes and No.
+        ASK, never file: a yes files it (`app.answer_todo_offer`), a no files nothing. Joined with a space, not a
+        paragraph, for the reason `outcomeLine` gives above.
+      */
+      const offer =
+        !endedWithNothing || isBranch || forwarded
+          ? null
+          : todoOffer(turn.kept, classifyIntent(turn.kept), routeNow, routeTz)
+      const offeredTodo =
+        offer === null
+          ? null
+          : await askToMakeTodos(deps.db, {
+              jobId: job.jobId,
+              projectId: job.projectId === null ? null : String(job.projectId),
+              offer,
+              staffSlug: who.slug,
+            })
+      const reply = offeredTodo === null ? answer : `${answer} ${offeredTodo.sentence}`.trim()
+
+      /*
+        A REQUEST HE MADE, ANSWERED WITH A QUESTION, WITH NOTHING DONE, WAITS ON NEEDS ME (#300, migration 1160).
+
+        The #211 point: an actionable turn ending with nothing. `app.raise_unanswered_request` decides every condition
+        again from the tables (the routing decision is a direct command or an assignment, nothing exists in the
+        correlation family, the answer's last sentence asks, not harness traffic), so this call cannot widen it. It
+        closes itself on his next message in the conversation or when an effect lands. A database without 1160 is
+        not an error worth a record; any other failure is recorded where Governance reads it.
+      */
+      if (endedWithNothing && offeredTodo === null && !isBranch) {
+        await deps.db
+          .execute(`select app.raise_unanswered_request(${lit(job.jobId)}::uuid, ${lit(reply)})`)
+          .catch(async (error: unknown) => {
+            const why = String((error as Error).message ?? error)
+            if (/42883|does not exist/i.test(why)) return
+            await deps.db
+              .execute(`
+                select app.cannot(${lit(job.jobId)}::uuid, 'not_capable',
+                  'put the question it asked you on Needs me', ${lit(who.slug)}, ${lit(why.slice(0, 300))}, null)`)
+              .catch(() => undefined)
+          })
+      }
+
+      /*
         The context, tagged. Assembled from the same values that went into the
         prompt, so it cannot drift from what the model was actually shown.
       */
@@ -8605,7 +8666,9 @@ export function instructionHandler(outer: InstructionDeps): Handler {
       }
 
       return {
-        body: answer,
+        body: reply,
+        // The message asks the offered to-do's question (#292), so its buttons answer THAT question.
+        ...(offeredTodo === null ? {} : { asksBlocker: offeredTodo.blockerId }),
         confidence: 'medium',
         evidence: 'inferred',
         sources: [...sourceRefs(hits), ...mailRefs(mail)],

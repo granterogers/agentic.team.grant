@@ -21,8 +21,15 @@
  * belongs reads as a pass.
  */
 
-/** Never `true`/`false`. See the header. */
-export type Verdict = 'pass' | 'fail' | 'unreached'
+/**
+ * Never `true`/`false`. See the header.
+ *
+ * `offered` (#292) is its own verdict, never a pass: the office did not understand the request, and instead of
+ * answering it as a remark it ASKED whether to make it a to-do. That degrades safely and is better than being ignored,
+ * and it is still not understanding, so it counts against the rate exactly as a failure does and is printed apart from
+ * both, where the difference can be read.
+ */
+export type Verdict = 'pass' | 'fail' | 'offered' | 'unreached'
 
 /**
  * The seven dimensions, with the question each one actually asks.
@@ -113,20 +120,24 @@ export const verdictFor = (v: Verdicts, d: Dimension): Verdict =>
 export interface Tally {
   readonly pass: number
   readonly fail: number
+  /** Asked whether to make it a to-do instead of understanding it (#292). Never folded into `pass`. */
+  readonly offered: number
   readonly unreached: number
 }
 
 export const tally = (all: readonly Verdicts[], d: Dimension): Tally => {
   let pass = 0
   let fail = 0
+  let offered = 0
   let unreached = 0
   for (const v of all) {
     const got = verdictFor(v, d)
     if (got === 'pass') pass++
     else if (got === 'fail') fail++
+    else if (got === 'offered') offered++
     else unreached++
   }
-  return { pass, fail, unreached }
+  return { pass, fail, offered, unreached }
 }
 
 /**
@@ -138,4 +149,4 @@ export const tally = (all: readonly Verdicts[], d: Dimension): Tally => {
  * measure that matched nothing and reported a perfect score.
  */
 export const rate = (t: Tally): number | null =>
-  t.pass + t.fail === 0 ? null : t.pass / (t.pass + t.fail)
+  t.pass + t.fail + t.offered === 0 ? null : t.pass / (t.pass + t.fail + t.offered)

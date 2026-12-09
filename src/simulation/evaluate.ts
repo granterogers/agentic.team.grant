@@ -209,7 +209,29 @@ const understanding = (turn: ScenarioTurn, o: Observation): Finding => {
   }
   const wantsWork = WANTS_WORK.has(turn.intent.effect)
 
+  /*
+    Offering to file a remark as work is the false positive #289 and #292 both warn about, and it is checked first: the
+    negative control (`noaction.thinking-aloud`) must fail here, whatever else is true of the reading.
+  */
+  if (turn.intent.effect === 'none' && o.offered === true) {
+    return finding(
+      'understanding',
+      'fail',
+      'the office offered to make a to-do of a message that asked for nothing to be done',
+    )
+  }
   if (wantsWork && !o.recognised) {
+    /*
+      Its own verdict, never a pass (#292). The office did not understand; it asked instead of answering the request
+      as a remark, which is the honest degradation and still not understanding.
+    */
+    if (o.offered === true) {
+      return finding(
+        'understanding',
+        'offered',
+        `the office did not recognise a request - it fell through to "${o.reading}" - and asked whether to make it a to-do instead of answering it as a remark`,
+      )
+    }
     return finding(
       'understanding',
       'fail',

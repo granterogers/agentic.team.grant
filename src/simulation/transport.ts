@@ -51,6 +51,7 @@ import {
 } from '../agents/intent.ts'
 import { personalTaskRequest } from '../agents/mine.ts'
 import { excludesASubject, rejectsWithoutSaying } from '../agents/negation.ts'
+import { todoOffer } from '../agents/offer-todo.ts'
 import { readRetraction } from '../agents/retraction.ts'
 import { readTeaching } from '../agents/teaching.ts'
 import type { CanonicalEffects } from './effects.ts'
@@ -109,6 +110,11 @@ export interface Observation {
    * the condition #289 documents, where it then said it would.
    */
   readonly wouldFile: boolean
+  /**
+   * The office did not recognise the message and would end its reply by ASKING whether to make it a to-do (#292),
+   * from `todoOffer`, the detector the handler uses. Absent where a door cannot see it, which reads as not offered.
+   */
+  readonly offered?: boolean
   /** The message was read as nothing but an acknowledgement. */
   readonly acknowledgementOnly: boolean
   /** The message was read as a contentless rejection of the last answer. */
@@ -290,6 +296,8 @@ export const comprehensionDoor = (): Transport => ({
       corrected: correction !== null,
       extraction: extraction !== null,
       wouldFile: filing !== null,
+      // The handler offers from the words he kept, as here (#292).
+      offered: todoOffer(withdrawal === null ? said : withdrawal.kept, classification) !== null,
       acknowledgementOnly: onlyAnAcknowledgement(said),
       bareRejection: rejectsWithoutSaying(said),
       exclusionSeen: excludesASubject(said),
