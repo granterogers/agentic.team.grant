@@ -1046,10 +1046,15 @@ await journey(
       const spursue = (await treeOf(s5.job)).find((t) => t.kind === 'office.pursue')
       const ssteps = await stepsOf(String(spursue?.id))
       const slack = ssteps.find((s) => s.step === 's2:slack.post')
+      /*
+        Since #515 (ADR-0093) slack.post HAS an executor, and it still does not perform this step: it posts only words
+        an earlier draft step wrote, shown to him and approved, and this plan has none. So the reason recorded is that
+        nothing wrote the words first (it used to be "nothing in the office performs it"); what is proven is unchanged.
+      */
       check(
-        'G5 an outward step labelled "office" by the model is not performed: the office has no executor for it, the step records that, and no Slack delivery exists',
+        'G5 an outward step labelled "office" by the model is not performed: nothing wrote words for him to approve, the step records that, and no Slack delivery exists',
         slack?.found === 'false' &&
-          /nothing in the office performs it/.test(String(slack?.impediment)) &&
+          /nothing wrote the words first/.test(String(slack?.impediment)) &&
           (await count(
             `select count(*)::int as n from public.deliveries where channel = 'slack'`,
           )) === slackBefore,

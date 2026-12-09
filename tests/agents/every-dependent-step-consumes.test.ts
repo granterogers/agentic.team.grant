@@ -38,6 +38,50 @@ vi.mock('../../src/google/mail.ts', async (original) => ({
   }),
 }))
 
+/*
+  `slack.post`, `notion.write` and `notebook.write` (#515) reach Slack, Notion and NotebookLM through one module each.
+  Here those reach stand-ins that hold a channel, a database and a notebook for the project and record what they were
+  asked to write.
+*/
+vi.mock('../../src/slack/plan-post.ts', async (original) => ({
+  ...(await original<typeof import('../../src/slack/plan-post.ts')>()),
+  projectChannel: vi.fn(async () => ({
+    teamId: 'T0000000001',
+    channelId: 'C0000000001',
+    channelName: 'project',
+    isPrivate: false,
+  })),
+  postInProjectChannel: vi.fn(async (_db: unknown, post: { text: string }) => {
+    seen.push(`postInProjectChannel ${JSON.stringify(post.text)}`)
+    return {
+      ok: true,
+      delivery: {
+        outcome: 'sent',
+        deliveryId: 'd-1',
+        messageRef: '1.1',
+        attempt: 1,
+        errorCode: null,
+      },
+    }
+  }),
+}))
+vi.mock('../../src/agents/plan-note.ts', async (original) => ({
+  ...(await original<typeof import('../../src/agents/plan-note.ts')>()),
+  projectNotebook: vi.fn(async () => ({ id: 'nb-1', name: 'Project notebook' })),
+  writePlanNote: vi.fn(async (_db: unknown, note: { title: string; body: string }) => {
+    seen.push(`writePlanNote ${JSON.stringify(note.body)}`)
+    return { ok: true, noteId: 'note-1', existed: false }
+  }),
+}))
+vi.mock('../../src/notion/plan-page.ts', async (original) => ({
+  ...(await original<typeof import('../../src/notion/plan-page.ts')>()),
+  projectNotionHome: vi.fn(async () => ({ dataSource: 'ds-1', name: 'Project docs' })),
+  writePlanPage: vi.fn(async (_db: unknown, page: { title: string; body: string }) => {
+    seen.push(`writePlanPage ${JSON.stringify(page.body)}`)
+    return { ok: true, pageId: 'page-1', url: '', existed: false, recorded: true }
+  }),
+}))
+
 /**
  * A database that answers every write plausibly.
  *
@@ -142,6 +186,22 @@ const shapedUpstream: Readonly<Record<string, Record<string, unknown>>> = {
       },
     },
   },
+  // #515: a post, a page and a note are the words one `draft.create` step wrote, and nothing else.
+  ...Object.fromEntries(
+    ['slack.post', 'notion.write', 'notebook.write'].map((capability) => [
+      capability,
+      {
+        from: {
+          s1: {
+            capability: 'draft.create',
+            found: true,
+            ids: [],
+            saw: `The ${DISTINCTIVE} visit is on Tuesday.`,
+          },
+        },
+      },
+    ]),
+  ),
 }
 
 const doing = (capability: string) => ({

@@ -299,6 +299,11 @@ export const EXTENDED: readonly Proof[] = [
     "a Gmail draft attaches only its own dashboard project's stored files: another project's (same office, by name or by id) and another office's are never listed, a job of another office gets nothing, archived, superseded, missing and unstored documents are not attachable, a job that does not exist is refused, and the worker's own selection attaches only the project's file; the function without its project filter is shown listing the sibling's file (sabotage control); red without 1169 (#516)",
   ),
   p(
+    'plan-writes-515',
+    14,
+    "a plan's Slack post, Notion page and NotebookLM note are written only after his yes to that exact content in that exact place, only in the dashboard project's own channel, Notion home or notebook in the job's office (another office's never), once through public.deliveries, the documents ledger or a job_steps claim (an unconfirmed note write parks, never repeats), and changed words re-ask; red on a clone without 1170, 1171 and 1172 (#515)",
+  ),
+  p(
     'removed-todo-375',
     10,
     'a to-do removed through the real writer is not in the project’s list, a finished one still is as done and an open one still is, putting it back lists it again and the row is never deleted; 1097’s reader is shown listing it again (sabotage control) (#375 item 6)',
