@@ -289,6 +289,11 @@ export const EXTENDED: readonly Proof[] = [
     'a new project’s Activity says once that you created it, a studio rename is credited to you, a project older than its creation event still says it once, a specialist keeps their name; 0920’s reader is shown saying it twice (sabotage control) (#508)',
   ),
   p(
+    'office-clock-1176',
+    16,
+    "the office clock follows its device by default: the zone the page sends becomes the office's (and, for the operator's office only, the deployment's), an unknown zone or free text is refused and changes nothing, an office holding its own zone is not moved, a missing office is refused and only the service role calls the door; red without 1176",
+  ),
+  p(
     'office-filters-513',
     12,
     "what one office reads is its own: a project's connector health is its office's (another office's dead credential never shows), public.needs_me holds only the operator office's questions and the app role cannot read it, studio_waiting reads the project's office, and the dispatcher fires one office when asked (the scheduler's form still fires all); red on the pre-1166 definitions (#513)",

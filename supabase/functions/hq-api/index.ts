@@ -2029,6 +2029,11 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     ADR-0021: localStorage is the cache in front of this and never the record.
   */
   appearance_set: { fn: 'hq_appearance_set', office: true, required: ['p_settings'] },
+  /*
+    THE OFFICE CLOCK FOLLOWS THE DEVICE (migration 1176). The page sends the zone its device's clock keeps (Intl); the
+    database decides whether the office follows it and whether it is a zone at all. Translation only (§5).
+  */
+  office_clock: { fn: 'hq_office_clock', office: true, required: ['p_zone'] },
   proposal_decide: {
     fn: 'decide_proposal',
     office: true,

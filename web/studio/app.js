@@ -3138,8 +3138,8 @@ function peopleTab(p) {
 */
 function greeting() {
   const hour = Number(
-    new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Europe/Athens' })
-      .format(new Date()),
+    // The device's own clock (1176): the greeting follows the system time, as the office clock now does.
+    new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false }).format(new Date()),
   )
   if (hour < 12) return 'Good morning'
   if (hour < 18) return 'Good afternoon'
@@ -14535,6 +14535,47 @@ saveWith((next) => {
     // browser either way.
   })
 })
+
+/*
+  THE OFFICE CLOCK FOLLOWS THIS DEVICE (migration 1176; Grant, 9 December 2026: "Office clock should just be the system
+  time by default").
+
+  "Today", a reminder's hour and a to-do's day are the office's clock. A signed-in person's browser tells the office the
+  zone its system clock keeps; the database decides whether the office follows its device and whether that is a zone at
+  all. Sent once per zone per browser (remembered, so a reload sends nothing), a few seconds after boot so it is never
+  the first request a suite counts (see the boot-write note above), and fire and forget: the clock already shown is the
+  device's own either way. A Sample visitor and the office key never send it.
+*/
+const CLOCK_SENT = 'hq.officeClockSent'
+const followDeviceClock = () => {
+  if (!bcSession.signedIn() || bcSession.isSample() || !canWrite()) return
+  let zone = ''
+  try {
+    zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+  } catch {
+    return
+  }
+  if (zone === '') return
+  let sent = ''
+  try {
+    sent = localStorage.getItem(CLOCK_SENT) ?? ''
+  } catch {
+    // Storage blocked: send once this load; the database makes a repeat harmless.
+  }
+  if (sent === zone) return
+  act('office_clock', { p_zone: zone })
+    .then(() => {
+      try {
+        localStorage.setItem(CLOCK_SENT, zone)
+      } catch {
+        // Nothing to remember it in; the next load asks again, which is harmless.
+      }
+    })
+    .catch(() => {
+      // Not followed this time (offline, an older office without 1176): the next load tries again.
+    })
+}
+setTimeout(followDeviceClock, 5000)
 
 clock()
 
