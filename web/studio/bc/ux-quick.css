@@ -399,6 +399,12 @@
 
 /* 92. Column headings: the status name, and the count in a small pill of the same colour, so each reads apart. */
 [data-experience='basecamp'] .bcminicolname { font-size: 12px; font-weight: 650; }
+/* A column name shortens inside its own column (min-width 0 lets the flex item give way to the count); in a narrow
+   Card Table it ran under the next column's name and its count ("6N PROGRESS", 0.210.0 capture). */
+[data-experience='basecamp'] .bcminicol { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+[data-experience='basecamp'] .bcminicolhead,
+[data-experience='basecamp'] .bcminicolname { min-width: 0; }
+[data-experience='basecamp'] .bcminicoln { flex: none; }
 [data-experience='basecamp'] .bcminicoln {
   padding: 1px 7px;
   border-radius: 999px;

@@ -1,4 +1,39 @@
-> ## 2026-12-08 (latest) - THE DISK IO ALERT: THE STATEMENT RECORD WAS SPILLING ON EVERY SCRAPE (0.193.0, 0.194.0)
+> ## 2026-12-09 (latest) - THE QA HANDOFF OF 7 DECEMBER, F01 TO F69, CLOSED OUT (0.195.0 to 0.211.0, ADR-0086)
+>
+> Live now: page 0.211.0, hq-api v1155, worker v1199, voice v817, **migrations to 1159**. Exact deploys are in
+> `docs/ops/deployment-state.json`. The handoff's batches ran in its order: S1 honesty, S1/S2, UX "Do now", S3, S4.
+> Every finding below names the release that fixed it. The rules worth keeping are in ADR-0086.
+>
+> - **Fixed, chat dock (0.195.0, QA-A):** F14 F18 F30 F32 F36 F37 F38 F40 F43 F50 F62. Each exchange is drawn once,
+>   live and in order, and nothing is lost on reload.
+> - **Fixed, the office under load (0.196.0, QA-B, 1149 1150):** F22 F24 F27 F28 F29 F35. Team turns no longer starve
+>   the page's reads. A create is idempotent. A slow load keeps the project address. F16 (a five-minute turn ending in
+>   silence) is covered by these fixes and the dock fixes: the answer or an honest last word now arrives live.
+> - **Fixed, lists of to-dos (0.197.0 and 0.198.0, QA-C):** F13 F26 F48 F56 F64. "Add these N" makes N to-dos.
+> - **Fixed, honesty (0.199.0 to 0.203.0, QA-D, 1151 to 1153):** F06 F25 F33 F39 F41 F42 F44 F50 F51 F52 F59 F65 F66.
+>   Dates are worked out in code. A claimed change is refused unless it happened. F54 (guesses becoming facts) is covered
+>   by F39, F44 and F59.
+> - **Fixed, Do now (0.204.0 to 0.208.0, QA-E, 1154 to 1156):** F45 F46 F47 F49 F53 F55, then the clarify-first gate
+>   (group C), result chips with Open and Undo (W1c), F31 (search reads inside documents), F34 F58 F61 F69.
+> - **Fixed, S3/S4 (0.209.0 to 0.211.0, 1157 to 1159):** F01 F03 F04 F05 F08 F09 F10 F11 F12 F19 F20 F23 F57 F60 F67
+>   F68. F03 was already named in the accessibility tree; 0.211.0 gives each Home card the clean name "Open <project>".
+>   F04: My Tasks says "Nothing is due now" rather than "Nothing on your list" above its Coming up list.
+> - **Fixed earlier:** F07 (fixtures in the owner's office), by the #437 purge of 7 December. That purge is also why
+>   "Decisions that are settled" read "Nothing yet" on 0.192 (the handoff's F63 question). F63 itself was resolved on
+>   0.192, as the handoff says.
+> - **Not reproduced on 0.210.0:** F02 (the dock showing a stale project while loading), F15 (clipboard writes: an
+>   instrumented run measured 0 after Settings and across My Tasks) and F21 (the dock's × also closing To-dos). Each
+>   was re-checked live in the QA person's office.
+> - **Deferred:** F17. Activity says "You" added a to-do that the team added in chat. The ledger does not yet record who
+>   made each addition.
+> - **Needs Grant:** the office clock. The office zone is Europe/Athens. Reminders fire on that clock, and My Tasks says
+>   so (F57). If the zone should follow where Grant is, set it in Settings, or tell the agent which zone to use.
+> - **QA debris cleaned:** the "QA F31 brief qa-f31.md" document in the QA person's office is archived (undo kept). The
+>   F57 test rows were cancelled earlier.
+> - **Still failing, as before this work:** verify:activity-ui, verify:basecamp-controls, verify:basecamp-todos and
+>   verify:basecamp-failures. verify:activity-ui was re-run with the F68 change stashed and failed the same way.
+>
+> ## 2026-12-08 - THE DISK IO ALERT: THE STATEMENT RECORD WAS SPILLING ON EVERY SCRAPE (0.193.0, 0.194.0)
 >
 > Live now: page 0.192.0 (`ai-team-me34lau0w`, unchanged), hq-api v1130, worker v1179, **migrations to 1147**.
 >

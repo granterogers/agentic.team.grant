@@ -133,6 +133,25 @@ for (const width of [1024, 1440]) {
     if (section === 'layout')
       return void (await reply({ data: { panels: null, rev: 0, now: Date.now() } }))
     if (section === 'conversation') return void (await reply({ data: [] }))
+    // F04: nothing due today, one open to-do due later (so it is under Coming up).
+    if (section === 'my_tasks') {
+      const bucket = new URL(req.url()).searchParams.get('id') ?? ''
+      return void (await reply({
+        data:
+          bucket === 'all'
+            ? [
+                {
+                  id: 'bb000000-0000-4000-8000-0000000000b1',
+                  title: 'Renew the van tax',
+                  state: 'todo',
+                  due_on: day(9),
+                },
+              ]
+            : [],
+      }))
+    }
+    if (section === 'my_task_counts')
+      return void (await reply({ data: { today: 0, upcoming: 1, done: 0 } }))
     if (section === 'pending_decisions')
       return void (await reply({ data: { count: 0, items: [] } }))
     await route.abort('connectionfailed')
@@ -244,6 +263,31 @@ for (const width of [1024, 1440]) {
     check(`${String(width)}: F11 Esc closes the Arrange menu`, !r.open, JSON.stringify(r))
     check(`${String(width)}: F11 and the focus is back on its +`, r.focus, JSON.stringify(r))
   } else check(`${String(width)}: F11 the Arrange control is on the page`, false)
+  // F03: a Home project card is named by its project, without the mark's letter or the arrow.
+  await page.goto(url('/'), { waitUntil: 'domcontentloaded' })
+  const card = page.locator('.bcnoproj-card').first()
+  await card.waitFor({ timeout: 15000 }).catch(() => {})
+  check(
+    `${String(width)}: F03 a Home card is named "Open <project>"`,
+    (await card.getAttribute('aria-label').catch(() => null)) === `Open ${project.name}`,
+  )
+  // F04: with nothing due now and one to-do under Coming up, My Tasks does not say "Nothing on your list".
+  await page.goto(url('/tasks'), { waitUntil: 'domcontentloaded' })
+  await page
+    .getByText('Renew the van tax')
+    .first()
+    .waitFor({ timeout: 15000 })
+    .catch(() => {})
+  const tasksText = await page.locator('body').innerText()
+  check(
+    `${String(width)}: F04 the open to-do is under Coming up`,
+    /Coming up/.test(tasksText) && /Renew the van tax/.test(tasksText),
+  )
+  check(
+    `${String(width)}: F04 no "Nothing on your list" above it`,
+    !/Nothing on your list/.test(tasksText),
+  )
+  check(`${String(width)}: F04 it says nothing is due now`, /Nothing is due now/.test(tasksText))
   check(`${String(width)}: no script error`, thrown.length === 0, thrown.join(' | '))
   await ctx.close()
 }

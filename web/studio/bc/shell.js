@@ -457,7 +457,7 @@ const askWho = () => {
   void session.whoami().then((email) => {
     const el = document.querySelector('[data-bc-who]')
     if (el !== null && email !== '') {
-      el.textContent = `Your office · ${email}`
+      el.textContent = 'Your office'
       el.title = `Your office, signed in as ${email}`
     }
     const menuEl = document.querySelector('[data-bc-menuwho]')
@@ -470,8 +470,9 @@ const askWho = () => {
 */
 const whoLabel = () => {
   if (session.isSample()) return 'Sample office · read only'
-  const email = session.knownEmail()
-  return email === '' ? 'Your office' : `Your office · ${email}`
+  // The words only: with the address beside them the corner took the room the project's name needs (it was cut short at
+  // 1440). The address is in the tooltip and in the project menu.
+  return 'Your office'
 }
 
 const topRow = () => {
@@ -543,7 +544,7 @@ const topRow = () => {
         <svg class="bcschemeicon bcschemeicon--sun" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
       </button>
       ${source.state === 'prototype' && !connecting() ? '<a class="bcsignlink" href="?welcome">Sign in</a>' : ''}
-      ${session.signedIn() ? `<span class="bcwho" data-bc-who title="${esc(who)}">${esc(who)}</span>` : ''}
+      ${session.signedIn() ? `<span class="bcwho" data-bc-who title="${esc(session.isSample() || session.knownEmail() === '' ? who : `${who}, signed in as ${session.knownEmail()}`)}">${esc(who)}</span>` : ''}
       <!--
         THE OFFICE'S OWN SETTINGS, OUTSIDE ANY PROJECT.
 
@@ -1004,7 +1005,7 @@ const emptyProjects = () => {
     <p class="bcnoproj-lede">Each project has its own documents, tasks, calendar and team. Open one to carry on, or start a new one.</p>
     <ul class="bcnoproj-grid" aria-label="Your projects">${mine
       .map(
-        (p) => `<li><button type="button" class="bcnoproj-card" data-bc-go="${esc(at(`/p/${p.slug}`))}">
+        (p) => `<li><button type="button" class="bcnoproj-card" data-bc-go="${esc(at(`/p/${p.slug}`))}" aria-label="${esc(`Open ${p.name}`)}">
         <span class="bcnoproj-mark" aria-hidden="true">${compose.projectMark(p, 28)}</span>
         <span class="bcnoproj-name">${esc(p.name)}</span>
         <span class="bcnoproj-open">Open <span aria-hidden="true">→</span></span>
@@ -3760,7 +3761,10 @@ const myTasks = () => {
         ? /* F09: the bars alone read as nothing there; the words say the list is on its way. */
           `<p class="bcpmeta" role="status" data-bc-mytasks-loading>Reading your list…</p>${skeleton(4)}`
         : mine.length === 0
-          ? empty({ title: 'Nothing on your list', body: 'Things you take on yourself collect here.' })
+          ? /* QA 7 Dec F04: "Nothing on your list" sat above four open to-dos under Coming up. */
+            comingUp.length > 0
+            ? `<p class="bcpmeta" data-bc-mytasks-nothing-now>Nothing is due now. Your open to-dos are under Coming up.</p>`
+            : empty({ title: 'Nothing on your list', body: 'Things you take on yourself collect here.' })
           : `<div class="bclist">${mine
               .map(
                 (t) => `<div class="bcitem${t.state === 'done' ? ' bcitem--done' : ''}">
