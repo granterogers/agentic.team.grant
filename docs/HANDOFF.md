@@ -1,4 +1,24 @@
-> ## 2026-12-09 (latest) - THE WHOLE BACKLOG CLOSED (mission BACKLOG-CLOSE-2026-12-09, 0.212.0 to 0.216.0)
+> ## 2026-12-09 (later) - the follow-ups #511 to #518 (same mission, extended at 15:20 UTC)
+>
+> Grant asked "why did yo stop?": the eight follow-ups opened during the run joined the scope. Done so far:
+>
+> - **#513 (0.217.0, migration 1166):** `public.needs_me` is the operator office's own list and the app role cannot read
+>   it; `app.project_connections` reads its project's office's connector health; `app.dispatch_due_responsibilities_in
+>   (office)` fires one office (the scheduler's no-argument form still fires all). Suites tear down TEST-office projects
+>   through the product purge (`scripts/verify/lib/purge-test-project.ts`), since 1105's activity row refuses a plain
+>   delete. Proof `office-filters-513` (extended tier).
+> - **#518 (0.218.0):** `npm run shots` and `smoke` drive Team HQ; the captures found and fixed phone search titles
+>   losing the spaces around a highlighted word.
+> - **#511 (0.219.0, migration 1168, mcp v821):** the MCP consent page signs in with email and PIN and binds the code to
+>   the signed-in person's office; a pasted session or the machine key is refused. `verify:oauth` now needs
+>   `MCP_CONSENT_EMAIL` and `MCP_CONSENT_PIN` for a TEST login with a PIN (`npm run pin:set`, at a terminal). Critical
+>   tier cap 75 to 76 for `mcp-consent-signin`.
+> - In progress with builders: #514, #516, #515, #512, #517. Migration numbers reserved: 1167 (#514), 1169 (#516),
+>   1170-1174 (#515), 1175 (#512), 1176-1178 (#517).
+> - Not run: `verify:duties` against the TEST office (the session's safety classifier declined the production run);
+>   its office-scoped dispatcher is proven on the replica.
+>
+> ## 2026-12-09 - THE WHOLE BACKLOG CLOSED (mission BACKLOG-CLOSE-2026-12-09, 0.212.0 to 0.216.0)
 >
 > Live now: worker v1203, hq-api v1160, slack-oauth v1 (first deploy), **migrations to 1165** (913 applied). The page
 > carries 0.216.0 after this release. Exact deploys are in `docs/ops/deployment-state.json`. All 33 Issues open at 12:43
