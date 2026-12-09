@@ -1,6 +1,7 @@
 # Current mission
 
-**Mission `BACKLOG-CLOSE-2026-12-09` is active.** Its machine state is `docs/agent/EXECUTION-STATE.json`. If this page and the
+**Mission `BACKLOG-CLOSE-2026-12-09` is complete (9 December 2026, 15:00 UTC): 33 of 33 Issues closed; what waits on
+Grant is in `docs/HANDOFF.md`. No autonomous mission is active; work is directed by Grant in conversation.** Its machine state is `docs/agent/EXECUTION-STATE.json`. If this page and the
 JSON disagree, the JSON is what the stop gate reads, and this page is corrected to match it.
 
 | Field | Value |

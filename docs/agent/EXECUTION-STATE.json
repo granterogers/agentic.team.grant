@@ -5,8 +5,8 @@
   "mission": {
     "id": "BACKLOG-CLOSE-2026-12-09",
     "title": "Close the whole open backlog (33 GitHub Issues)",
-    "status": "active",
-    "endedReason": null,
+    "status": "complete",
+    "endedReason": "All 33 Issues open at 12:43 UTC closed by 15:00 UTC: done, decided, or waiting only on a physical act by Grant (docs/HANDOFF.md, Waiting on Grant). Follow-ups opened: #513 #515 #516 #517 #518.",
     "startedAt": "2026-12-09T12:45:00.000Z",
     "deadline": "2026-12-09T22:45:00.000Z",
     "authorisedHours": 10,
@@ -235,9 +235,9 @@
     "issues": [],
     "pullRequest": null,
     "lastCheckpoint": {
-      "at": "2026-12-09T12:45:00.000Z",
-      "commit": null,
-      "summary": "Mission recorded. 33 requirements open."
+      "at": "2026-12-09T15:00:00.000Z",
+      "commit": "9c6b0e174",
+      "summary": "Mission complete. 33 of 33 requirements done; live: page 0.216.0 (dpl_Cby5uF3YATYSaH6DWaiR296W7d92), hq-api v1162, worker v1203, slack-oauth v1, migrations to 1165."
     }
   },
   "sessions": [
