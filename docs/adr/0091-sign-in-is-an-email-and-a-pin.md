@@ -18,6 +18,16 @@
    `GOOGLE_SIGN_IN`. For a one-person office it would add a second, identity-linking way in and a console step for little
    gain, so it stays parked.
 
+4. **The MCP consent page signs in the same way (#511, 9 December 2026).** Connecting an AI application
+   (`supabase/functions/mcp`, `/authorize`) asks for the same email and PIN. The PIN is hashed in the edge function
+   (`src/mcp/consent.ts`, with `src/auth/pin.ts`) and checked in the database by `app.mcp_consent_with_pin` (migration
+   `1168_an_mcp_consent_is_a_sign_in_and_binds_the_signed_in_office.sql`), which keeps the signin function's wrong-try
+   counter on the same `sign_in_pins` row and issues the code for the office the LOGIN resolves to. No pasted token is
+   accepted: neither a Supabase session nor the machine key (which used to consent into the TEST office). The door that
+   took an office, `public.mcp_issue_code(p_office, ...)`, is dropped. Do not bring a pasted-token path back: it made a
+   person find and paste a credential, and it let the edge function name the office. Proof:
+   `scripts/isolated/mcp-consent-signin.ts` (critical tier); tests: `tests/mcp/consent.test.ts`.
+
 ## Turning Google sign-in on later (owner steps, in order)
 
 1. In Google Cloud Console → APIs & Services → Credentials, open (or create) the OAuth client for Team HQ and add the

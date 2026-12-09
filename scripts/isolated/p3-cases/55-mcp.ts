@@ -1,8 +1,10 @@
 /**
  * MCP (migration 0686), through the REAL mcp edge function against the clone: the token establishes the office; a client is
- * one office's for life; consent is by a signed-in person (their office) or the machine key (the test office).
+ * one office's for life; consent is a sign-in with the person's email and PIN, bound to THEIR office (1168, #511). A pasted
+ * session or the machine key consents to nothing.
  */
 
+import { hashPin, newSalt } from '../../../src/auth/pin.ts'
 import { startEdge } from '../edge-emulator.ts'
 import { type Ctx, lit } from '../p3-app-lib.ts'
 
@@ -32,12 +34,20 @@ export async function cases(c: Ctx): Promise<void> {
     )
   const ea = await emailOf(A)
   const eb = await emailOf(B)
-  for (const [email, key] of [
-    [ea, `a-${run}`],
-    [eb, `b-${run}`],
+  const pinA = '583920'
+  const pinB = '275819'
+  for (const [email, key, pin] of [
+    [ea, `a-${run}`, pinA],
+    [eb, `b-${run}`, pinB],
   ] as const) {
     await c.db.execute(
       `insert into public.office_members (email, owner_key, kind) values (${lit(email)}, ${lit(key)}, 'person') on conflict do nothing`,
+    )
+    // The PIN each person chose, stored as the signin function stores it (1073, src/auth/pin.ts).
+    const salt = newSalt()
+    await c.db.execute(
+      `insert into public.sign_in_pins (email, salt, hash) values (${lit(email.toLowerCase())}, ${lit(salt)}, ${lit(await hashPin(pin, salt))})
+         on conflict (email) do update set salt = excluded.salt, hash = excluded.hash, fails = 0, locked_until = null`,
     )
   }
   const proj = async (office: string, slug: string): Promise<string> => {
@@ -95,7 +105,7 @@ export async function cases(c: Ctx): Promise<void> {
   }
   const consent = async (
     clientId: string,
-    secret: string,
+    fields: Record<string, string>,
   ): Promise<{ status: number; token?: string | undefined; error?: string | undefined }> => {
     const verifier = `verifier-${run}-${clientId}`.padEnd(48, 'v')
     const challenge = b64url(
@@ -107,7 +117,7 @@ export async function cases(c: Ctx): Promise<void> {
       code_challenge: challenge,
       code_challenge_method: 'S256',
       state: 's',
-      hq_password: secret,
+      ...fields,
     })
     const a = await edge.call(
       new Request(url('/authorize'), {
@@ -164,23 +174,23 @@ export async function cases(c: Ctx): Promise<void> {
 
   // ---- consent binds a client to the consenter's office -------------------------------------------------------------------------
   const ca = await register()
-  const ta = await consent(ca, sessA)
+  const ta = await consent(ca, { email: ea, pin: pinA })
   c.check(
     ta.status === 200 && typeof ta.token === 'string' && (await officeOfClient(ca)) === A,
-    'A consenting with their own session binds the client to office A',
+    'A signing in with their own email and PIN binds the client to office A',
     `status ${String(ta.status)}`,
   )
   const cb = await register()
-  const tb = await consent(cb, sessB)
+  const tb = await consent(cb, { email: eb, pin: pinB })
   c.check(
     tb.status === 200 && (await officeOfClient(cb)) === B,
-    'B consenting binds a different client to office B',
+    'B signing in binds a different client to office B',
     '',
   )
-  const again = await consent(ca, sessB)
+  const again = await consent(ca, { email: eb, pin: pinB })
   c.check(
-    again.status === 400 && again.error === 'invalid_grant' && (await officeOfClient(ca)) === A,
-    "a second office cannot take over A's client by consenting to it - invalid_grant, still A's",
+    again.status === 400 && (await officeOfClient(ca)) === A,
+    "a second office cannot take over A's client by signing in to it - refused before a code, still A's",
     JSON.stringify(again),
   )
   const still = await call(String(ta.token), 'list_projects')
@@ -190,23 +200,30 @@ export async function cases(c: Ctx): Promise<void> {
     '',
   )
   const cm = await register()
-  const tm = await consent(cm, MACHINE)
-  const test = String((await q(`select app.test_office() o`))[0]?.o)
+  const tm = await consent(cm, { hq_password: MACHINE })
   c.check(
-    tm.status === 200 && (await officeOfClient(cm)) === test,
-    'the machine key consents only into the TEST office',
-    String(await officeOfClient(cm)).slice(0, 8),
+    tm.status === 401 && (await officeOfClient(cm)) === undefined,
+    'the machine key, pasted, consents to nothing (not even the TEST office)',
+    `status ${String(tm.status)}`,
   )
   const cn = await register()
-  const tn = await consent(cn, sessNobody)
+  const tn = await consent(cn, { hq_password: sessA })
+  const tn2 = await consent(cn, { hq_password: sessNobody })
   c.check(
-    tn.status === 401 && (await officeOfClient(cn)) === undefined,
-    'a session nobody can vouch for consents to nothing',
-    `status ${String(tn.status)}`,
+    tn.status === 401 && tn2.status === 401 && (await officeOfClient(cn)) === undefined,
+    "a pasted session consents to nothing - A's own verified one included",
+    `status ${String(tn.status)}/${String(tn2.status)}`,
   )
   const cw = await register()
-  const tw = await consent(cw, 'not-the-machine-key')
-  c.check(tw.status === 401, 'a wrong password consents to nothing', `status ${String(tw.status)}`)
+  const tw = await consent(cw, { email: ea, pin: '000000' })
+  c.check(
+    tw.status === 401 && (await officeOfClient(cw)) === undefined,
+    'a wrong PIN consents to nothing',
+    `status ${String(tw.status)}`,
+  )
+  await c.db.execute(
+    `update public.sign_in_pins set fails = 0 where email = ${lit(ea.toLowerCase())}`,
+  )
 
   // ---- the token decides the office; tools read only inside it -----------------------------------------------------------------------------
   const tokA = String(ta.token)

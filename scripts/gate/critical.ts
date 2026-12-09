@@ -285,6 +285,11 @@ export const CRITICAL: readonly Proof[] = [
     'an external assistant cannot answer an approval or reach another office through MCP',
   ),
   p(
+    'mcp-consent-signin',
+    26,
+    "an MCP consent is an email-and-PIN sign-in (the signin function's counter included): the client is bound to the signed-in person's office, nothing makes it authorise another office, and no pasted token is accepted (#511)",
+  ),
+  p(
     'e2e-mcp',
     40,
     'the MCP server isolates 13 tools per office, has no delete tool, and refuses a revoked client',
