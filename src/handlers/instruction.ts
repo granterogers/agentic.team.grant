@@ -223,6 +223,11 @@ import {
   howComposed as howComposedFrom,
   provenanceNote,
 } from '../agents/provenance.ts'
+import {
+  activityBrief,
+  asksAboutRecentWork,
+  readRecentActivity,
+} from '../agents/recent-activity.ts'
 import { remember } from '../agents/remember.ts'
 import { asksForChange } from '../agents/request.ts'
 import { readRetraction } from '../agents/retraction.ts'
@@ -7291,6 +7296,34 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         : await readProjectWork(deps.db, job.jobId, job.projectId, instruction, lit)
       const projectWork = projectWorkSpine(projectWorkBriefs)
 
+      /*
+        THE TEAM'S OWN ACTIVITY, when asked what happened (#425 b).
+
+        "What happened on Riverside this week?" was answered "no record": the Activity page's read model
+        (app.activity_read, 1061) was called by nothing here. Read only when the question is about recent work, for the
+        job's office, narrowed to the project the question names, else the one this conversation is in (the same two
+        readProjectWork chose), else the whole office. Empty when the ledger is off for the office or the read failed, so
+        the turn is answered exactly as before.
+      */
+      const activityScope =
+        projectWorkBriefs.find((b) => b.here !== true) ??
+        projectWorkBriefs.find((b) => b.here === true) ??
+        null
+      const recentActivity =
+        !answering || !asksAboutRecentWork(turn.kept.trim() === '' ? instruction : turn.kept)
+          ? ''
+          : activityBrief(
+              await readRecentActivity(
+                deps.db,
+                job.jobId,
+                activityScope === null
+                  ? null
+                  : { id: activityScope.project_id, name: activityScope.name },
+                lit,
+              ),
+              routeTz,
+            )
+
       // Asked once per answer rather than described in the prompt as a
       // constant: a connector switched off an hour ago must change what she
       // says she can do.
@@ -7650,6 +7683,10 @@ export function instructionHandler(outer: InstructionDeps): Handler {
               ...(projectList === '' ? [] : [{ role: 'system' as const, content: projectList }]),
               ...(hisList === '' ? [] : [{ role: 'system' as const, content: hisList }]),
               ...(projectWork === '' ? [] : [{ role: 'system' as const, content: projectWork }]),
+              // What the team did lately, from its own Activity history, when that is what was asked (#425 b).
+              ...(recentActivity === ''
+                ? []
+                : [{ role: 'system' as const, content: recentActivity }]),
               /*
                 WHAT THIS TURN ALREADY DID (ledger R42). When a turn both acts
                 and asks, the confirmation goes above the answer — and the

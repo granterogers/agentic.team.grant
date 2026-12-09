@@ -558,6 +558,12 @@ export const EXTENDED: readonly Proof[] = [
     },
   ),
   p(
+    'activity-brief-425',
+    9,
+    'asked what happened on a project this week, the real handler puts the office’s own Activity history in the prompt, narrowed to that project: its recent event and not another project’s, an office-wide one, an eleven-day-old one, another office’s (witnessed in that office’s own read) or a suite’s message; asked outside a project, it is office-wide; a question about something else, and the ledger switched off, carry no brief (controls) (#425 b)',
+    { timeoutS: 300 },
+  ),
+  p(
     'qa-1207-f39-earlier',
     7,
     '"what did I tell you … today" answered "no record" over a turn in the same chat is answered from the chat’s record, once, with its time, and is not taken as a request to send; a thread with nothing earlier never invents one (QA F39)',
