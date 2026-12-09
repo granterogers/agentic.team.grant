@@ -557,6 +557,22 @@ export const EXTENDED: readonly Proof[] = [
       okRe: 'PASS 21-a-request-answered-with-a-question-waits-on-needs-me',
     },
   ),
+  via(
+    'sql',
+    'ux-an-unresolved-incident-reminds-less-often',
+    1,
+    'migration 1165: an unresolved incident is told at once, reminded after the base (24 h), then 3 days later, then weekly, never daily for ever; the base is the setting incidents.remind_base_hours and a malformed one reads 24; a recurrence after a fix starts again at the base (#413). Fails before 1165 (control)',
+    {
+      file: 'ux-be/22-an-unresolved-incident-reminds-less-often',
+      okRe: 'PASS 22-an-unresolved-incident-reminds-less-often',
+    },
+  ),
+  p(
+    'activity-brief-425',
+    9,
+    'asked what happened on a project this week, the real handler puts the office’s own Activity history in the prompt, narrowed to that project: its recent event and not another project’s, an office-wide one, an eleven-day-old one, another office’s (witnessed in that office’s own read) or a suite’s message; asked outside a project, it is office-wide; a question about something else, and the ledger switched off, carry no brief (controls) (#425 b)',
+    { timeoutS: 300 },
+  ),
   p(
     'qa-1207-f39-earlier',
     7,

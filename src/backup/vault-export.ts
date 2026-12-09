@@ -55,7 +55,7 @@ export interface SealedVault {
 const deriveKeyAndIv = async (
   passphrase: string,
   salt: Uint8Array,
-  usage: 'encrypt' | 'decrypt' = 'encrypt',
+  usage: 'encrypt' | 'decrypt' | 'both' = 'encrypt',
   // `Awaited<ReturnType<…>>` rather than `CryptoKey`: the DOM lib is not in
   // this tsconfig, and adding it to name one type would pull in a thousand
   // globals that do not exist in the worker either.
@@ -84,7 +84,7 @@ const deriveKeyAndIv = async (
     bits.slice(0, 32) as Uint8Array<ArrayBuffer>,
     'AES-CBC',
     false,
-    [usage],
+    usage === 'both' ? ['encrypt', 'decrypt'] : [usage],
   )
   return { key, iv: bits.slice(32, 48) }
 }
@@ -139,6 +139,139 @@ export async function openOpenSslFormat(
       sealed.slice(SALTED.length + 8) as Uint8Array<ArrayBuffer>,
     ),
   )
+}
+
+/*
+  THE SAME CONTAINER, A CHUNK AT A TIME (#510).
+
+  Web Crypto's AES-CBC takes the whole message in one call, so sealing a 53 MB backup that way holds the plaintext, the
+  ciphertext and Web Crypto's own copy of each at once. CBC is a chain: the ciphertext of a chunk whose length is a
+  multiple of 16 is exactly the first part of the ciphertext of the whole, and the next chunk continues from its last
+  block as the IV. So a chunk is encrypted as a message of its own and Web Crypto's padding block (always a whole block
+  for such a chunk) is dropped; only the final chunk keeps its padding. The output is byte for byte what one call, and
+  openssl, would produce: `tests/backup/vault-export-chunks.test.ts` compares them and decrypts with the real openssl.
+
+  Opening runs the chain the other way. Web Crypto checks the padding of every message it decrypts, so a middle chunk is
+  given one forged final block that decrypts to a full block of padding (16 bytes of 0x10): the block E(0x10.. XOR the
+  chunk's last ciphertext block), which is the first ciphertext block of encrypting 0x10.. under that IV. The real
+  padding of the real last block is still checked, so a wrong passphrase or a damaged file still fails.
+*/
+
+const BLOCK = 16
+const FULL_PAD = new Uint8Array(BLOCK).fill(BLOCK)
+
+/** The size of the sealed container for a plaintext of `plainLength` bytes: header, then the padded ciphertext. */
+export const sealedLength = (plainLength: number): number =>
+  SALTED.length + 8 + (Math.floor(plainLength / BLOCK) + 1) * BLOCK
+
+type AesKey = Awaited<ReturnType<typeof crypto.subtle.importKey>>
+const cbcEncrypt = async (key: AesKey, iv: Uint8Array, data: Uint8Array): Promise<Uint8Array> =>
+  new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: 'AES-CBC', iv: iv as Uint8Array<ArrayBuffer> },
+      key,
+      data as Uint8Array<ArrayBuffer>,
+    ),
+  )
+const cbcDecrypt = async (key: AesKey, iv: Uint8Array, data: Uint8Array): Promise<Uint8Array> =>
+  new Uint8Array(
+    await crypto.subtle.decrypt(
+      { name: 'AES-CBC', iv: iv as Uint8Array<ArrayBuffer> },
+      key,
+      data as Uint8Array<ArrayBuffer>,
+    ),
+  )
+
+/**
+ * Seal a plaintext that arrives in pieces, into ONE buffer of exactly the sealed size. Every piece but the last must be a
+ * whole number of 16-byte blocks; the pieces must add up to `plainLength`. The caller may reuse a piece's buffer as
+ * soon as `next` has given the next one: nothing here keeps it.
+ */
+export async function sealChunksWithOpenSslFormat(
+  pieces: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+  plainLength: number,
+  passphrase: string,
+  salt: Uint8Array = crypto.getRandomValues(new Uint8Array(8)),
+): Promise<Uint8Array> {
+  if (salt.length !== 8) throw new Error('the salt is eight bytes')
+  const { key, iv: first } = await deriveKeyAndIv(passphrase, salt)
+  const out = new Uint8Array(sealedLength(plainLength))
+  out.set(SALTED, 0)
+  out.set(salt, SALTED.length)
+  let at = SALTED.length + 8
+  let iv = first
+  let seen = 0
+  let finished = false
+  for await (const piece of pieces) {
+    if (finished) {
+      if (piece.length === 0) continue
+      throw new Error('more bytes arrived than the plaintext length promised')
+    }
+    seen += piece.length
+    if (seen > plainLength) throw new Error('more bytes arrived than the plaintext length promised')
+    if (seen === plainLength) {
+      const last = await cbcEncrypt(key, iv, piece)
+      out.set(last, at)
+      at += last.length
+      finished = true
+      continue
+    }
+    if (piece.length % BLOCK !== 0)
+      throw new Error('a piece before the last must be a whole number of 16-byte blocks')
+    if (piece.length === 0) continue
+    const c = await cbcEncrypt(key, iv, piece)
+    // the last block of `c` is Web Crypto's padding for this piece alone; the chain continues from the block before it
+    out.set(c.subarray(0, piece.length), at)
+    at += piece.length
+    iv = c.slice(piece.length - BLOCK, piece.length)
+  }
+  if (!finished) {
+    if (seen !== plainLength)
+      throw new Error('fewer bytes arrived than the plaintext length promised')
+    const last = await cbcEncrypt(key, iv, new Uint8Array(0))
+    out.set(last, at)
+    at += last.length
+  }
+  if (at !== out.length) throw new Error('the sealed container is not the size it should be')
+  return out
+}
+
+/**
+ * Open the container a chunk at a time, handing each piece of plaintext to `take` and keeping none of it. A wrong
+ * passphrase or a damaged file throws (the real final padding is checked), possibly after some pieces were handed over:
+ * a caller must treat what it was given as unproven until this resolves.
+ */
+export async function openChunksOfOpenSslFormat(
+  sealed: Uint8Array,
+  passphrase: string,
+  take: (piece: Uint8Array) => void | Promise<void>,
+  chunk = 1 << 20,
+): Promise<void> {
+  if (sealed.length < 32 || !SALTED.every((b, i) => sealed[i] === b))
+    throw new Error('not an openssl salted container')
+  if (chunk <= 0 || chunk % BLOCK !== 0) throw new Error('the chunk is a whole number of blocks')
+  const body = sealed.subarray(SALTED.length + 8)
+  if (body.length % BLOCK !== 0) throw new Error('the container is not a whole number of blocks')
+  const { key, iv: first } = await deriveKeyAndIv(
+    passphrase,
+    sealed.slice(SALTED.length, SALTED.length + 8),
+    'both',
+  )
+  let iv = first
+  for (let at = 0; at < body.length; at += chunk) {
+    const c = body.subarray(at, Math.min(at + chunk, body.length))
+    if (at + c.length === body.length) {
+      await take(await cbcDecrypt(key, iv, c))
+      return
+    }
+    const lastBlock = c.slice(c.length - BLOCK)
+    const forged = (await cbcEncrypt(key, lastBlock, FULL_PAD)).subarray(0, BLOCK)
+    const withPad = new Uint8Array(c.length + BLOCK)
+    withPad.set(c, 0)
+    withPad.set(forged, c.length)
+    await take(await cbcDecrypt(key, iv, withPad))
+    iv = lastBlock
+  }
 }
 
 /**

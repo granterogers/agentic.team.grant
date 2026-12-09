@@ -21,9 +21,15 @@
  */
 
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { type Manifest, type ObservedObject, type Verdict, verifyArchive } from './manifest.ts'
 import { checksum } from './portable.ts'
-import { openOpenSslFormat, sealBytesWithOpenSslFormat } from './vault-export.ts'
+import {
+  openChunksOfOpenSslFormat,
+  openOpenSslFormat,
+  sealBytesWithOpenSslFormat,
+  sealChunksWithOpenSslFormat,
+} from './vault-export.ts'
 
 const MAGIC = new TextEncoder().encode('AITHQBK1')
 
@@ -61,19 +67,26 @@ export const safeEntryName = (name: string): boolean =>
   !name.includes('\0') &&
   name.split('/').every((s) => s !== '' && s !== '.' && s !== '..')
 
-export async function packBundle(
+const sha256Hex = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex')
+
+/**
+ * The bundle's layout without its payload: the entries in packing order, and the prefix (magic, header length, header)
+ * that goes before them. One place, so the in-memory and the streaming packers cannot write different bundles.
+ */
+function layoutBundle(
   entries: readonly BundleEntry[],
   meta: BundleMeta,
-): Promise<Uint8Array> {
+): { prefix: Uint8Array; ordered: BundleEntry[]; payload: number } {
   const seen = new Set<string>()
   const header: HeaderEntry[] = []
   let offset = 0
-  for (const e of [...entries].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+  const ordered = [...entries].sort((a, b) => (a.name < b.name ? -1 : 1))
+  for (const e of ordered) {
     if (!safeEntryName(e.name))
       throw new Error(`refusing to pack an unsafe name: ${JSON.stringify(e.name)}`)
     if (seen.has(e.name)) throw new Error(`refusing to pack ${e.name} twice`)
     seen.add(e.name)
-    header.push({ name: e.name, offset, length: e.bytes.length, sha256: await checksum(e.bytes) })
+    header.push({ name: e.name, offset, length: e.bytes.length, sha256: sha256Hex(e.bytes) })
     offset += e.bytes.length
   }
   const manifestEntry = header.find((h) => h.name === `${meta.prefix}/manifest.json.gz`)
@@ -89,14 +102,59 @@ export async function packBundle(
       entries: header,
     } satisfies BundleHeader),
   )
-  const out = new Uint8Array(MAGIC.length + 4 + head.length + offset)
-  out.set(MAGIC, 0)
-  new DataView(out.buffer).setUint32(MAGIC.length, head.length, false)
-  out.set(head, MAGIC.length + 4)
-  const base = MAGIC.length + 4 + head.length
-  const byName = new Map(entries.map((e) => [e.name, e.bytes]))
-  for (const h of header) out.set(byName.get(h.name) as Uint8Array, base + h.offset)
+  const prefix = new Uint8Array(MAGIC.length + 4 + head.length)
+  prefix.set(MAGIC, 0)
+  new DataView(prefix.buffer).setUint32(MAGIC.length, head.length, false)
+  prefix.set(head, MAGIC.length + 4)
+  return { prefix, ordered, payload: offset }
+}
+
+export async function packBundle(
+  entries: readonly BundleEntry[],
+  meta: BundleMeta,
+): Promise<Uint8Array> {
+  const { prefix, ordered, payload } = layoutBundle(entries, meta)
+  const out = new Uint8Array(prefix.length + payload)
+  out.set(prefix, 0)
+  let at = prefix.length
+  for (const e of ordered) {
+    out.set(e.bytes, at)
+    at += e.bytes.length
+  }
   return out
+}
+
+/**
+ * Parse a bundle header and check what can be checked from it alone: version, safe names, no name twice, whole
+ * non-negative offsets and lengths, entries laid end to end with no overlap and no gap. Shared by both readers.
+ */
+function parseHeader(head: Uint8Array): BundleHeader {
+  let header: BundleHeader
+  try {
+    header = JSON.parse(new TextDecoder().decode(head)) as BundleHeader
+  } catch {
+    throw new Error('bundle header is not valid JSON')
+  }
+  if (header.v !== 1 || !Array.isArray(header.entries)) throw new Error('unknown bundle version')
+  const names = new Set<string>()
+  let end = 0
+  for (const h of header.entries) {
+    if (!safeEntryName(h.name))
+      throw new Error(`bundle names an unsafe path: ${JSON.stringify(h.name)}`)
+    if (names.has(h.name)) throw new Error(`bundle lists ${h.name} twice`)
+    names.add(h.name)
+    if (
+      !Number.isInteger(h.offset) ||
+      !Number.isInteger(h.length) ||
+      h.offset < 0 ||
+      h.length < 0
+    ) {
+      throw new Error(`${h.name}: bad offset or length`)
+    }
+    if (h.offset !== end) throw new Error(`${h.name}: entries overlap or leave a gap`)
+    end = h.offset + h.length
+  }
+  return header
 }
 
 /** Open a bundle and verify every byte against the header. Throws on anything that does not add up. */
@@ -109,32 +167,13 @@ export async function unpackBundle(
   const headLen = new DataView(bytes.buffer, bytes.byteOffset).getUint32(MAGIC.length, false)
   const start = MAGIC.length + 4
   if (headLen === 0 || start + headLen > bytes.length) throw new Error('bundle header is truncated')
-  let header: BundleHeader
-  try {
-    header = JSON.parse(
-      new TextDecoder().decode(bytes.subarray(start, start + headLen)),
-    ) as BundleHeader
-  } catch {
-    throw new Error('bundle header is not valid JSON')
-  }
-  if (header.v !== 1 || !Array.isArray(header.entries)) throw new Error('unknown bundle version')
+  const header = parseHeader(bytes.subarray(start, start + headLen))
   const base = start + headLen
   const payload = bytes.length - base
   const entries = new Map<string, Uint8Array>()
   let end = 0
   for (const h of header.entries) {
-    if (!safeEntryName(h.name))
-      throw new Error(`bundle names an unsafe path: ${JSON.stringify(h.name)}`)
     if (entries.has(h.name)) throw new Error(`bundle lists ${h.name} twice`)
-    if (
-      !Number.isInteger(h.offset) ||
-      !Number.isInteger(h.length) ||
-      h.offset < 0 ||
-      h.length < 0
-    ) {
-      throw new Error(`${h.name}: bad offset or length`)
-    }
-    if (h.offset !== end) throw new Error(`${h.name}: entries overlap or leave a gap`)
     if (h.offset + h.length > payload) throw new Error(`${h.name}: the bundle is truncated`)
     const slice = bytes.slice(base + h.offset, base + h.offset + h.length)
     if ((await checksum(slice)) !== h.sha256) throw new Error(`${h.name}: checksum mismatch`)
@@ -363,4 +402,212 @@ export async function openOffsite(
     .pipeThrough(new DecompressionStream('gzip'))
   const manifest = JSON.parse(await new Response(stream).text()) as Manifest
   return { header, entries, manifest, verdict: await verifyBundle(header, entries, manifest) }
+}
+
+/*
+  THE WEEKLY COPY, WITHOUT HOLDING IT FOUR TIMES (#510).
+
+  `sealForOffsite` then `openOffsite` hold, at their worst, the downloaded files, the packed bundle, the sealed copy,
+  Web Crypto's copies of each, the decrypted bundle and every entry sliced out of it: about four to five times the
+  backup. Measured on a 60 MB run that is about 230 MB of buffers, against an edge worker's 256 MB.
+
+  The pair below gives the same file and the same proof with the backup held about twice:
+  - `sealForOffsiteReleasing` packs and seals in 1 MiB pieces straight into the one buffer that will be uploaded, and
+    lets go of each downloaded file as soon as its bytes are sealed (it empties the array it is given);
+  - `verifySealedOffsite` decrypts that buffer in pieces and checks every byte as it passes: every entry against the
+    header's checksum, the header's manifest checksum, the manifest against every object, and the SHA-256 of the whole
+    decrypted plaintext against the one taken while packing. Only the manifest (a few kilobytes) is kept.
+  So the proof is still "the bytes that will be uploaded decrypt to exactly what was packed, and what was packed
+  verifies against its own manifest", without a second plaintext.
+*/
+
+const PIECE = 1 << 20
+
+export interface SealedForOffsite extends Sealed {
+  /** How many files went in. */
+  readonly files: number
+}
+
+/**
+ * Pack and seal with the passphrase, piece by piece. CONSUMES `entries`: the array is emptied, and each file's bytes are
+ * released once sealed, so a caller must not keep its own reference to them if the memory is to come back.
+ */
+export async function sealForOffsiteReleasing(
+  entries: BundleEntry[],
+  meta: BundleMeta,
+  passphrase: string,
+): Promise<SealedForOffsite> {
+  if (passphrase.length < 24) throw new Error('refusing a passphrase under 24 characters')
+  const { prefix, ordered, payload } = layoutBundle(entries, meta)
+  entries.length = 0
+  const files = ordered.length
+  const slots: (Uint8Array | undefined)[] = [prefix, ...ordered.map((e) => e.bytes)]
+  ordered.length = 0
+  const plainLength = prefix.length + payload
+  const plainHash = createHash('sha256')
+  async function* pieces(): AsyncGenerator<Uint8Array> {
+    const buf = new Uint8Array(PIECE)
+    let fill = 0
+    for (let i = 0; i < slots.length; i++) {
+      const src = slots[i] as Uint8Array
+      slots[i] = undefined
+      plainHash.update(src)
+      let at = 0
+      while (at < src.length) {
+        const n = Math.min(PIECE - fill, src.length - at)
+        buf.set(src.subarray(at, at + n), fill)
+        fill += n
+        at += n
+        if (fill === PIECE) {
+          yield buf
+          fill = 0
+        }
+      }
+    }
+    yield buf.subarray(0, fill)
+  }
+  const bytes = await sealChunksWithOpenSslFormat(pieces(), plainLength, passphrase)
+  if (MAGIC.every((b, i) => bytes[i] === b))
+    throw new Error(
+      'the "encrypted" bytes begin with the plaintext magic: the encryptor did nothing',
+    )
+  return {
+    bytes,
+    sha256: sha256Hex(bytes),
+    plaintextSha256: plainHash.digest('hex'),
+    plaintextBytes: plainLength,
+    encryptedWith: 'openssl-aes-256-cbc-pbkdf2',
+    files,
+  }
+}
+
+export interface OffsiteCheck {
+  readonly header: BundleHeader
+  readonly manifest: Manifest
+  readonly verdict: Verdict
+  /** The SHA-256 and length of everything the sealed copy decrypted to: compare with what was packed. */
+  readonly plaintextSha256: string
+  readonly plaintextBytes: number
+}
+
+/**
+ * Decrypt a sealed copy in pieces and verify it as `openOffsite` does, keeping only the manifest. Throws on a wrong
+ * passphrase, a damaged container, or a bundle whose bytes do not add up; returns the manifest's verdict otherwise.
+ */
+export async function verifySealedOffsite(
+  sealed: Uint8Array,
+  passphrase: string,
+): Promise<OffsiteCheck> {
+  const whole = createHash('sha256')
+  let total = 0
+  const lead = new Uint8Array(MAGIC.length + 4)
+  let leadFill = 0
+  let head: Uint8Array | null = null
+  let headFill = 0
+  let header: BundleHeader | null = null
+  let index = 0
+  let remaining = 0
+  let hasher: ReturnType<typeof createHash> | null = null
+  let manifestParts: Uint8Array[] | null = null
+  let manifestBytes: Uint8Array | null = null
+  const observed = new Map<string, ObservedObject>()
+
+  const close = (h: HeaderEntry): void => {
+    const sha = (hasher as ReturnType<typeof createHash>).digest('hex')
+    if (sha !== h.sha256) throw new Error(`${h.name}: checksum mismatch`)
+    observed.set(h.name, { sha256: sha, bytes: h.length })
+    if (manifestParts !== null) {
+      manifestBytes = new Uint8Array(h.length)
+      let at = 0
+      for (const p of manifestParts) {
+        manifestBytes.set(p, at)
+        at += p.length
+      }
+      manifestParts = null
+    }
+  }
+  /** Begin entry `index`, closing at once any that are empty. */
+  const open = (hd: BundleHeader): void => {
+    while (index < hd.entries.length) {
+      const h = hd.entries[index] as HeaderEntry
+      hasher = createHash('sha256')
+      remaining = h.length
+      manifestParts = h.name === `${hd.prefix}/manifest.json.gz` ? [] : null
+      if (remaining > 0) return
+      close(h)
+      index++
+    }
+  }
+  const take = (piece: Uint8Array): void => {
+    whole.update(piece)
+    total += piece.length
+    let at = 0
+    while (at < piece.length) {
+      if (leadFill < lead.length) {
+        const n = Math.min(lead.length - leadFill, piece.length - at)
+        lead.set(piece.subarray(at, at + n), leadFill)
+        leadFill += n
+        at += n
+        if (leadFill === lead.length) {
+          if (!MAGIC.every((b, i) => lead[i] === b))
+            throw new Error('not a backup bundle: bad magic')
+          const len = new DataView(lead.buffer).getUint32(MAGIC.length, false)
+          if (len === 0 || lead.length + len > sealed.length)
+            throw new Error('bundle header is truncated')
+          head = new Uint8Array(len)
+        }
+        continue
+      }
+      if (header === null) {
+        const h = head as Uint8Array
+        const n = Math.min(h.length - headFill, piece.length - at)
+        h.set(piece.subarray(at, at + n), headFill)
+        headFill += n
+        at += n
+        if (headFill === h.length) {
+          header = parseHeader(h)
+          head = null
+          open(header)
+        }
+        continue
+      }
+      const hd: BundleHeader = header
+      if (index >= hd.entries.length)
+        throw new Error('the bundle carries bytes its header does not account for')
+      const n = Math.min(remaining, piece.length - at)
+      const part = piece.subarray(at, at + n)
+      ;(hasher as ReturnType<typeof createHash>).update(part)
+      if (manifestParts !== null) manifestParts.push(part.slice())
+      remaining -= n
+      at += n
+      if (remaining === 0) {
+        close(hd.entries[index] as HeaderEntry)
+        index++
+        open(hd)
+      }
+    }
+  }
+
+  await openChunksOfOpenSslFormat(sealed, passphrase, take, PIECE)
+
+  if (leadFill < lead.length) throw new Error('not a backup bundle: bad magic')
+  if (header === null) throw new Error('bundle header is truncated')
+  const hd: BundleHeader = header
+  if (index < hd.entries.length)
+    throw new Error(`${(hd.entries[index] as HeaderEntry).name}: the bundle is truncated`)
+  const mf = manifestBytes as Uint8Array | null
+  if (mf === null || observed.get(`${hd.prefix}/manifest.json.gz`)?.sha256 !== hd.manifest_sha256) {
+    throw new Error("the bundle's manifest is missing or is not the one the header names")
+  }
+  const stream = new Blob([mf as Uint8Array<ArrayBuffer>])
+    .stream()
+    .pipeThrough(new DecompressionStream('gzip'))
+  const manifest = JSON.parse(await new Response(stream).text()) as Manifest
+  return {
+    header: hd,
+    manifest,
+    verdict: verifyArchive(manifest, hd.prefix, observed),
+    plaintextSha256: whole.digest('hex'),
+    plaintextBytes: total,
+  }
 }

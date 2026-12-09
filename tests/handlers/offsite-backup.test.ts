@@ -101,8 +101,16 @@ const job = {
   attempt: 1,
 }
 
-const handler = async (opts: { passphrase?: string | null; marked?: boolean } = {}) => {
+const handler = async (
+  opts: { passphrase?: string | null; marked?: boolean; corrupt?: boolean } = {},
+) => {
   const b = await bucket()
+  if (opts.corrupt === true) {
+    // the bucket hands back a table that is not the one its manifest vouches for
+    const t = (b.get(`${RUN}/public.t.json.gz`) as Uint8Array).slice()
+    t[t.length - 1] = (t[t.length - 1] as number) ^ 1
+    b.set(`${RUN}/public.t.json.gz`, t)
+  }
   const d = drive()
   const h = offsiteBackupHandler({
     db: db(opts.passphrase === undefined ? PASS : opts.passphrase),
@@ -144,6 +152,23 @@ describe('R510 the weekly off-project copy', () => {
     expect(out.body).toMatch(/read back from Drive by checksum/)
     expect(out.body).not.toContain(PASS)
     expect(out.body).not.toContain('tok')
+  })
+
+  it('the uploaded copy decrypts, with the passphrase, to a bundle that verifies against its own manifest', async () => {
+    scopes = ['https://www.googleapis.com/auth/drive.file']
+    const { d } = await handler()
+    const { verifySealedOffsite } = await import('../../src/backup/offsite.ts')
+    const check = await verifySealedOffsite([...d.stored.values()][0] as Uint8Array, PASS)
+    expect(check.verdict.ok).toBe(true)
+    expect(check.header.prefix).toBe(RUN)
+  })
+
+  it('uploads nothing when what was downloaded does not verify against the manifest', async () => {
+    scopes = ['https://www.googleapis.com/auth/drive.file']
+    const { out, d } = await handler({ corrupt: true })
+    expect(out.body).toMatch(/was not made: the sealed bundle .* so it was not uploaded/)
+    expect(d.stored.size).toBe(0)
+    expect(d.calls.some((c) => c.includes('upload'))).toBe(false)
   })
 
   it('makes no copy when there is no passphrase in the vault', async () => {

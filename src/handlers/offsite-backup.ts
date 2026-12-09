@@ -16,10 +16,8 @@
  */
 import {
   type BundleEntry,
-  openOffsite,
-  PassphraseDecryptor,
-  PassphraseEncryptor,
-  sealForOffsite,
+  sealForOffsiteReleasing,
+  verifySealedOffsite,
 } from '../backup/offsite.ts'
 import { downloadArchive, listUnder } from '../backup/portable.ts'
 import { listRuns } from '../backup/runs.ts'
@@ -113,25 +111,33 @@ export function offsiteBackupHandler(deps: OffsiteDeps): Handler {
       }
 
       const names = (await list(deps.projectRef, deps.serviceKey, newest.name)).map((o) => o.name)
+      // Held once while downloading; `sealForOffsiteReleasing` empties this array and lets each file go as soon as it
+      // is sealed, so the weekly copy peaks at about twice the backup rather than four or five times (#510).
       const entries: BundleEntry[] = []
       for (const name of names) {
         entries.push({ name, bytes: await download(deps.projectRef, deps.serviceKey, name) })
       }
-      const sealed = await sealForOffsite(
+      const sealed = await sealForOffsiteReleasing(
         entries,
         {
           created_at: new Date().toISOString(),
           source: 'Team HQ office database',
           prefix: newest.name,
         },
-        new PassphraseEncryptor(passphrase),
+        passphrase,
       )
-      // Prove it opens and verifies BEFORE it goes anywhere: a copy nobody can restore is not a copy.
-      const opened = await openOffsite(sealed.bytes, new PassphraseDecryptor(passphrase))
-      if (!opened.verdict.ok) {
+      // Prove it opens and verifies BEFORE it goes anywhere: a copy nobody can restore is not a copy. The very bytes
+      // that will be uploaded are decrypted, every entry is checked against the header and the manifest, and the whole
+      // plaintext must hash to what was packed.
+      const opened = await verifySealedOffsite(sealed.bytes, passphrase)
+      if (
+        !opened.verdict.ok ||
+        opened.plaintextSha256 !== sealed.plaintextSha256 ||
+        opened.plaintextBytes !== sealed.plaintextBytes
+      ) {
         return say(
-          `The off-project copy was not made: the sealed bundle of ${newest.name} did not verify against its own ` +
-            'manifest, so it was not uploaded.',
+          `The off-project copy was not made: the sealed bundle of ${newest.name} did not open to what was packed ` +
+            'or did not verify against its own manifest, so it was not uploaded.',
         )
       }
 
@@ -148,7 +154,7 @@ export function offsiteBackupHandler(deps: OffsiteDeps): Handler {
       const pruned = await pruneBackups(access.accessToken, folder, up.id, KEEP, fetchImpl)
 
       return say(
-        `Copied the backup taken on ${day} (${String(entries.length)} files) to the owner's Google Drive, folder ` +
+        `Copied the backup taken on ${day} (${String(sealed.files)} files) to the owner's Google Drive, folder ` +
           `"Team HQ backups", as ${fileName}: ${mb(sealed.bytes.length)} sealed, verified against its own manifest ` +
           'before upload and read back from Drive by checksum. ' +
           `${String(pruned.kept.length)} weekly copies are kept` +
