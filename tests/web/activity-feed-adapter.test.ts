@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error - a browser module with no type declarations
-import { describe as describeEvent, filterFeed, fromFeedRow, sortFeed } from '../../web/studio/bc/activity-model.js'
+import { activeFilters, describe as describeEvent, filterFeed, fromFeedRow, kindsOffered, sortFeed } from '../../web/studio/bc/activity-model.js'
 
 const crew = [
   { slug: 'chief-of-staff', staffSlug: 'chief-of-staff', name: 'Claire' },
@@ -101,6 +101,40 @@ describe('sortFeed and filterFeed', () => {
     expect(b.system).toBe(false)
     expect(filterFeed([...all, receipt, typed], {}, { now })).toHaveLength(4)
     expect(filterFeed([...all, receipt, typed], { system: true }, { now })).toHaveLength(6)
+  })
+})
+
+describe('what it touched and which door it came through (HQ-ACT-005 to 009)', () => {
+  const cal = fromFeedRow(row({ category: 'calendar', via: 'ChatGPT' }), 0, ctx)
+  const task = fromFeedRow(row({ category: 'task', via: 'Telegram' }), 1, ctx)
+  const doc = fromFeedRow(row({ category: 'document', via: '' }), 2, ctx)
+  const own = fromFeedRow(row({ category: 'task', via: 'Team HQ' }), 3, ctx)
+  const all = [cal, task, doc, own]
+  const ids = (xs: { id: string }[]) => xs.map((e) => e.id)
+
+  it('Integrations is the rows that came through an assistant or a chat app, never through Team HQ itself', () => {
+    expect(ids(filterFeed(all, { kind: 'integration' }))).toEqual([cal.id, task.id])
+  })
+  it('a category narrows to that category, and combines with the other filters', () => {
+    expect(ids(filterFeed(all, { kind: 'task' }))).toEqual([task.id, own.id])
+    expect(ids(filterFeed(all, { kind: 'calendar' }))).toEqual([cal.id])
+    expect(ids(filterFeed(all, { kind: 'task', agent: 'nobody' }))).toEqual([])
+  })
+  it('an unknown kind matches nothing rather than quietly showing everything', () => {
+    expect(filterFeed(all, { kind: 'nonsense' })).toEqual([])
+  })
+  it('offers only the kinds a held row matches, each with its count, in a stable order', () => {
+    expect(kindsOffered(all)).toEqual([
+      { id: 'integration', name: 'Integrations', n: 2 },
+      { id: 'document', name: 'Documents', n: 1 },
+      { id: 'task', name: 'Tasks', n: 2 },
+      { id: 'calendar', name: 'Calendar', n: 1 },
+    ])
+    expect(kindsOffered([])).toEqual([])
+  })
+  it('a chosen kind is an active filter the person can remove', () => {
+    expect(activeFilters({ view: 'all', agent: '', project: '', range: '', kind: 'calendar' })).toEqual([{ key: 'kind', label: 'Calendar' }])
+    expect(activeFilters({ view: 'all', agent: '', project: '', range: '' })).toEqual([])
   })
 })
 

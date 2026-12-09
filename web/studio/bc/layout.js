@@ -69,6 +69,14 @@ export const ZOOM = { min: 0.2, max: 2.5, step: 0.1 }
 export const REACH = 100000
 export const MAX_SIZE = 6000
 export const GAP = 12
+/*
+  THE ARRANGE BUTTON'S CORNER (9 December 2026). Since 21 October (e58015dd3) the arrange plus sits in the stage's top-right
+  corner (refine.css: 6px down, 8px in, a target of up to 44px), which is exactly where the starter note was put, at y 6. The
+  plus is drawn over the board, so it covered the note's own Remove control and a person could not take the blank note away.
+  The starter now starts below that corner. Pure numbers in stage pixels, so the unit tests can hold the two apart.
+*/
+export const ARRANGE_CORNER = { top: 6, right: 8, size: 44 }
+const BELOW_ARRANGE = ARRANGE_CORNER.top + ARRANGE_CORNER.size + 6
 
 /** The curated tints. `null` is "none". The values are hues, mixed in by CSS. */
 export const TINTS = [
@@ -1778,7 +1786,7 @@ export const postits = (slug) => {
     let spot
     if (mods.length === 0 || beside >= POSTIT_MIN.w + 20) {
       const sw = Math.min(POSTIT_DEFAULT.w, Math.max(150, Math.round(stage.w * 0.2) - 14), mods.length === 0 ? 999 : beside)
-      spot = { x: stage.w - sw - 8, y: 6, w: sw, h: POSTIT_DEFAULT.h }
+      spot = { x: stage.w - sw - 8, y: BELOW_ARRANGE, w: sw, h: POSTIT_DEFAULT.h }
     } else if (stage.h - bottom - GAP >= POSTIT_MIN.h + 10) {
       spot = { x: stage.w - POSTIT_DEFAULT.w - 8, y: bottom + GAP, w: POSTIT_DEFAULT.w, h: Math.min(POSTIT_DEFAULT.h, stage.h - bottom - GAP) }
     } else {

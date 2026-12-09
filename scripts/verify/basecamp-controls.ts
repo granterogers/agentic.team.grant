@@ -121,6 +121,19 @@ for (const size of sizes) {
            /* The board zoom is part of what a press can change: its label and the board scale. */
            (document.querySelector('.bczoomval')?.textContent ?? '') + (document.querySelector('[data-bc-board]')?.style.getPropertyValue('--bc-zoom') ?? ''),
            flags,
+           /*
+             THE SCHEME, which the light and dark switch (da613ac71) changes on the root element and nowhere else: every
+             colour on the page moves and not one node, word or flag does.
+           */
+           document.documentElement.dataset.scheme ?? '',
+           /*
+             WHAT THE PAGE ANNOUNCES. The microphone speaks in its own status line in the top bar (data-bc-callsay), which
+             is outside the main surface: on the project home a refused call changed that sentence and nothing else, and
+             read as a dead control. A live region changing is something a person is told, so it counts.
+           */
+           [...document.querySelectorAll('[role="status"], [role="alert"], [aria-live]')]
+             .map((e) => (e.hidden ? '' : (e.textContent ?? '').replace(/\\s+/g, ' ').trim()))
+             .join('/'),
          ].join('|')`),
     )) as string
 
@@ -136,11 +149,20 @@ for (const size of sizes) {
       report said "0 findings". CLAUDE.md's shutDock / openRail trap, a fourth
       time. Cleared before every visit so each press starts from the same
       page the collector counted.
+
+      AND SO DOES THE SIGN-IN SCREEN. The header's "Sign in" (da613ac71, 14
+      October) goes to ?welcome, and the page keeps that request for the tab
+      in sessionStorage so a reload does not lose it (bc/account.js). Correct
+      for a person; for this sweep it meant every visit after that one press
+      drew the entry screen, which has no .bcmain, and the whole audit died
+      on a selector timeout at the third control of the first route. The
+      press itself is still judged; its memory is cleared like the board's.
     */
     await page
       .evaluate(() => {
         for (const k of Object.keys(localStorage))
           if (k.startsWith('bc.layout.') || k.startsWith('bc.stage.')) localStorage.removeItem(k)
+        sessionStorage.removeItem('hq.welcome')
       })
       .catch(() => undefined)
     await page.goto(url(p), { waitUntil: 'domcontentloaded' })
@@ -252,6 +274,29 @@ for (const size of sizes) {
         that is the correct behaviour. The property is that the link is one of those schemes with a non-empty target; the
         populated-states suite checks each one is well formed.
       */
+      /*
+        A DISABLED CONTROL CANNOT BE PRESSED, and the click below waited 2.5 s and filed it as unpressable. The exemption
+        further down already accepts a disabled control as inert, but the click never let a disabled one reach it. A
+        control drawn disabled on purpose (Add Google Drive folder until Google is connected, e58015dd3 and b2db5f6d1) is
+        accepted only if it says why, beside it or in its title; a disabled control with no reason is a finding.
+      */
+      if (await el.isDisabled().catch(() => false)) {
+        const why = (
+          (await el.getAttribute('title')) ??
+          (await el.getAttribute('aria-description')) ??
+          ''
+        ).trim()
+        const describedBy = (await el.getAttribute('aria-describedby')) ?? ''
+        if (why !== '' || describedBy !== '') {
+          inert += 1
+          notes.push(
+            `${size.id} ${route} - "${name}" is disabled and says why: ${why === '' ? `see #${describedBy}` : why}`,
+          )
+        } else {
+          findings.push(`${size.id} ${route} - "${name}" is disabled and nothing says why`)
+        }
+        continue
+      }
       const handoff = /^(mailto|tel):.+/i.test((await el.getAttribute('href')) ?? '')
       let openedTab = handoff
       const onPopup = (): void => {

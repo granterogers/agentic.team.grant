@@ -235,11 +235,16 @@ await page.waitForSelector('.bcmain')
 await page.waitForTimeout(400)
 const surfaceDisabled = await page.locator('[data-bc-tick][disabled]').count()
 check('no checkbox on the To-dos surface is disabled either', surfaceDisabled === 0)
+/*
+  The words are "Add a task" since 0.107.0 (fb8cd3fd0, "one name per place": the button, the Help copy and the
+  task box all say the same thing). "Primary" is asserted as the button's kind too, not only as its being in the head.
+*/
 check(
-  'Add a Task is the primary action on the To-dos surface',
+  'Add a task is the primary action on the To-dos surface',
   (await page.locator('.bcrecordhead [data-bc-addtask]').count()) === 1 &&
     (await page.locator('.bcrecordhead [data-bc-addtask]').first().innerText()).trim() ===
-      'Add a Task',
+      'Add a task' &&
+    (await page.locator('.bcrecordhead [data-bc-addtask].bcbtn--primary').count()) === 1,
   (await page.locator('.bcrecordhead').first().innerText()).replace(/\n/g, ' / '),
 )
 check(
@@ -257,7 +262,7 @@ const formOpen = (await page.evaluate(
      return input === null ? 'no field' : (document.activeElement === input ? 'focused' : 'open')`),
 )) as string
 check(
-  'pressing Add a Task opens a form and puts the cursor in it',
+  'pressing Add a task opens a form and puts the cursor in it',
   formOpen === 'focused',
   formOpen,
 )

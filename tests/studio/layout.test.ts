@@ -149,6 +149,28 @@ describe('the starter note never covers a module', () => {
     }
   })
 
+  it('and starts below the arrange button in the top-right corner, so its own Remove control can be reached', () => {
+    for (const st of [
+      { w: 1800, h: 900 },
+      { w: 1440, h: 820 },
+      { w: 1200, h: 620 },
+    ]) {
+      L.forgetAll()
+      L.setStage(st.w, st.h)
+      const c = L.ARRANGE_CORNER
+      const corner: Rect = {
+        id: 'arrange',
+        x: st.w - c.right - c.size,
+        y: c.top,
+        w: c.size,
+        h: c.size,
+      }
+      const notes = L.postits('s') as Rect[]
+      expect(notes.length, `${st.w}x${st.h}`).toBe(1)
+      for (const n of notes) expect(overlaps(n, corner), `${st.w}x${st.h}`).toBe(false)
+    }
+  })
+
   it('CONTROL: on a wide stage there is one, so the check above is not passing on an empty list', () => {
     L.forgetAll()
     L.setStage(1800, 900)

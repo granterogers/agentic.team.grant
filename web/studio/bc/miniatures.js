@@ -527,8 +527,17 @@ export const calendarMini = (p) => cal.block(p)
   was missing, so every such answer was dropped from the room, and the refusal to a request for a password never showed (0.117.4).
 */
 const ROOM_VOICES = new Set(['', 'grant', 'you', 'office', 'the-office', 'chief-of-staff', 'claire'])
+/*
+  AND THE PERSON'S OWN EXCHANGE, WHOEVER THE PAGE GUESSED WOULD ANSWER IT (9 December 2026). chat.js labels the row that
+  waits for an answer with a keyword guess (`routeTo`: "book" is Marcus, "draft" is Oliver), and the filter above dropped
+  that row, so a message with one of those words showed no "working on it", no failure notice and no answer at all: the
+  "sent and no reply, with no state shown" that #215 fixed, back again. A row this browser is still holding for its own
+  message (`inflight`, until the office's copy replaces it) is the state of the person's request, not a specialist talking
+  in the room, and its waiting and failed forms are drawn as the team and the office anyway.
+*/
+const ownExchange = (m) => m.inflight === true
 export const roomVoices = (list) =>
-  list.filter((m) => ROOM_VOICES.has(String(m.who ?? m.from ?? '').toLowerCase()))
+  list.filter((m) => ownExchange(m) || ROOM_VOICES.has(String(m.who ?? m.from ?? '').toLowerCase()))
 
 /*
   SPD-03 (21 November 2026): a long reply showed no progress for 40 to 50 seconds. The legacy app counts a waiting
