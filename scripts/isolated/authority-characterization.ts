@@ -61,8 +61,27 @@ const TOOLS = { read: 'db.read', write: 'task.create', outward: 'notebook.write'
 const EXPECT: Record<string, Record<keyof typeof TOOLS, string>> = {
   observe: { read: 'proceed', write: 'refuse', outward: 'refuse' },
   suggest: { read: 'proceed', write: 'proceed', outward: 'ask' }, // 0612
+  // No longer offered (1163, #387, ADR-0090), still a value an office can hold: it must keep resolving as suggest does.
   act_with_review: { read: 'proceed', write: 'proceed', outward: 'ask' },
   act: { read: 'proceed', write: 'proceed', outward: 'proceed' },
+}
+{
+  const offered = (
+    await db.execute(
+      `select c ->> 'id' as id from jsonb_array_elements(app.autonomy_choices()) with ordinality as t(c, n) order by n`,
+    )
+  ).rows.map((r) => String((r as { id: string }).id))
+  check(
+    'the dial offers three settings (1163): every one it offers behaves differently from the others',
+    JSON.stringify(offered) === JSON.stringify(['observe', 'suggest', 'act']) &&
+      new Set(offered.map((id) => JSON.stringify(EXPECT[id]))).size === offered.length,
+    offered.join(','),
+  )
+  check(
+    'and the one it stopped offering behaves exactly as "Ask me first", so the page may show it as that',
+    JSON.stringify(EXPECT.act_with_review) === JSON.stringify(EXPECT.suggest),
+    'act_with_review row of the matrix compared with suggest',
+  )
 }
 for (const [level, want] of Object.entries(EXPECT)) {
   const p = await project(level)

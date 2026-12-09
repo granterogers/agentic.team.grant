@@ -134,7 +134,7 @@ check(
 )
 const copy = JSON.stringify((await one(`select app.autonomy_choices() as c`)).c)
 check(
-  'the four sentences describe the tiers and no longer claim any duty is ungoverned',
+  "the dial's sentences (three since 1163) describe the tiers and no longer claim any duty is ungoverned",
   /notices/.test(copy) &&
     /still (stop and )?ask|waits for you/.test(copy) &&
     !/not governed|does not govern/.test(copy),

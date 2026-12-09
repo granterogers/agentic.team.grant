@@ -615,9 +615,20 @@
 
 #settings .st-choices {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /*
+    Three settings since 1163 (ADR-0090), stacked as one list: the dial sits in a column of about 340px, where two
+    across wrapped every note to a word a line and three across to a syllable.
+  */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: var(--st-pad);
+}
+/* an office holding a level that is no longer offered: said once, under the choice it behaves as */
+#settings .st-dial-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font: 400 14px/20px var(--st-font);
+  color: var(--st-text-2);
 }
 #settings .st-choice {
   appearance: none;

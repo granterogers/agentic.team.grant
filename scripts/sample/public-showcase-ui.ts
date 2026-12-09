@@ -446,11 +446,12 @@ const run = async (label: string, phone: boolean): Promise<void> => {
   }
   const behaviour = await settingsTab('behaviour')
   check(
-    /Watch only/.test(behaviour) && /Act, then show me/.test(behaviour),
+    // three levels since 1163 (#387, ADR-0090): "Act, then show me" did what "Ask me first" does and is not offered
+    /Watch only/.test(behaviour) && /Ask me first/.test(behaviour),
     'Settings: the autonomy levels are explained',
   )
   await page
-    .locator('#settings button', { hasText: 'Act, then show me' })
+    .locator('#settings [data-choose$=":act"]')
     .first()
     .click({ force: true })
     .catch(() => null)

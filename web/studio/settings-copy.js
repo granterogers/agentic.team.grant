@@ -13,7 +13,7 @@
   second name for any of them.
 */
 
-/** The four levels of autonomy. The server owns the ids and the value; these are the sentences. */
+/** The three levels of autonomy offered. The server owns the ids and the value; these are the sentences. */
 export const autonomy = {
   observe: {
     name: 'Watch only',
@@ -23,14 +23,37 @@ export const autonomy = {
     name: 'Ask me first',
     note: 'Researches and prepares drafts and recommendations. Anything that changes something waits for your yes.',
   },
-  act_with_review: {
-    name: 'Act, then show me',
-    note: 'Routine work goes ahead and you see it afterwards. Anything that reaches outside Team HQ still waits for you.',
-  },
   act: {
     name: 'Act',
     note: 'Goes ahead, including outside Team HQ. Deleting, spending, changing a key, and anything meant for another person still ask you first.',
   },
+}
+
+/*
+  A level the office can still hold but no longer offers (1163, #387, ADR-0090).
+
+  "Act, then show me" (`act_with_review`) has done exactly what "Ask me first" does at every level since 30 September
+  (0612), so it stopped being offered. An office already set to it keeps working unchanged, and nobody's choice is
+  rewritten behind their back; the dial shows the setting it behaves as, and says so in a sentence. Pressing "Ask me
+  first" saves `suggest`, which changes nothing the team does.
+*/
+export const autonomyRetired = {
+  act_with_review: {
+    shownAs: 'suggest',
+    note: 'This was set to “Act, then show me”. That setting now does exactly what “Ask me first” does, so it is shown as “Ask me first”. Nothing the team does has changed.',
+  },
+}
+
+/**
+ * Which offered choice the dial marks as chosen for a stored value, and the sentence to say beside it.
+ * A value that is offered is itself; a retired value is the choice it behaves as; anything else marks nothing.
+ */
+export const dialShows = (value, options) => {
+  const ids = (options ?? []).map((o) => o.id)
+  if (ids.includes(value)) return { chosen: value, note: '' }
+  const retired = autonomyRetired[value]
+  if (retired !== undefined && ids.includes(retired.shownAs)) return { chosen: retired.shownAs, note: retired.note }
+  return { chosen: null, note: '' }
 }
 
 /** Switches that start work by themselves. */

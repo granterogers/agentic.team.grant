@@ -261,7 +261,9 @@ export function driveWatchHandler(db: SqlExecutor, fetchImpl: typeof fetch = fet
           somebody else's system, which is not internal office work merely
           because it lands in our tables. Only `act` takes it in unasked;
           `act_with_review` and `suggest` ask; `observe` refuses and records
-          why.
+          why. It is office-only by design (ADR-0090): this duty asks as the
+          office, no specialist holds it, and a plan step that names one for
+          it is refused as `specialist_not_granted` on purpose.
         */
         /*
           No `jobAskedFor`, deliberately.

@@ -1089,7 +1089,9 @@ export const TOOL_REQUESTS = [
   },
 ]
 
-export const AUTONOMY = 'act_with_review'
+// "Ask me first". It was `act_with_review` until 1163 (#387, ADR-0090) stopped offering that level: it resolves exactly as
+// `suggest`, so the baseline holds a setting the dial actually offers. `sample.ts reset` moves an older seed onto it.
+export const AUTONOMY = 'suggest'
 export const APPEARANCE = { palette: 'clay' }
 
 // ---------------------------------------------------------------------------------------------------------------------
