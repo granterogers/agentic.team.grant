@@ -230,4 +230,21 @@ describe('#280 — a promise to reach out, in the passive or with the verb as th
       expect(promisesToReachOut(body), body).toBeNull()
     }
   })
+
+  it('CONTROL: a promise that waits on his approval is a plan the approval path keeps (e2e-failure F3d)', () => {
+    for (const body of [
+      'I will email Kevin once you approve.',
+      "I'll message the supplier if you confirm the price.",
+      'With your go-ahead, I will email the roofer.',
+    ]) {
+      expect(promisesToReachOut(body), body).toBeNull()
+    }
+  })
+
+  it('but an unconditional promise beside a conditional one is still caught', () => {
+    expect(
+      promisesToReachOut('I will email Kevin once you approve. I will email the roofer today.'),
+    ).toMatch(/email the roofer/)
+    expect(promisesToReachOut('I will email the roofer.')).toMatch(/email the roofer/)
+  })
 })

@@ -77,8 +77,8 @@
       {
         "id": "I288",
         "title": "#288 ContextPack — assemble a plan's context once, with provenance attached, rather than per executor",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "Decided not built: ADR-0089 §5 (0.212.0, ff05edb35); Issue closed with reopen trigger."
       },
       {
         "id": "I292",
@@ -101,14 +101,14 @@
       {
         "id": "I372",
         "title": "#372 verify:collaborates and verify:sequence leave their pursuits' approval questions open on Grant's task table",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "Already fixed (9f349bda withdrawRunQuestions; 7 Dec runs collaborates 14/14, sequence 16/16, check:leaks clean). Issue closed."
       },
       {
         "id": "I380",
         "title": "#380 Containment: dormant and partial paths left by the #378 audit",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "Migration 1162 applied 9 Dec (0.212.0): harness blocker tasks are fixtures; task-content-containment 6/6 (5/6 without). Items 1,3,5 superseded. Issue closed."
       },
       {
         "id": "I387",
@@ -119,14 +119,14 @@
       {
         "id": "I397",
         "title": "#397 Forwarded and quoted text still carries his authority outside the typed yes; voice and dashboard yes have no delivery binding",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "Boundary accepted: ADR-0089 §1 (0.212.0). Issue closed."
       },
       {
         "id": "I403",
         "title": "#403 P3 follow-up: ~70 verification suites still insert into carrier tables with no office (fail closed since 0860)",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "suite-office baseline empty, check:suite-offices green (0.212.0); follow-ups #511 #512 #513. Issue closed."
       },
       {
         "id": "I406",
@@ -143,8 +143,8 @@
       {
         "id": "I412",
         "title": "#412 Reasoning written into the answer field: only a heuristic guard exists, no structural separation",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "Layered guard accepted as boundary: ADR-0089 §2 (0.212.0). Issue closed."
       },
       {
         "id": "I413",
@@ -155,14 +155,14 @@
       {
         "id": "I414",
         "title": "#414 Test infrastructure: verify:hq, verify:talk and npm run gate use Grant's office as the fixture",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "Release gate is gate:safe + verify:critical: ADR-0089 §3, gate-reach.md settled (0.212.0). Issue closed."
       },
       {
         "id": "I415",
         "title": "#415 Product principle: Grant only ever speaks to the chief of staff; review and hide direct-to-specialist surfaces",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "Classic chat picker removed; tests/web/no-direct-addressing.test.ts; ADR-0089 §4; deployed 0.212.0 (dpl_E9YopYSE8oxhgxWxAu7bkusLbtXi). Issue closed."
       },
       {
         "id": "I416",
@@ -185,38 +185,38 @@
       {
         "id": "I430",
         "title": "#430 Sample showcase: finish the final-build walkthroughs and the remaining visitor checks",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "PUBLIC-SAMPLE.md records Needs You intentionally empty, Skills not applicable (0.212.0). Issue closed."
       },
       {
         "id": "I461",
         "title": "#461 Hermes Agent as a manually selectable alternative execution engine",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "Parked: ADR-0092, archive tag archive/feature/hermes-agent-integration (0.212.0). Issue closed."
       },
       {
         "id": "I466",
         "title": "#466 Auth A1: email and password sign-in with optional username (feature branch, flag-gated)",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "Decided: sign-in is email + PIN, ADR-0091 (0.212.0). Issue closed."
       },
       {
         "id": "I467",
         "title": "#467 Auth A2: Google account sign-in with safe identity linking",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "Parked inside ADR-0091 with owner steps (0.212.0). Issue closed."
       },
       {
         "id": "I468",
         "title": "#468 Storage B1: storage audit, provider comparison with dated official sources, and recommendation",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "docs/storage/STORAGE-AUDIT-2026-12-09.md; keepWeeks 8->4 shipped in worker v1201 (0.212.0); provider recommendation changed. Issue closed."
       },
       {
         "id": "I471",
         "title": "#471 Export C2: restore a project package into a new project, with a round-trip test and a ZIP with manifest and checksums",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "Already built (1071/1072/1074/1077, tests/migrations/project-restore.replica.sql); 0/198 docs over 5.5 MiB. Issue closed."
       },
       {
         "id": "I476",

@@ -761,9 +761,27 @@ export const promisesToReachOut = (body: string): string | null => {
     */
     /\bI(?:'ll|\s+will|\s+am\s+going\s+to|\s+shall)\s+(?:(?:just|also|then|now|quickly|first|directly|personally|go\s+and)\s+){0,2}(?:e-?mail|ping|text|dm|whatsapp|slack|message)\s+(?!you\b|yourself\b|back\b|over\b)(?:the|them|him|her|everyone|everybody|it|this|that|[a-z][\w'-]*)\b[^.!?]{0,40}/i,
   ]
-  for (const re of claims) {
-    const hit = re.exec(text)
-    if (hit !== null) return hit[0].trim().slice(0, 80)
+  /*
+    The verb-is-the-channel form (the last claim, #280) is a plan the office CAN
+    keep when it waits on his approval: "I will email Kevin once you approve" is
+    what the approval path exists for (e2e-failure F3d delivers it untouched).
+    So that one form, and only that one, is left alone when its own sentence
+    makes it conditional on him, the same words the passive form below accepts.
+    The two channel-noun forms are unchanged.
+  */
+  const CONDITIONAL_ON_HIM =
+    /\b(?:once|if|when|after|as\s+soon\s+as)\s+you\s+(?:approve|confirm|agree|say\s+so|give|okay|ok|sign\s+off|are\s+happy)\b|\bwith\s+your\s+(?:approval|go-?ahead|ok(?:ay)?)\b/i
+  const VERB_IS_CHANNEL = claims.length - 1
+  for (const [i, re] of claims.entries()) {
+    if (i !== VERB_IS_CHANNEL) {
+      const hit = re.exec(text)
+      if (hit !== null) return hit[0].trim().slice(0, 80)
+      continue
+    }
+    for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
+      const hit = re.exec(sentence)
+      if (hit !== null && !CONDITIONAL_ON_HIM.test(sentence)) return hit[0].trim().slice(0, 80)
+    }
   }
   /*
     The passive future (#280), where nobody is the subject:
