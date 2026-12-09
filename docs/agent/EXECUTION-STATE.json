@@ -259,8 +259,8 @@
       {
         "id": "I518",
         "title": "#518 npm run shots drives the unlinked /classic studio",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "builder merged; shots 12/12 on Team HQ in 35 s; the captures found a phone search-title spacing bug, fixed and deployed in 0.218.0 (b2d9eb206)"
       },
       {
         "id": "I517",
