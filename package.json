@@ -141,6 +141,8 @@
     "verify:sync": "tsx scripts/verify/sync.ts",
     "brief": "tsx scripts/projects/brief.ts",
     "purge:fixtures": "tsx scripts/maintenance/purge-fixtures.ts",
+    "check:vercel-storage": "tsx scripts/check-vercel-storage.ts",
+    "purge:vercel-deployments": "tsx scripts/maintenance/purge-vercel-deployments.ts",
     "pin:set": "tsx scripts/ops/set-pin.ts",
     "verify:agents": "tsx scripts/verify/agents.ts",
     "verify:approval": "tsx scripts/verify/approval.ts",
