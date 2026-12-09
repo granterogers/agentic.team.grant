@@ -1,12 +1,15 @@
 /**
  * P4 step 8: MCP for a second person.
  *   npx tsx scripts/p4/mcp.ts
- * The second person consents with their OWN session (the consent form takes a signed-in session; nothing in the form can
- * name an office). The client that results must be bound to THEIR office, must not inherit either of Grant's two clients,
- * must read only their data, and must ignore an office the caller names. The client is disabled again at the end.
+ * The second person consents by signing in with THEIR email and PIN (#511: the consent form no longer takes a pasted
+ * session; nothing in the form can name an office). Their own real session, pasted, must be refused. The client that
+ * results must be bound to THEIR office, must not inherit either of Grant's two clients, must read only their data, and
+ * must ignore an office the caller names. The client is disabled again at the end. Their PIN is read from the vault
+ * (`p4.second_person.pin`, set with scripts/ops/set-pin.ts and stored there) and never printed.
  */
 import { testOrigins } from '../verify/lib/test-origin.ts'
-import { check, db, REF, results, SECOND_OFFICE, secondSession } from './lib.ts'
+import { SECOND_EMAIL } from './identity.ts'
+import { check, db, REF, results, SECOND_OFFICE, secondSession, vaultSecret } from './lib.ts'
 
 const B = `https://${REF}.supabase.co/functions/v1/mcp`
 const REDIRECT = 'https://chatgpt.com/connector_platform_oauth_redirect'
@@ -20,6 +23,8 @@ const b64u = (b: Uint8Array): string =>
 const s256 = async (v: string): Promise<string> =>
   b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v))))
 const T = (await secondSession()).access_token
+const PIN = await vaultSecret('p4.second_person.pin')
+if (PIN === '') throw new Error('the second person has no PIN in the vault (p4.second_person.pin)')
 const grantOffice = String((await rows(`select app.operator_office()::text v`))[0]?.v)
 const grantClientsBefore = await rows(
   `select client_id, office_id::text off, enabled from public.mcp_clients where office_id = app.operator_office() order by client_id`,
@@ -46,15 +51,15 @@ const q = new URLSearchParams({
   state: 'p4',
 })
 
-// consent with a made-up session is refused; with the second person's own session it yields a code
+// consent with the second person's own REAL session, pasted, is refused; their email and PIN yield a code
 const refused = await fetch(`${B}/authorize`, {
   method: 'POST',
   headers: { 'content-type': 'application/x-www-form-urlencoded' },
-  body: new URLSearchParams({ ...Object.fromEntries(q), hq_password: 'not-a-session' }).toString(),
+  body: new URLSearchParams({ ...Object.fromEntries(q), hq_password: T }).toString(),
   redirect: 'manual',
 })
 check(
-  'consent with a made-up session gets no code',
+  "the second person's own session, pasted, gets no code",
   refused.status === 401,
   `http ${refused.status}`,
 )
@@ -64,7 +69,8 @@ const allowed = await fetch(`${B}/authorize`, {
   headers: { 'content-type': 'application/x-www-form-urlencoded' },
   body: new URLSearchParams({
     ...Object.fromEntries(q),
-    hq_password: T,
+    email: SECOND_EMAIL,
+    pin: PIN,
     office_id: grantOffice,
     office: grantOffice,
   }).toString(),
@@ -73,7 +79,7 @@ const allowed = await fetch(`${B}/authorize`, {
 const code =
   new URL(allowed.headers.get('location') ?? 'https://x.invalid').searchParams.get('code') ?? ''
 check(
-  "consent with the second person's own session yields a code",
+  "the second person's email and PIN yield a code",
   allowed.status === 302 && code !== '',
   `http ${allowed.status}`,
 )

@@ -21,10 +21,19 @@
  *
  * ## The refusals matter more than the successes
  *
- * A wrong password, a wrong PKCE verifier and a replayed code are the three
- * ways this becomes an open door, and each has its own check. A flow test that
- * only walked the happy path would pass just as well with the password check
+ * A pasted token, a wrong PIN, a wrong PKCE verifier and a replayed code are
+ * the ways this becomes an open door, and each has its own check. A flow test
+ * that only walked the happy path would pass just as well with the PIN check
  * commented out.
+ *
+ * ## Consent is an email-and-PIN sign-in (#511, ADR-0091)
+ *
+ * The consent page no longer takes a pasted token: the machine key (read from
+ * the vault, never printed) must be REFUSED. The happy path signs in as a
+ * person: MCP_CONSENT_EMAIL and MCP_CONSENT_PIN name a login with a PIN (set
+ * with scripts/ops/set-pin.ts) whose office the probe client is then bound to.
+ * They come from the environment, are never printed, and without them the
+ * suite stops before contacting anything.
  *
  * Leaves a registered client behind on purpose: `mcp_oauth_clients` rows are
  * inert without a redeemed code, they record who registered when, and deleting
@@ -34,6 +43,14 @@
 const ref = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
 const B = `https://${ref}.supabase.co/functions/v1/mcp`
 
+const consentEmail = process.env.MCP_CONSENT_EMAIL ?? ''
+const consentPin = process.env.MCP_CONSENT_PIN ?? ''
+if (consentEmail === '' || consentPin === '') {
+  console.error(
+    'MCP_CONSENT_EMAIL and MCP_CONSENT_PIN are required: the consent page signs in with an email and PIN (#511)',
+  )
+  process.exit(2)
+}
 const password = process.env.HQ_PASSWORD ?? ''
 if (password === '') {
   // Read from the vault rather than required in the environment, so this runs
@@ -96,25 +113,30 @@ const q = new URLSearchParams({
 const page = await fetch(`${B}/authorize?${q.toString()}`)
 const pageText = await page.text()
 say(
-  'consent page names the client and asks for the password',
-  page.status === 200 && pageText.includes('Flow probe') && pageText.includes('Team HQ password'),
+  'consent page names the client and asks for an email and a PIN, with no token field',
+  page.status === 200 &&
+    pageText.includes('Flow probe') &&
+    pageText.includes('name="email"') &&
+    pageText.includes('name="pin"') &&
+    !pageText.includes('hq_password'),
   `${String(page.status)}, ${String(pageText.length)} bytes`,
 )
 
-// 3. wrong password is refused
-const bad = new URLSearchParams(q)
-bad.set('hq_password', 'not-the-password')
+// 3. a pasted token is refused: the real machine key, which once consented into the test office
+const pasted = new URLSearchParams(q)
+pasted.set('hq_password', process.env.HQ_PASSWORD ?? '')
 const refused = await fetch(`${B}/authorize`, {
   method: 'POST',
   headers: { 'content-type': 'application/x-www-form-urlencoded' },
-  body: bad.toString(),
+  body: pasted.toString(),
   redirect: 'manual',
 })
-say('a wrong password gets no code', refused.status === 401, `http ${String(refused.status)}`)
+say('a pasted token gets no code', refused.status === 401, `http ${String(refused.status)}`)
 
-// 4. right password redirects with a code
+// 4. the person's email and PIN redirect with a code
 const good = new URLSearchParams(q)
-good.set('hq_password', process.env.HQ_PASSWORD ?? '')
+good.set('email', consentEmail)
+good.set('pin', consentPin)
 const allowed = await fetch(`${B}/authorize`, {
   method: 'POST',
   headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -124,7 +146,7 @@ const allowed = await fetch(`${B}/authorize`, {
 const location = allowed.headers.get('location') ?? ''
 const code = new URL(location || 'https://x.invalid').searchParams.get('code') ?? ''
 say(
-  'the right password redirects with a code and the state',
+  'the right email and PIN redirect with a code and the state',
   allowed.status === 302 && code !== '' && location.includes('state=probe-state'),
   `http ${String(allowed.status)}, code ${code === '' ? 'missing' : 'present'}`,
 )

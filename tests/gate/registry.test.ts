@@ -39,7 +39,9 @@ describe('the registries are sound', () => {
     expect(CRITICAL.length).toBeGreaterThanOrEqual(30)
     // Raised 70 to 75 for the Chief of Staff reliability proofs (approval-asked-once, specialist-reassign-worker): each
     // guards a live path that no other critical proof covers. The ceiling still bounds the tier; it is not a count to hit.
-    expect(CRITICAL.length).toBeLessThanOrEqual(75)
+    // Raised 75 to 76 for mcp-consent-signin (#511): the only proof that an MCP consent binds the signed-in office and
+    // refuses a pasted token, on the door through which an outside AI application is connected to an office.
+    expect(CRITICAL.length).toBeLessThanOrEqual(76)
     for (const p of CRITICAL) {
       expect(p.why.length, p.name).toBeGreaterThanOrEqual(20)
       expect(p.min, `${p.name} needs an assertion floor`).toBeGreaterThanOrEqual(1)

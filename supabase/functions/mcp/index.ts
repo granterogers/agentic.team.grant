@@ -38,7 +38,7 @@
  * everything rather than waving requests through.
  */
 
-import { resolveSpeaker } from '../../../src/auth/speaker.ts'
+import { consentPage, escapeHtml, signInAndIssue } from '../../../src/mcp/consent.ts'
 import { badValue, rpcArgs, scopeRefusal, toolNamed, visibleTools } from './tools.ts'
 
 const DB_URL = Deno.env.get('SUPABASE_URL') ?? ''
@@ -102,12 +102,13 @@ const rpcError = (id: unknown, code: number, message: string): Response =>
 // that only probes the origin will not, and that is a real limitation stated
 // here rather than discovered later.
 //
-// ## PKCE, and one password
+// ## PKCE, and the page's own sign-in
 //
 // The client is public and registers itself, so the code is protected by PKCE
-// (S256 only) rather than a secret. Consent is a page that asks for the Team HQ
-// password — the one Grant already has. Inventing a second credential for a
-// system with one user would be ceremony, not security.
+// (S256 only) rather than a secret. Consent is a page that asks for the email
+// and PIN the person already signs in to Team HQ with (ADR-0091, #511), and the
+// code is issued for the office THEIR LOGIN resolves to, in the database
+// (migration 1168). No pasted token is accepted, and nothing names an office.
 // ---------------------------------------------------------------------------
 
 /**
@@ -124,8 +125,6 @@ const rpcError = (id: unknown, code: number, message: string): Response =>
  * origin, so the whole url is derivable without trusting a proxy header.
  */
 const PUBLIC_BASE = `${(Deno.env.get('SUPABASE_URL') ?? '').replace(/\/+$/, '')}/functions/v1/mcp`
-
-const HQ_TOKEN = Deno.env.get('HQ_API_TOKEN') ?? ''
 
 const base64url = (bytes: Uint8Array): string =>
   btoa(String.fromCharCode(...bytes))
@@ -147,72 +146,6 @@ const html = (body: string, status = 200): Response =>
     status,
     headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
   })
-
-/**
- * The consent page.
- *
- * Names the client asking, because "some application wants access" is not
- * consent — and this is the only moment Grant can notice that something he did
- * not install is asking for his project store.
- */
-const consentPage = (
-  clientName: string,
-  params: URLSearchParams,
-  error?: string,
-): string => `<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Authorise ${escapeHtml(clientName)}</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-    margin: 0; min-height: 100vh; display: grid; place-items: center;
-    background: #0f1115; color: #e8eaed; padding: 24px; }
-  .card { width: 100%; max-width: 380px; background: #171a21; border: 1px solid #262a33;
-    border-radius: 14px; padding: 26px; }
-  h1 { font-size: 17px; margin: 0 0 4px; }
-  p { color: #9aa3b2; margin: 0 0 18px; font-size: 13px; }
-  b { color: #e8eaed; }
-  ul { color: #9aa3b2; font-size: 13px; padding-left: 18px; margin: 0 0 18px; }
-  input { width: 100%; box-sizing: border-box; padding: 11px 12px; font: inherit;
-    border: 1px solid #2c313b; border-radius: 9px; background: #0f1115; color: #e8eaed; }
-  button { width: 100%; margin-top: 12px; padding: 11px; font: inherit; font-weight: 600;
-    border: 0; border-radius: 9px; background: #4f7cff; color: #fff; cursor: pointer; }
-  .err { color: #ff8a8a; font-size: 13px; margin-top: 12px; }
-</style></head><body>
-<form class="card" method="POST">
-  <h1>Authorise <b>${escapeHtml(clientName)}</b></h1>
-  <p>It is asking to connect to AI Team HQ. If you did not just start this, close the page.</p>
-  <ul>
-    <li>Read your projects, documents and staff</li>
-    <li>Add documents and ask the team for work</li>
-  </ul>
-  ${[...params.entries()]
-    .map(([k, v]) => `<input type="hidden" name="${escapeHtml(k)}" value="${escapeHtml(v)}">`)
-    .join('')}
-  <input type="password" name="hq_password" placeholder="Your Team HQ sign-in token" autofocus
-    autocomplete="current-password">
-  <button type="submit">Allow</button>
-  ${error === undefined ? '' : `<div class="err">${escapeHtml(error)}</div>`}
-</form></body></html>`
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
-
-/** A Supabase session is a three-part JWT of real length; the machine key is not. */
-const looksLikeSession = (v: string): boolean => v.split('.').length === 3 && v.length > 60
-
-/** Constant-time-ish comparison of the machine key (binds to the TEST office only). */
-const passwordMatches = async (presented: string): Promise<boolean> => {
-  if (HQ_TOKEN === '' || presented === '') return false
-  const [a, b] = await Promise.all([sha256(presented), sha256(HQ_TOKEN)])
-  return a === b
-}
 
 Deno.serve(async (request: Request): Promise<Response> => {
   if (request.method === 'OPTIONS') return json({ ok: true })
@@ -299,52 +232,36 @@ Deno.serve(async (request: Request): Promise<Response> => {
     const shown = registered
 
     if (request.method !== 'POST') {
-      // Ask. Everything the client sent is carried through as hidden fields, so
-      // the POST that follows is the same request plus a password.
+      // Ask. Everything the client sent is carried through as hidden fields
+      // (never a typed or pasted secret), so the POST that follows is the same
+      // request plus an email and a PIN.
       return html(consentPage(shown, params))
     }
 
     /*
-      WHO IS CONSENTING decides WHICH OFFICE this client will belong to for the rest of its life (P3). The machine key
-      names nobody, so it can no longer consent for a real office: it binds the client to the TEST office (the office
-      every harness credential belongs to). A signed-in person consents with their own session, and the client is bound to
-      the office THEIR LOGIN resolved to. Neither can name an office; nothing in the form can.
+      WHO SIGNS IN decides WHICH OFFICE this client will belong to for the rest of its life (P3, #511). The person signs in
+      with the email and PIN they use for Team HQ (ADR-0091); the PIN is hashed here and checked in the database with the
+      signin function's wrong-try counter, and the code is issued for the office THEIR LOGIN resolves to
+      (`mcp_consent_with_pin`, migration 1168). A pasted token - a session or the machine key - is refused before the
+      database is asked anything. Nothing in the form names an office, and nothing sent from here does either. The email
+      and the PIN are never logged.
     */
-    const offered = params.get('hq_password') ?? ''
-    let consentOffice: string | null = null
-    if (looksLikeSession(offered)) {
-      const who = await resolveSpeaker(offered, {
-        hqToken: HQ_TOKEN,
-        supabaseUrl: DB_URL,
-        anonKey: Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-        serviceKey: SERVICE_KEY,
-      })
-      if (who !== null && who.kind !== 'service' && who.office !== null) consentOffice = who.office
-    } else if (await passwordMatches(offered)) {
-      const machine = (await rpc('resolve_machine_office', {}).catch(() => null)) as {
-        ok?: boolean
-        office_id?: string
-      } | null
-      if (machine?.ok === true && typeof machine.office_id === 'string')
-        consentOffice = machine.office_id
-    }
-    if (consentOffice === null) {
-      const retry = new URLSearchParams(params)
-      retry.delete('hq_password')
-      return html(consentPage(shown, retry, 'That was not accepted.'), 401)
-    }
-
     const code = randomToken('mcpa')
-    const issued = (await rpc('mcp_issue_code', {
-      p_office: consentOffice,
-      p_client_id: clientId,
-      p_redirect_uri: redirectUri,
-      p_code_sha256: await sha256(code),
-      p_code_challenge: challenge,
-      p_resource: params.get('resource'),
-    })) as Record<string, unknown>
-    if (issued.error !== undefined) {
-      return html(`<p>${escapeHtml(String(issued.error))}</p>`, 400)
+    const outcome = await signInAndIssue(
+      params,
+      {
+        clientId,
+        redirectUri,
+        codeSha256: await sha256(code),
+        challenge,
+        resource: params.get('resource'),
+      },
+      rpc,
+    )
+    if (!outcome.ok) {
+      // A request the sign-in cannot fix (an unregistered redirect, a client of another office) is a dead end, not a retry.
+      if (outcome.status === 400) return html(`<p>${escapeHtml(outcome.sentence)}</p>`, 400)
+      return html(consentPage(shown, params, outcome.sentence), outcome.status)
     }
 
     const back = new URL(redirectUri)
