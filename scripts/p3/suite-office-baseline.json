@@ -58,14 +58,5 @@
     "undoable_actions",
     "workspace_layouts"
   ],
-  "files": {
-    "scripts/verify/slack.ts": {
-      "slack_workspaces": 1,
-      "projects": 1,
-      "jobs": 4,
-      "inbound_commands": 3,
-      "notification_preferences": 2,
-      "undoable_actions": 1
-    }
-  }
+  "files": {}
 }

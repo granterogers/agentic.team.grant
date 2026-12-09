@@ -23,7 +23,8 @@
  *    newest 7 days that HAVE a verified run are kept (not "the last 7 calendar days": a 3-day outage must not leave
  *    the office with 4 daily copies, and "newest 7 daily backups" is a count of backups).
  *  - WEEKLY is an ISO 8601 week (Monday first, UTC; week 1 holds the first Thursday, so 2027-01-01 is 2026-W53). The
- *    previous 8 ISO weeks are the 8 BEFORE the current week, which is excluded. The newest verified run of each is
+ *    previous 4 ISO weeks are the 4 BEFORE the current week, which is excluded (8 until 9 December 2026; #468 halved it
+ *    because 15 kept runs of ~54 MB would fill the 1 GB free storage by mid-January). The newest verified run of each is
  *    kept even when it is older than the daily window. A run that is both a daily and a weekly counts once.
  *  - The newest verified backup is always kept, whatever the numbers in the policy say.
  *  - A backup is ONE unit, however many objects it holds (246 to 286 a night). A run is kept or dropped whole; the
@@ -69,7 +70,7 @@ export interface Policy {
 
 export const DEFAULT_POLICY: Policy = {
   keepDays: 7,
-  keepWeeks: 8,
+  keepWeeks: 4,
   minAgeHours: 24,
   maxDeletes: 30,
 }

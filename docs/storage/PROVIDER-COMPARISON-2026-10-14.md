@@ -47,6 +47,12 @@ At the 100 GB row the B2 egress allowance is 3 × 100 GB = 300 GB. If monthly do
 
 ## Recommendation
 
+> **Changed on 9 December 2026 (#468).** Stay on Supabase Storage. Use the user-controlled Google Drive copy (#510) as the off-project
+> backup. Do not move to R2 now. R2's free tier needs a payment method on the account, which conflicts with the ~£0 constraint. The
+> measured audit (`docs/storage/STORAGE-AUDIT-2026-12-09.md`) shows the pressure is backups, not files: 730 MB of 792 MB stored. That
+> was handled inside the free tier by keeping 4 weekly backups instead of 8. Revisit R2 or B2 only if the files bucket, not backups,
+> passes about 500 MB, or the owner accepts a payment method on file. The October text below is kept as written.
+
 **Primary object store: Cloudflare R2.** It is the lowest cost at 25 and 100 GB under these assumptions and its egress is not billed, so cost does not rise with downloads. The 10 GB free tier covers a small estate at no cost.
 
 **Alternative: Backblaze B2**, if the lowest cost at scale matters more than unmetered downloads. Its egress allowance is generous but finite.

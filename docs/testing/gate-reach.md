@@ -136,3 +136,15 @@ exists for.
   specialist's tool), and the rest is listed above in the order it should be done.
 * Until then the release status of the old gate is **PARTIAL**, and `gate:safe` plus the manual acceptance in
   `docs/ux/closure-2026-10-03.md` is what stands in for it.
+
+## Settled, 9 December 2026 (#414, ADR-0089)
+
+* **The release gate is `gate:safe` plus `verify:critical`.** `gate:safe` fingerprints Grant and every other office
+  before and after and fails if one moved; `verify:critical` holds the replica proofs for tenant isolation, approvals,
+  jobs, delivery, tasks and provenance. A release is green when both are.
+* **`npm run gate` is an end-to-end run, not a release gate.** It spends model calls and presses on live offices, so it
+  runs only when the owner authorises that run, with the production flags set for it. Its PARTIAL status above no longer
+  blocks anything.
+* Since this file was written: every live Team HQ suite runs on the TEST office (#375 item 8), the office-key suites
+  joined `gate:safe` (#468), `verify:talk` drives Team HQ with simulated audio, and #403 brought the suites' inserts with
+  no office from 272 to 0 (`check:suite-offices`, baseline 0).

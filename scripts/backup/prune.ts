@@ -1,6 +1,6 @@
 /**
  * Thin out the backups to the owner's policy: the newest 7 daily verified backups, plus the newest verified backup of each
- * of the previous 8 ISO weeks. Nothing else this system made is ever deleted, and nothing it did not make is ever touched.
+ * of the previous 4 ISO weeks (8 until 9 December 2026, #468). Nothing else this system made is ever deleted, and nothing it did not make is ever touched.
  *
  *   npm run backup:prune                    # a DRY RUN: verifies, prints the plan, deletes nothing
  *   npm run backup:prune -- --attended      # deletes exactly what the plan names (and needs the production-write approval)

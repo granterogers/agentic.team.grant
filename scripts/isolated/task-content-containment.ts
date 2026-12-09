@@ -45,13 +45,14 @@ const harnessJob = String(
 const realJob = await realParent(db)
 
 /*
-  The writer that lets harness work through: app.blocker_makes_a_task (a
-  trigger) files a task for a blocker that stops a job, with added_by the
-  originating agent -- so tasks.is_fixture says real whatever the job was. It
+  The writer that used to let harness work through: app.blocker_makes_a_task (a
+  trigger) files a task for a blocker that stops a job. Until 1162 it wrote
+  added_by as the originating agent, so tasks.is_fixture said real whatever the
+  job was. Since 1162 it asks app.harness_job, as app.task_add does (0369), and a
+  harness job's task is flagged at the moment it is written (#380 item 4). It
   sets no due date and assigns it to him; a date given later, and the task
   handed to nobody (the dashboard's edit does both), is what puts it in the
   calendar plan and in the briefing's unowned-deadline line.
-  app.task_add, by contrast, already relabels a harness job's task.
 */
 const blockerTask = async (title: string, job: string) => {
   await db.execute(`insert into public.blockers (office_id, job_id, project_id, requested_action, why_needed, consequences_of_delay,
@@ -67,12 +68,18 @@ const blockerTask = async (title: string, job: string) => {
 await blockerTask(`Harness task ${run}`, harnessJob)
 await blockerTask(`Real task ${run}`, realJob)
 const pre = await one(`select count(*)::int as n,
-    bool_and(app.harness_task(t.is_fixture, t.job_id) = (t.title like 'Harness%')) and bool_and(not t.is_fixture) as ok
+    bool_and(app.harness_task(t.is_fixture, t.job_id) = (t.title like 'Harness%')) as canonical,
+    bool_and(t.is_fixture = (t.title like 'Harness%')) as flagged
   from public.tasks t where t.title like ${lit(`% task ${run}`)} and t.due_on is not null`)
 check(
-  'precondition: harness by app.harness_task, real by tasks.is_fixture',
-  pre.ok === true && pre.n === 2,
-  `${String(pre.n)} tasks, ${String(pre.ok)}`,
+  'precondition: both tasks were filed, and app.harness_task tells them apart',
+  pre.canonical === true && pre.n === 2,
+  `${String(pre.n)} tasks, ${String(pre.canonical)}`,
+)
+check(
+  '#380 (1162): a harness blocker task is flagged by tasks.is_fixture itself, and the real one is not',
+  pre.flagged === true,
+  String(pre.flagged),
 )
 
 const plan = jsonOf(

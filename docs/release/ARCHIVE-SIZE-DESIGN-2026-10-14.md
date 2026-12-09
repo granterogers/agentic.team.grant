@@ -71,6 +71,9 @@ part is missing before any byte is sent.
 
 - **Files larger than one part.** A single original over 5.5 MiB cannot be carried in a set yet. The restriction is named
   to the user at download. Splitting one file across parts is the next step if a real project needs it.
+- **Storage left by an export and by an abandoned restore: BUILT** (checked 9 December 2026, #471). `sweepOffice` in
+  `src/portability/set-store.ts` removes export caches and unfinished restores after 24 hours, and the gateway calls it
+  (`supabase/functions/hq-api/index.ts`). The two paragraphs below are the original description of the gap.
 - **Storage left by an export.** Each set download leaves its cache (index, package, plan) under `exports/`. Nothing sweeps
   it yet. Size per export is at most about 2 MiB (the package) plus the plan. A sweep, by age and by office, is needed
   before this runs at scale on the free storage tier.

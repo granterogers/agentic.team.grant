@@ -44,13 +44,17 @@ const names = (ds: readonly { name: string }[]): string[] => ds.map((d) => d.nam
 const ruleOf = (plan: Plan, r: RunInfo): string | undefined =>
   [...plan.keep, ...plan.remove, ...plan.unknown].find((d) => d.name === r.name)?.rule
 const policy = (over: Partial<Policy>): Policy => ({ ...DEFAULT_POLICY, ...over })
-/** Isolates the owner's two rules from the two safety limits. */
-const PURE: Policy = { ...DEFAULT_POLICY, minAgeHours: 0, maxDeletes: 10_000 }
+/**
+ * Isolates the owner's two rules from the two safety limits. The algorithm cases below were written for the original
+ * 8-week count and keep it explicitly, so they test the planner, not the configured number (#468 made the default 4;
+ * the case after `the owner policy is what is configured` covers that default).
+ */
+const PURE: Policy = { ...DEFAULT_POLICY, keepWeeks: 8, minAgeHours: 0, maxDeletes: 10_000 }
 
 describe('the owner policy is what is configured', () => {
-  it('is the newest 7 daily verified plus the previous 8 ISO weeks', () => {
+  it('R468: is the newest 7 daily verified plus the previous 4 ISO weeks', () => {
     expect(DEFAULT_POLICY.keepDays).toBe(7)
-    expect(DEFAULT_POLICY.keepWeeks).toBe(8)
+    expect(DEFAULT_POLICY.keepWeeks).toBe(4)
   })
 
   it('keeps exactly seven days of a long nightly series, then a thin weekly tail', () => {
@@ -65,6 +69,18 @@ describe('the owner policy is what is configured', () => {
     expect(plan.keep.filter((d) => d.rule === 'weekly')).toHaveLength(7)
     expect(plan.keep).toHaveLength(14)
     expect(plan.remove).toHaveLength(80 - 14)
+  })
+
+  it('R468: with the configured default, a long nightly series keeps at most 11 runs (7 daily + 4 weekly, one shared)', () => {
+    const runs = nightly(80)
+    const plan = planRetention(runs, NOW, { ...DEFAULT_POLICY, minAgeHours: 0, maxDeletes: 10_000 })
+    expect(
+      plan.keep.filter((d) => d.rule === 'daily' || d.rule === 'newest-verified'),
+    ).toHaveLength(7)
+    // the newest of the previous 4 weeks is already a daily, which counts once: 3 weekly keepers remain
+    expect(plan.keep.filter((d) => d.rule === 'weekly')).toHaveLength(3)
+    expect(plan.keep).toHaveLength(10)
+    expect(plan.remove).toHaveLength(80 - 10)
   })
 })
 

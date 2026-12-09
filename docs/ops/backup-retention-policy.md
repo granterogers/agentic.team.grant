@@ -26,6 +26,16 @@ What was done (`npm run backup:prune -- --attended --interrupted`, both producti
 After: **559.7 MB stored (0.52 GiB), backups 481.8 MB.** Two tool changes made this possible and are part of the same change: bulk deletion
 (100 paths a call, manifest objects in a call of their own first) and `--interrupted` (`planInterrupted` / `applyInterrupted`).
 
+## Amended 9 December 2026: 4 weeks, not 8 (#468)
+
+The weekly count is now **4** (`DEFAULT_POLICY.keepWeeks`). Grant approved the backlog's recommendations in advance (9 December 2026,
+"anything that requires my input ... I approve that recommendation"). The reason is measured, not preferred. Storage was 792 MB of the free
+1,000 MB. Backups were 730 MB of that: 15 kept runs of about 54 MB each, each growing about 0.33 MB a day. That is about 5 MB a day in total,
+so the limit would have been reached around mid-January. With 7 + 4 the kept set is at most 11 runs (about 600 MB), which gives roughly 100
+days of headroom at the same growth. Once the Drive copy of #510 is live, the long tail lives off-project. `docs/storage/STORAGE-AUDIT-2026-12-09.md`
+has the numbers. The nightly prune (`backup.auto_prune`, on) removes the four oldest weeklies on its next pass after the worker carrying this is
+deployed. Everything below is the original wording; read "8" in it as "4".
+
 ## The owner's policy, verbatim
 
 > the desired future backup retention is: (1) the NEWEST 7 DAILY VERIFIED backups; PLUS (2) the NEWEST VERIFIED backup from each of the

@@ -136,12 +136,12 @@ not the function; the date anchor still reads 2026-10-05. A real run has not yet
 | Search and command bar | FULLY DEMONSTRATED | tasks, documents, people | yes | yes: search found a task; the bar listed a project | the bar lists projects, tools and records; Shift+Enter searches everything |
 | Delegation | FULLY DEMONSTRATED | Claire to Grace to Daniel and back, a synthesis | read-only | yes (chat and Agentic Team) | answers carry the product's own quirks (see Known limits) |
 | Agent-made work | FULLY DEMONSTRATED | caption (Oliver), status report, costs report | read-only | yes | a made report is a PDF document |
-| Needs You (a question waiting on a decision) | REMAINING GAP | none: the blocker list is empty | n/a | yes (empty state reads "Nothing is waiting on a decision from you") | no real blocker could be produced without hand-writing one; a draft awaiting review exists but Team HQ lists only accepted work |
+| Needs You (a question waiting on a decision) | INTENTIONALLY EMPTY (decided 9 Dec 2026, #430) | none: the blocker list is empty | n/a | yes (empty state reads "Nothing is waiting on a decision from you") | a visitor can decide nothing, and a hand-written blocker would be fake data; the empty state is the honest demonstration |
 | Approvals and tool requests | SAFE READ-ONLY DEMONSTRATION | Oliver asks for Sending email | Approve and Decline refused in a sentence | yes | the office key and a visitor can approve nothing |
 | Decisions, lessons | DEMONSTRATED WITH SYNTHETIC DATA | 2 decisions, 3 lessons | read-only | yes | |
 | Automations (duties) | DEMONSTRATED WITH SYNTHETIC DATA | a Monday-morning duty | read-only | surveyed earlier; **not re-tested** on the final build | its runs are hidden |
 | Calendar | EXPLAINED | none | n/a | yes | not a released feature of Team HQ; Schedule is dated work. The team answers "no calendar entries" |
-| Skills | NOT ASSESSED | none | n/a | **NOT TESTED** | not confirmed whether Team HQ shows them as their own page |
+| Skills | NOT APPLICABLE (assessed 9 Dec 2026, #430) | none | n/a | n/a | Team HQ has no Skills page; skills are a field on a team member's card (`web/studio/bc/shell.js`) |
 | Notifications, briefings | REQUIRES REAL ACCOUNT | none | n/a | n/a | delivered through Telegram, Slack or voice, which the Sample never holds |
 | Settings (all tabs) | SAFE READ-ONLY DEMONSTRATION | read-only; a line says it is the Sample | refused changes answer in a sentence | yes: Autonomy, Requests, Learned, Services, Messaging; Appearance is local only | only connections, channels and health deep-link |
 | Services and connections | EXPLAINED | all "Not connected" | the cards open Settings | yes | nothing is shown as connected |
@@ -156,6 +156,12 @@ not the function; the date anchor still reads 2026-10-05. A real run has not yet
 **Remaining concrete gaps:** the final desktop and phone walkthroughs; a Needs You example; contact Save and Remove and the
 Automations tab pressed as a visitor on the final build; Skills unassessed; the first run of the dates job unobserved; the team's
 awareness of its own Activity (#425).
+
+**Closed on 9 December 2026 (#430):** the desktop and phone walkthroughs ran on 6 October (73/73 each, every visitor press
+refused in a sentence). Needs You is intentionally empty, and Skills is not applicable (rows above). The team's awareness of
+its own Activity is #425(b), built separately. What is still unobserved, and is recorded rather than faked: the dates job's
+first scheduled run, and contact Save and Remove pressed on today's build. Each is a visitor read with no write, so the
+next walkthrough (`npm run sample:public-showcase-ui -- --only=desktop`, then `--only=phone`) covers it.
 
 ## Is the Sample clean rather than test debris?
 
