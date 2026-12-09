@@ -247,8 +247,8 @@
       {
         "id": "I514",
         "title": "#514 Derive the outside-audience floor from the destination",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "builder merged (17bda4b6a, ADR-0093); migration 1167 applied and worker v1206 deployed from 8c47b3ab6 (0.221.0); outside-floor-from-destination 35/35 (25/35 with the old line), verify:critical 77/77; live: a stranger's address reads outside"
       },
       {
         "id": "I512",
@@ -268,7 +268,12 @@
         "status": "todo",
         "evidence": null
       },
-      { "id": "I516", "title": "#516 gmail.draft attachments", "status": "todo", "evidence": null },
+      {
+        "id": "I516",
+        "title": "#516 gmail.draft attachments",
+        "status": "done",
+        "evidence": "builder merged (8c47b3ab6, 0.221.0, ADR-0087 addendum); migration 1169 applied and worker v1206 deployed; draft-attachments-516 20/20 (crashes without 1169; lists the sibling's file with the project filter removed), 22 unit tests, verify:critical 77/77; gmail.send still off"
+      },
       {
         "id": "I515",
         "title": "#515 Plan steps that write: slack.post, notion.write, calendar.write, notebook.write, MCP tools/call",

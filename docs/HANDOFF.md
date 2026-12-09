@@ -13,8 +13,17 @@
 >   the signed-in person's office; a pasted session or the machine key is refused. `verify:oauth` now needs
 >   `MCP_CONSENT_EMAIL` and `MCP_CONSENT_PIN` for a TEST login with a PIN (`npm run pin:set`, at a terminal). Critical
 >   tier cap 75 to 76 for `mcp-consent-signin`.
-> - In progress with builders: #514, #516, #515, #512, #517. Migration numbers reserved: 1167 (#514), 1169 (#516),
->   1170-1174 (#515), 1175 (#512), 1176-1178 (#517).
+> - **#514 (0.220.0, migration 1167, ADR-0093):** for a delivery capability, `mayAct` gives `app.authorize_effect` the
+>   larger of the declared audience and the one `app.destination_audience` proves from the office's own records; a
+>   delivery with no destination, the wrong kind, or one not provably the office's is outside (always asks).
+>   `gmail.draft` therefore always reports `outside_audience`. Slack channels count as outside unless the caller lists
+>   members. Critical tier cap 76 to 77 for `outside-floor-from-destination`.
+> - **#516 (0.221.0, migration 1169, worker v1206):** `gmail.draft` can attach the dashboard project's own stored files,
+>   named in the request (at most 5, 18 MiB); the question names each file and size and the fingerprint binds them.
+>   `app.draft_attachable_files` is the only lister. `gmail.send` stays off. The page was not redeployed (no `web/`
+>   change); it still shows 0.218.0.
+> - In progress with builders: #515, #512, #517. Migration numbers reserved: 1170-1174 (#515), 1175 (#512), 1176-1178
+>   (#517).
 > - Not run: `verify:duties` against the TEST office (the session's safety classifier declined the production run);
 >   its office-scoped dispatcher is proven on the replica.
 >
