@@ -14,7 +14,8 @@
  *
  * The access token is generated once and stored in the vault. On every deploy
  * after that the existing one is reused, because rotating a token nobody asked
- * to rotate would silently lock Grant's phone out of the dashboard.
+ * to rotate would silently lock Grant's phone out of the dashboard. Rotation is
+ * `npm run machine-key:rotate` (#512), with a grace window; not a flag here.
  */
 import '../../src/safety/require-production-writes.ts'
 import { randomBytes } from 'node:crypto'
@@ -40,7 +41,15 @@ if (supabaseToken === undefined || supabaseToken === '') {
 const ref = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
 const api = `https://api.supabase.com/v1/projects/${ref}`
 const db = new ManagementApiExecutor(ref, supabaseToken)
-const rotate = process.argv.includes('--rotate-token')
+// A rotation is no longer a deploy flag (#512): it replaced the key with no grace window, set only HQ_API_TOKEN, and
+// recorded nothing. `npm run machine-key:rotate` keeps the old key working for a window, writes the vault and every
+// function secret together, and leaves the register (docs/ops/machine-key-holders.json) to say who must update.
+if (process.argv.includes('--rotate-token')) {
+  console.error(
+    'deploy:hq no longer rotates the token. Run `npm run machine-key:rotate -- --dry-run`, then `npm run machine-key:rotate`.',
+  )
+  process.exit(2)
+}
 // Deploy the page even when its fingerprint matches the live deployment's (#427). The function deploy above it never skips.
 const force = process.argv.includes('--force')
 
@@ -52,15 +61,15 @@ const existing = (
 ).rows[0]
 
 let token = existing?.v === undefined ? '' : String(existing.v)
-if (token === '' || rotate) {
-  // 32 bytes, base64url. Long enough that guessing is not a strategy, short
+if (token === '') {
+  // First deploy of a project only. 32 bytes, base64url. Long enough that guessing is not a strategy, short
   // enough to paste on a phone once.
   token = randomBytes(32).toString('base64url')
   await db.execute(`
     select app.store_secret('hq.api_token', '${token.replace(/'/g, "''")}',
       'Bearer token for the Team HQ read endpoint. A capability, not a password: it grants exactly four read-only sections.')
   `)
-  console.log(rotate ? 'token ROTATED (old devices must re-enter it)' : 'token generated')
+  console.log('token generated')
 } else {
   console.log('token: reusing the one in the vault')
 }
@@ -142,6 +151,8 @@ for (const [src, name] of [
   ['src/portability/originals.ts', 'originals.ts'],
   ['src/files/policy.ts', 'policy.ts'],
   ['src/files/links.ts', 'links.ts'],
+  // The machine key's rule, with the grace window of a rotation (#512).
+  ['src/auth/machine-key.ts', 'machine-key.ts'],
   // Project sets (#471, item 5): a project larger than one archive is carried in parts (set-store imports parts and originals).
   ['src/portability/parts.ts', 'parts.ts'],
   ['src/portability/set-store.ts', 'set-store.ts'],

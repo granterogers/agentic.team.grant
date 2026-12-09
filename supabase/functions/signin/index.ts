@@ -55,6 +55,7 @@
  */
 
 import { googleOffered, googleStartPlan } from '../../../src/auth/google-flow.ts'
+import { machineKeyMatches, readMachineKeys } from '../../../src/auth/machine-key.ts'
 import {
   NOT_SWITCHED_ON,
   normaliseEmail,
@@ -76,18 +77,12 @@ const PIN_LOCKED = 'Too many wrong PINs. Try again in fifteen minutes.'
 const DB_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-const HQ_TOKEN = Deno.env.get('HQ_API_TOKEN') ?? ''
+// The machine key now, and the one before the last rotation with its grace window (#512).
+const MACHINE_KEYS = readMachineKeys((name) => Deno.env.get(name))
 
-/** Constant time, the same comparison `hq-api` makes, for the same reason. */
-const isOfficeKey = async (presented: string): Promise<boolean> => {
-  if (HQ_TOKEN === '' || presented === '') return false
-  const digest = async (v: string) =>
-    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)))
-  const [a, b] = await Promise.all([digest(presented), digest(HQ_TOKEN)])
-  let diff = 0
-  for (let i = 0; i < a.length; i += 1) diff |= (a[i] ?? 0) ^ (b[i] ?? 0)
-  return diff === 0
-}
+/** Constant time, the same rule `hq-api` applies (src/auth/machine-key.ts), for the same reason. */
+const isOfficeKey = async (presented: string): Promise<boolean> =>
+  await machineKeyMatches(presented, MACHINE_KEYS)
 
 const ALLOWED_ORIGINS = (Deno.env.get('SIGNIN_ALLOWED_ORIGIN') ?? '')
   .split(',')

@@ -33,6 +33,7 @@
     "gate",
     "gate:safe",
     "hq:token",
+    "machine-key:rotate",
     "mcp:revoke",
     "migrate",
     "migrate:one",

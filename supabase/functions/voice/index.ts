@@ -106,6 +106,9 @@ const TEST_SESSION = /^(fixture|verify|probe|gate|ledger-proof)-/
 const allowed = async (presented: string | null): Promise<Speaker | null> =>
   await resolveSpeaker(presented, {
     hqToken: HQ_TOKEN,
+    // The key before the last rotation, inside its grace window only (#512, src/auth/machine-key.ts).
+    hqTokenPrevious: Deno.env.get('HQ_API_TOKEN_PREVIOUS') ?? '',
+    hqTokenPreviousUntil: Deno.env.get('HQ_API_TOKEN_PREVIOUS_UNTIL') ?? '',
     supabaseUrl: Deno.env.get('SUPABASE_URL') ?? '',
     anonKey: Deno.env.get('SUPABASE_ANON_KEY') ?? '',
     serviceKey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',

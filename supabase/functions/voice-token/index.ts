@@ -212,6 +212,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
   */
   const speaker = await resolveSpeaker(bearerOf(request), {
     hqToken: Deno.env.get('HQ_API_TOKEN') ?? '',
+    // The key before the last rotation, inside its grace window only (#512, src/auth/machine-key.ts).
+    hqTokenPrevious: Deno.env.get('HQ_API_TOKEN_PREVIOUS') ?? '',
+    hqTokenPreviousUntil: Deno.env.get('HQ_API_TOKEN_PREVIOUS_UNTIL') ?? '',
     supabaseUrl: DB_URL,
     anonKey: Deno.env.get('SUPABASE_ANON_KEY') ?? '',
     serviceKey: SERVICE_KEY,
