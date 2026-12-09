@@ -59,7 +59,25 @@ healthy and the check recorded its scopes, so the card never claims a gap it can
 the page: the next permission the office asks for appears the same way. Proof: `offsite-drive-510` (with a control) and
 `npm run verify:google-permission` (desktop and phone, with a control).
 
+## Addendum, 9 December 2026: sealed and checked a piece at a time
+
+The first version packed the whole bundle, sealed it in one Web Crypto call, then decrypted it whole and sliced every
+entry out to verify it. Measured locally on a synthetic 60 MB run through the real handler (Node 22, sampled
+`process.memoryUsage()`), that peaked at about **229 MB of buffers above baseline (RSS +340 MB)**, which would not fit an
+edge worker's 256 MB.
+
+Now `sealForOffsiteReleasing` packs and seals in 1 MiB pieces into the one buffer that is uploaded, releasing each
+downloaded file once its bytes are sealed, and `verifySealedOffsite` decrypts that buffer in pieces, checking every entry
+against the header, the manifest against every object, and the SHA-256 of the whole plaintext against the one taken while
+packing. Same run: **about 115 MB of buffers above baseline (RSS +117 MB)**, about twice the backup, which is the
+downloaded files plus the sealed copy. The sealed file is byte for byte what the one-shot seal and openssl produce
+(`tests/backup/vault-export-chunks.test.ts`), so nothing changes for the owner or for a restore.
+
+Do not reverse this to "decrypt it whole to check it": the check would be no stronger, and the copy would not fit.
+Going below about twice the backup would need the upload itself in parts (Drive's resumable `Content-Range` PUTs); that
+was not done, to keep the not-yet-proved upload exactly as it was tested.
+
 ## Not yet proved
 
-The live upload. It needs the owner's one consent in Google (steps in #510). The size of a weekly copy (about 53 MB)
-against the edge worker's memory and time limits is UNVERIFIED until that first run.
+The live upload. It needs the owner's one consent in Google (steps in #510). The memory of a weekly copy is measured
+locally (above), not yet in the edge worker; its time limit against a 53 MB copy is UNVERIFIED until that first run.
