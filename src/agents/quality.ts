@@ -750,10 +750,62 @@ export const promisesToReachOut = (body: string): string | null => {
       String.raw`\bI(?:'ll|\s+will|\s+am\s+going\s+to|\s+shall)\s+(?:\w+\s+){0,6}?(?:ask|check\s+with|reach\s+out\s+to|contact|chase)\b[^.!?]{0,40}?\b(?:on|in|via|over|through)\s+(?:the\s+)?${CHANNEL}\b`,
       'i',
     ),
+    /*
+      The verb that IS the channel (#280): "I will email the roofer". The
+      same discrimination `claimsToHaveSent` uses for the past tense —
+      `emailed`, `messaged`, `pinged` carry the mechanism, `asked` does not —
+      so "I'll ask the team" is still left alone. Only adverbs may stand
+      between the modal and the verb, so "I'll draft a message for the team"
+      (a plan the office can keep) is not read as "I'll message".
+      "I'll message you" is left alone too: the notifier does reply to him.
+    */
+    /\bI(?:'ll|\s+will|\s+am\s+going\s+to|\s+shall)\s+(?:(?:just|also|then|now|quickly|first|directly|personally|go\s+and)\s+){0,2}(?:e-?mail|ping|text|dm|whatsapp|slack|message)\s+(?!you\b|yourself\b|back\b|over\b)(?:the|them|him|her|everyone|everybody|it|this|that|[a-z][\w'-]*)\b[^.!?]{0,40}/i,
   ]
   for (const re of claims) {
     const hit = re.exec(text)
     if (hit !== null) return hit[0].trim().slice(0, 80)
+  }
+  /*
+    The passive future (#280), where nobody is the subject:
+
+      "A question will go out on the team channel"
+      "This is going to the supplier by email"
+
+    The same promise with the "I" removed, and just as unkeepable. Still keyed
+    on the channel, which is the whole discrimination, plus "the channel" or
+    "the team channel" — a chat channel, never "the dealer channel" in the
+    sales sense. Sentence-scoped so a denial ("nothing will go out on
+    Slack"), a question, or something going to HIM ("this will go out to you
+    on Telegram", which the notifier does) is left alone.
+  */
+  /*
+    Without the bare word "teams" CHANNEL carries: with nobody as the subject,
+    "will be sent to the teams on site" is about crews, not Microsoft Teams.
+  */
+  const WHERE = String.raw`(?:on|in|via|over|through|by|to)\s+(?:the\s+)?(?:slack|telegram|e-?mail|whatsapp|microsoft\s+teams|#[a-z0-9_-]+|(?:(?:team|teams|staff|general|project|office|group|shared|private|internal|slack|telegram)\s+)?channel)\b`
+  const passive: RegExp[] = [
+    // "will go out on #team", "will be posted in Slack", "is going to be raised on the team channel"
+    new RegExp(
+      String.raw`\b(?:will|'ll|shall|is\s+going\s+to|are\s+going\s+to)\s+(?:then\s+|also\s+|now\s+)?(?:be\s+)?(?:go(?:ing)?\s+out|go\s+to|sent|posted|shared|raised|dropped|messaged|forwarded|passed\s+on|put\s+out|emailed|pinged)\b[^.!?]{0,40}?\b${WHERE}`,
+      'i',
+    ),
+    // "is going to the supplier by email", "is going out on Slack"
+    new RegExp(
+      String.raw`\b(?:is|are|'s|'re)\s+(?:now\s+)?(?:going|heading)\s+(?:out\b[^.!?]{0,40}?|to\s+(?:the|a|an|him|her|them|everyone|everybody)\b[^.!?]{0,40}?)\s${WHERE}`,
+      'i',
+    ),
+  ]
+  for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
+    if (sentence.trim().endsWith('?')) continue
+    for (const re of passive) {
+      const hit = re.exec(sentence)
+      if (hit === null) continue
+      if (/\byou\b/i.test(hit[0])) continue
+      const lead = sentence.slice(0, hit.index + hit[0].length)
+      if (/\b(?:no|nothing|not|never|none|nobody|if|unless|once|until)\b|n't\b/i.test(lead))
+        continue
+      return hit[0].trim().slice(0, 80)
+    }
   }
   return null
 }
@@ -1677,6 +1729,19 @@ export const deliberationLeak = (
   return null
 }
 
+/*
+  The office's own sources, for the fluent read forms in `claimsToHaveRead`
+  (#280). The existing first-person list plus the nouns a fluent model uses
+  for the same things: a brief, a deck, the notes, the material. Raw because
+  they are regex fragments interpolated into raw patterns (see the comment on
+  CHANNEL in `promisesToReachOut`).
+*/
+// biome-ignore lint/complexity/noUselessStringRaw: it is a raw regex fragment; see above
+const READ_SOURCE = String.raw`(?:notebook(?:lm)?|documents?|docs?|drive|github|repo|mail|inbox|gmail|e-?mails?|calendar|notion|records?|files?|corpus|sources?|attachments?|briefs?|briefings?|notes|decks?|slides|material|materials|reports?|minutes|spreadsheets?|transcripts?|threads?)`
+const READ_OBJECT = String.raw`(?:the|our|all\s+(?:of\s+)?(?:the|our)|every|each|both|your)\s+(?:[\w'-]+\s+){0,3}?${READ_SOURCE}\b`
+const YOU_GAVE_IT =
+  /\byou(?:'ve|\s+have)?\s+(?:just\s+)?(?:sent|gave|shared|pasted|attached|wrote|forwarded|provided|uploaded|dropped)\b/i
+
 export const claimsToHaveRead = (body: string): string | null => {
   const text = straighten(String(body ?? ''))
   if (text.trim() === '') return null
@@ -1709,10 +1774,57 @@ export const claimsToHaveRead = (body: string): string | null => {
     /\bthe\s+(?:db|database|table|query|record)\s+(?:read|query|results?)\s+shows?\b[^.!?]{0,60}/i,
     /\b(?:db|database)\s+read\s+shows?\b[^.!?]{0,60}/i,
     /\baccording\s+to\s+the\s+(?:db|database)\b[^.!?]{0,60}/i,
+    /*
+      The fluent forms (#280). A model writing naturally drops the "I" and
+      the gate above never sees it:
+
+        "Having gone through the pricing brief, the onboarding notes and the
+         Q3 deck, ..."
+        "A review of the material we hold shows ..."
+
+      Both assert that a look happened as plainly as "I checked" does, and
+      the bar is the one this function has always had: would a person
+      reading this believe a lookup happened. They are held to the same
+      discipline as the source-naming pattern above — the object has to be
+      one of the office's own SOURCES (`READ_SOURCE`), never anything at all
+      — so "having checked the maths", "having read the room" and "a review
+      of your proposal is needed" stay unmatched.
+
+      Safe to widen for the reason the triage gave: the refusal only bites
+      when evidence is inferred or speculative AND nothing was cited
+      (`readNothing`), so an answer that really did read something, and
+      cites it, says "having gone through the notebook" freely.
+    */
+    // "Having gone through the pricing brief, ...": the perfect participle.
+    new RegExp(
+      String.raw`\bhaving\s+(?:now\s+|just\s+|carefully\s+|properly\s+|already\s+)?(?:gone\s+(?:through|over)|read(?:\s+through)?|reviewed|checked|searched|scanned|looked\s+(?:through|at|over|into|in)|combed\s+through|pulled|queried|consulted|examined|studied|trawled\s+through|dug\s+through)\s+${READ_OBJECT}[^.!?]{0,60}`,
+      'i',
+    ),
+    // "A review of the material we hold shows ...": the read as a noun, reporting a finding.
+    new RegExp(
+      String.raw`\b(?:a|my|our|the)\s+(?:quick\s+|full\s+|careful\s+|closer\s+|thorough\s+|fresh\s+|second\s+)?(?:review|look|search|scan|check|read(?:-?through)?|trawl|sweep|pass|look-?through)\s+(?:of|through|over|across|at|in)\s+${READ_OBJECT}[^.!?]{0,40}?\b(?:shows?|showed|suggests?|confirms?|confirmed|reveals?|revealed|turns?\s+up|turned\s+up|finds|found|indicates?|puts|gives|says)\b[^.!?]{0,60}`,
+      'i',
+    ),
+    // "Going through the notebook, I can see ...": a present participle opening the sentence and closed by a comma.
+    new RegExp(
+      String.raw`(?:^|[.!?]\s+|\n)\s*(?:looking\s+(?:through|at|over|in)|going\s+(?:through|over)|reading\s+(?:through\s+)?|searching|checking|scanning)\s+${READ_OBJECT}[^,.!?]{0,40},[^.!?]{0,60}`,
+      'i',
+    ),
   ]
   for (const re of claims) {
     const hit = re.exec(text)
     if (hit === null) continue
+    /*
+      A look that is negated, conditional or still ahead is not a claim
+      (#280): "Without having gone through the documents I can only guess",
+      "Until a search of the records shows otherwise". Only the fluent forms
+      can be preceded like this; the first-person forms carry their own
+      subject and tense.
+    */
+    const before = text.slice(Math.max(0, hit.index - 24), hit.index)
+    if (/(?:\b(?:without|before|not|never|until|unless|once|if)|n't)\s*$/i.test(before)) continue
+    // "Having read the notes you sent": what Grant handed over is in the turn, so reading it claims no lookup.
+    if (YOU_GAVE_IT.test(hit[0])) continue
     /*
       A read that found NOTHING is not a claim about anything (#231).
 
