@@ -188,6 +188,8 @@ const DELIVERS_TO_PEOPLE: ReadonlySet<string> = new Set([
   'gmail.send',
   'gmail.draft',
   'notion.write',
+  // A note is read by everybody the notebook is shared with (#515, ADR-0093).
+  'notebook.write',
 ])
 
 /**

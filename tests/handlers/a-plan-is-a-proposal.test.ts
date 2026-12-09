@@ -144,12 +144,13 @@ describe('what a real turn lets the planner start', () => {
     const line = await planAndPursue(
       /*
         Both granted by the registry and neither has an executor — 0298's row
-        that claims a capability with nothing behind it. (`gmail.draft` was the
-        second example until 1161 gave it one; `notion.write` still has none,
-        ADR-0087.)
+        that claims a capability with nothing behind it. (`gmail.draft` was an
+        example until 1161 gave it one, and `slack.post`, `notion.write` and
+        `notebook.write` until #515 did; `calendar.write` and `drive.ingest`
+        still have none, ADR-0093.)
       */
-      fakeDb(said, ['slack.post', 'notion.write']),
-      fakeRouter([step('post', 'slack.post'), step('write', 'notion.write', ['post'])]),
+      fakeDb(said, ['calendar.write', 'drive.ingest']),
+      fakeRouter([step('meet', 'calendar.write'), step('take', 'drive.ingest', ['meet'])]),
       job,
       SAID,
       null,

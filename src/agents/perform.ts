@@ -56,10 +56,13 @@ import {
   retrieveAcrossOffice,
   whereFrom,
 } from '../knowledge/retrieval.ts'
+import { type NotionHome, projectNotionHome, writePlanPage } from '../notion/plan-page.ts'
 import { currentPerson } from '../office/person.ts'
 import type { ProviderRouter } from '../providers/router.ts'
+import { type ProjectChannel, postInProjectChannel, projectChannel } from '../slack/plan-post.ts'
 import { mayAct, refusalSentence } from './approval.ts'
-import type { GoalPlan, PlanStep } from './goal.ts'
+import { type GoalPlan, inGrantsTerms, type PlanStep } from './goal.ts'
+import { type ProjectNotebook, projectNotebook, writePlanNote } from './plan-note.ts'
 import {
   stepActionBinds,
   stepLegacyBinds,
@@ -196,6 +199,36 @@ export interface Consent {
   readonly because: string
   /** The answers, the yes first (`app.action_answer` reads the first option as yes). */
   readonly options: readonly [string, string]
+  /**
+   * Where the effect lands, as data rather than prose (#515), so a reader that decides who a step reaches (#514) can
+   * read it from the destination instead of from what the planner declared. Never a token or a credential.
+   */
+  readonly destination?: Destination
+}
+
+/** Where a write step's effect lands (`Consent.destination`). */
+export interface Destination {
+  /** The connected system the place is in. */
+  readonly system: 'gmail' | 'slack' | 'notion' | 'notebooklm'
+  /** Which kind of place in it. */
+  readonly kind: 'drafts' | 'channel' | 'database' | 'notebook'
+  /** The system's own id for the place: a channel id, a data source id, a message replied to. */
+  readonly ref: string
+  /** The workspace or account the place belongs to, when the system has one (a Slack team id). */
+  readonly workspace: string | null
+  /** What it is called, for a sentence. */
+  readonly name: string
+  /**
+   * Whose place it is. Every executor here resolves its destination from rows the claimed job's office holds, so it
+   * is always the office's own; a reader should still check rather than assume.
+   */
+  readonly heldBy: 'office'
+  /**
+   * Who can read what lands there. `owner`: only the person whose office it is (his Drafts). `members`: everybody
+   * with access to that channel or database, who may include people outside the office (Slack guests, a shared
+   * Notion page) whom the office cannot enumerate.
+   */
+  readonly readers: 'owner' | 'members'
 }
 
 /**
@@ -396,6 +429,229 @@ const draftBinds = (plan: DraftPlan): Consent['binds'] => ({
 })
 
 const draftSubject = (plan: DraftPlan): string => plan.replyTo.subject.slice(0, 120)
+
+/**
+ * Whether he said yes to exactly this content, asked of the database by the executor itself before it writes (the
+ * second lock of ADR-0087): the same fingerprint the question was raised with, so no caller that forgot to ask, and no
+ * yes to other words, can make the write happen. An unreadable answer is not a yes.
+ */
+const saidYesTo = async (doing: Doing, binds: Consent['binds']): Promise<string | null> => {
+  const fp = await consentFingerprint(doing, binds)
+  const { rows } = await doing.db
+    .execute(`select app.action_answer(${lit(doing.jobId)}::uuid, ${lit(fp)}) as a`)
+    .catch(() => ({ rows: [] as Record<string, unknown>[] }))
+  return (rows[0] as { a?: unknown } | undefined)?.a === 'yes' ? fp : null
+}
+
+/*
+  ---------------------------------------------------------------------------------------------------------------------
+  THE WRITES ADR-0087 DEFERRED (#515, ADR-0093): slack.post and notion.write.
+
+  Each follows gmail.draft exactly. `consent` composes, from what the earlier steps RECORDED and rows the office holds,
+  the exact words and the exact place; `compile` binds both into the approval's fingerprint and always waits for his yes
+  to them (`alwaysAsk`), whatever the dial or a standing yes would allow; `run` asks the database again for that yes
+  before it writes, and writes at most once for the step.
+
+  The words come only from ONE earlier `draft.create` step, as a draft's do. The place comes only from the dashboard
+  project's own attachment in the claimed job's office: its Slack channel, its Notion home for documents. The planner
+  names neither, so a model cannot steer a write to somewhere else, and a project with no such place is told so.
+  ---------------------------------------------------------------------------------------------------------------------
+*/
+
+/** The longest writing a write step offers: the question shows it whole (`why_needed` holds 2,000 characters). */
+export const WRITE_MOST = 1_500
+
+/**
+ * The words a write step writes: exactly one earlier `draft.create` step's, which he then reads in full.
+ *
+ * Refused, with the reason, when there is no such step or two of them, when it is too long to show whole, or when it
+ * carries text marked as from outside the office: the office quotes outside words to him, it never publishes them in
+ * its own name.
+ */
+export const writingFor = (
+  doing: Pick<Doing, 'step' | 'from'>,
+  capability: string,
+): string | Observation => {
+  const upstream = foundUpstream(doing)
+  if (doing.step.needs.length > 0 && upstream.length === 0) {
+    return nothing(capability, 'the step it depends on found nothing, so there is nothing to write')
+  }
+  const writing = upstream.filter((o) => o.capability === 'draft.create')
+  if (writing.length !== 1) {
+    return nothing(
+      capability,
+      writing.length === 0
+        ? 'nothing wrote the words first, and the office never writes outside material out as its own words'
+        : 'more than one piece of writing came before this step, so which one to write could not be told',
+    )
+  }
+  const body = String(writing[0]?.saw ?? '').trim()
+  if (body === '') return nothing(capability, 'the writing it depends on is empty')
+  if (body.includes(OUTSIDE_MARK)) {
+    return nothing(
+      capability,
+      'the writing carries words marked as from outside the office, and the office does not pass those on as its own',
+    )
+  }
+  if (body.length > WRITE_MOST) {
+    return nothing(
+      capability,
+      `the writing is ${String(body.length)} characters, longer than can be shown to you in full before it is written, so it was not offered`,
+    )
+  }
+  return body
+}
+
+/** The answers a Slack post is offered with: the yes first. */
+export const SLACK_OPTIONS = ['Yes, post it', 'No, leave it'] as const
+
+/** Why a Slack post always waits, whatever the dial says. */
+export const SLACK_WAITS =
+  'A Slack message is read by everybody in the channel, and the office cannot tell who they all are, so it always waits for your yes to exactly these words in exactly this channel.'
+
+/**
+ * Slack markup that reaches people beyond the words themselves: a mention of a person, a channel or everyone. The
+ * message is posted as plain text, so these would show literally at best and notify people at worst; either way what
+ * he approved would not be what they saw, so such words are not offered.
+ */
+const SLACK_MENTION = /<[!@#]|(?:^|\s)@(?:here|channel|everyone)\b/i
+
+interface SlackPostPlan {
+  readonly channel: ProjectChannel
+  readonly text: string
+}
+
+/** What the post would be: the words of the one writing step, in the project's own channel. */
+export const slackPostToMake = async (doing: Doing): Promise<SlackPostPlan | Observation> => {
+  if (doing.projectId === null) {
+    return nothing(
+      'slack.post',
+      'a message is posted in one dashboard project’s own channel, and no project is in scope for this request',
+    )
+  }
+  const text = writingFor(doing, 'slack.post')
+  if (typeof text !== 'string') return text
+  if (SLACK_MENTION.test(text)) {
+    return nothing(
+      'slack.post',
+      'the words mention people or a whole channel, which would reach people beyond what you would be shown, so they were not offered',
+    )
+  }
+  const channel = await projectChannel(doing.db, doing.jobId, doing.projectId).catch(() => ({
+    why: 'which Slack channel belongs to this project could not be read',
+  }))
+  if ('why' in channel) return nothing('slack.post', channel.why)
+  return { channel, text }
+}
+
+/** Exactly what a yes to a post is a yes to: the workspace, the channel, and every word. */
+const slackBinds = (plan: SlackPostPlan): Consent['binds'] => ({
+  team: plan.channel.teamId,
+  channel: plan.channel.channelId,
+  text: plan.text,
+})
+
+/** The answers a Notion page is offered with: the yes first. */
+export const NOTION_OPTIONS = ['Yes, add the page', 'No, leave it'] as const
+
+/** Why a Notion page always waits, whatever the dial says. */
+export const NOTION_WAITS =
+  'A Notion page is read by everybody the database is shared with, so it always waits for your yes to exactly this page in exactly this database.'
+
+/** How a plan's Notion page can be undone, said before he answers. */
+export const NOTION_UNDO =
+  'It is a new page: nothing already in Notion is changed. To undo it, move the page to Notion’s trash, where it can be restored from; the office never deletes.'
+
+interface NotionPagePlan {
+  readonly home: NotionHome
+  readonly title: string
+  readonly body: string
+}
+
+/**
+ * A page's or a note's title and body, deterministically from the writing: a leading markdown heading is the title and
+ * the rest the body; otherwise the step's reason, in his terms, is the title and the whole writing the body.
+ */
+export const titledWriting = (
+  step: Pick<PlanStep, 'why'>,
+  writing: string,
+): { readonly title: string; readonly body: string } => {
+  const [first = '', ...rest] = writing.split('\n')
+  const heading = /^#{1,3}\s+(.+)$/.exec(first.trim())
+  const body = rest.join('\n').trim()
+  if (heading?.[1] !== undefined && body !== '') {
+    return { title: heading[1].trim().slice(0, 120), body }
+  }
+  const reason = inGrantsTerms(step.why).trim()
+  const title =
+    reason === '' ? writing.replace(/\s+/g, ' ').trim().slice(0, 80) : reason.slice(0, 120)
+  return { title, body: writing }
+}
+
+/** What the page would be: the one writing step's words, as a new page in the project's own Notion home. */
+export const notionPageToMake = async (doing: Doing): Promise<NotionPagePlan | Observation> => {
+  if (doing.projectId === null) {
+    return nothing(
+      'notion.write',
+      'a page is written into one dashboard project’s own Notion database, and no project is in scope for this request',
+    )
+  }
+  const writing = writingFor(doing, 'notion.write')
+  if (typeof writing !== 'string') return writing
+  const home = await projectNotionHome(doing.db, doing.jobId, doing.projectId).catch(() => ({
+    why: 'which Notion database belongs to this project could not be read',
+  }))
+  if ('why' in home) return nothing('notion.write', home.why)
+  return { home, ...titledWriting(doing.step, writing) }
+}
+
+/** Exactly what a yes to a page is a yes to: the database, the title and every word. */
+const notionBinds = (plan: NotionPagePlan): Consent['binds'] => ({
+  database: plan.home.dataSource,
+  title: plan.title,
+  body: plan.body,
+})
+
+/** The answers a notebook note is offered with: the yes first. */
+export const NOTEBOOK_OPTIONS = ['Yes, add the note', 'No, leave it'] as const
+
+/** Why a notebook note always waits, whatever the dial says. */
+export const NOTEBOOK_WAITS =
+  'A note in NotebookLM is read by everybody the notebook is shared with, and NotebookLM may use it in what it writes from then on, so it always waits for your yes to exactly this note in exactly this notebook.'
+
+/** How a plan's notebook note can be undone, said before he answers. */
+export const NOTEBOOK_UNDO =
+  'It is a new note: nothing already in the notebook is changed. To undo it, delete the note in NotebookLM; the office never deletes.'
+
+interface NotebookNotePlan {
+  readonly notebook: ProjectNotebook
+  readonly title: string
+  readonly body: string
+}
+
+/** What the note would be: the one writing step's words, as a new note in the project's own notebook. */
+export const notebookNoteToMake = async (doing: Doing): Promise<NotebookNotePlan | Observation> => {
+  if (doing.projectId === null) {
+    return nothing(
+      'notebook.write',
+      'a note is written into one dashboard project’s own notebook, and no project is in scope for this request',
+    )
+  }
+  const writing = writingFor(doing, 'notebook.write')
+  if (typeof writing !== 'string') return writing
+  const notebook = await projectNotebook(doing.db, doing.jobId, doing.projectId).catch(() => ({
+    why: 'which notebook belongs to this project could not be read',
+  }))
+  if ('why' in notebook) return nothing('notebook.write', notebook.why)
+  return { notebook, ...titledWriting(doing.step, writing) }
+}
+
+/** Exactly what a yes to a note is a yes to: the notebook, the title and every word. */
+const notebookBinds = (plan: NotebookNotePlan): Consent['binds'] => ({
+  notebook: plan.notebook.id,
+  title: plan.title,
+  body: plan.body,
+})
 
 /**
  * THE EXECUTORS.
@@ -1129,16 +1385,21 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
           'It goes into your Drafts as a reply in that conversation. Nothing is sent: you send it yourself, or not at all.',
         because: DRAFT_WAITS,
         options: DRAFT_OPTIONS,
+        destination: {
+          system: 'gmail',
+          kind: 'drafts',
+          ref: plan.replyTo.id,
+          workspace: null,
+          name: 'your Gmail Drafts',
+          heldBy: 'office',
+          readers: 'owner',
+        },
       }
     },
     run: async (doing): Promise<Observation> => {
       const plan = draftToMake(doing)
       if (isObservation(plan)) return plan
-      const fp = await consentFingerprint(doing, draftBinds(plan))
-      const { rows } = await doing.db
-        .execute(`select app.action_answer(${lit(doing.jobId)}::uuid, ${lit(fp)}) as a`)
-        .catch(() => ({ rows: [] as Record<string, unknown>[] }))
-      if ((rows[0] as { a?: unknown } | undefined)?.a !== 'yes') {
+      if ((await saidYesTo(doing, draftBinds(plan))) === null) {
         return nothing(
           'gmail.draft',
           'you have not said yes to exactly this draft, so nothing was put in your Drafts',
@@ -1153,6 +1414,217 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
         saw: `Put a reply to “${draftSubject(plan)}” in your Gmail Drafts. It has not been sent.`,
         threadId: made.threadId,
         sent: false,
+      }
+    },
+  },
+
+  /**
+   * A message in the dashboard project's own Slack channel, shown to him word for word first (#515, ADR-0093).
+   *
+   * Through the delivery path, never a direct API call: `app.claim_delivery` asks the delivery policy before anything
+   * is sent (harness containment, provenance, a destination another office holds) and claims the step's own dedupe
+   * key, so a second run of the same step with the same words finds it `already_sent` and posts nothing.
+   */
+  'slack.post': {
+    effect: 'external',
+    consent: async (doing): Promise<Consent | Observation> => {
+      const plan = await slackPostToMake(doing)
+      if (isObservation(plan)) return plan
+      const where = `#${plan.channel.channelName}`
+      return {
+        binds: slackBinds(plan),
+        asks: `post a message in ${where} on Slack`,
+        shows:
+          `This is exactly what will be posted in ${where}, word for word:\n\n${plan.text}\n\n` +
+          `Everybody in ${where} will see it, as a message from the office${
+            plan.channel.isPrivate ? ' (it is a private channel)' : ''
+          }. It can be deleted from Slack afterwards, but anybody who has read it by then has read it.`,
+        because: SLACK_WAITS,
+        options: SLACK_OPTIONS,
+        destination: {
+          system: 'slack',
+          kind: 'channel',
+          ref: plan.channel.channelId,
+          workspace: plan.channel.teamId,
+          name: where,
+          heldBy: 'office',
+          readers: 'members',
+        },
+      }
+    },
+    run: async (doing): Promise<Observation> => {
+      const plan = await slackPostToMake(doing)
+      if (isObservation(plan)) return plan
+      const fp = await saidYesTo(doing, slackBinds(plan))
+      if (fp === null) {
+        return nothing(
+          'slack.post',
+          'you have not said yes to exactly this message in this channel, so nothing was posted',
+        )
+      }
+      const where = `#${plan.channel.channelName}`
+      const posted = await postInProjectChannel(doing.db, {
+        jobId: doing.jobId,
+        channel: plan.channel,
+        text: plan.text,
+        // The step and the exact content: the same step with the same words claims the same delivery.
+        dedupeKey: `plan-step:${doing.jobId}:${doing.step.id}:${fp.slice(0, 32)}`,
+      })
+      if (!posted.ok) return nothing('slack.post', `nothing was posted: ${posted.note}`)
+      const d = posted.delivery
+      if (d.outcome === 'sent' || d.outcome === 'already_sent') {
+        return {
+          capability: 'slack.post',
+          found: true,
+          ids: [d.messageRef ?? d.deliveryId ?? ''].filter((id) => id !== ''),
+          saw: `${d.outcome === 'sent' ? 'Posted' : 'Already posted'} in ${where} on Slack:\n${plan.text}`,
+          channel: plan.channel.channelId,
+          deliveryId: d.deliveryId,
+          already: d.outcome === 'already_sent',
+        }
+      }
+      const why: Record<string, string> = {
+        held: 'another attempt is sending it right now, so this one did not',
+        suppressed: 'the delivery rules refused that channel for this work, so nothing was posted',
+        suppressed_too_late:
+          'it was posted and then found to be refused for this work; it should be deleted from the channel',
+        failed: `Slack did not take it (${d.errorCode ?? 'no reason given'})`,
+        indeterminate:
+          'Slack did not say whether it arrived. It will not be posted again; the office will look for it in the channel',
+      }
+      return {
+        ...nothing('slack.post', why[d.outcome] ?? `the post ended as ${d.outcome}`),
+        deliveryId: d.deliveryId,
+      }
+    },
+  },
+
+  /**
+   * A new page in the dashboard project's own Notion home for documents, shown to him in full first (#515, ADR-0093).
+   *
+   * Always a NEW page: a plan step never edits, moves or archives a page in Notion, so what he approves is the whole of
+   * what happens, and the question says how to undo it. Written at most once for the step: a second run finds the page
+   * this job already wrote with these words and writes nothing.
+   */
+  'notion.write': {
+    effect: 'external',
+    consent: async (doing): Promise<Consent | Observation> => {
+      const plan = await notionPageToMake(doing)
+      if (isObservation(plan)) return plan
+      return {
+        binds: notionBinds(plan),
+        asks: `add a page called “${plan.title.slice(0, 80)}” to ${plan.home.name} in Notion`,
+        shows:
+          `This is exactly the page that will be added to the Notion database “${plan.home.name}”, which this ` +
+          `project is attached to:\n\nTitle: ${plan.title}\n\n${plan.body}\n\n${NOTION_UNDO}`,
+        because: NOTION_WAITS,
+        options: NOTION_OPTIONS,
+        destination: {
+          system: 'notion',
+          kind: 'database',
+          ref: plan.home.dataSource,
+          workspace: null,
+          name: plan.home.name,
+          heldBy: 'office',
+          readers: 'members',
+        },
+      }
+    },
+    run: async (doing): Promise<Observation> => {
+      const plan = await notionPageToMake(doing)
+      if (isObservation(plan)) return plan
+      if ((await saidYesTo(doing, notionBinds(plan))) === null) {
+        return nothing(
+          'notion.write',
+          'you have not said yes to exactly this page in this database, so nothing was written to Notion',
+        )
+      }
+      const written = await writePlanPage(doing.db, {
+        jobId: doing.jobId,
+        projectId: doing.projectId ?? '',
+        home: plan.home,
+        title: plan.title,
+        body: plan.body,
+      })
+      if (!written.ok)
+        return nothing('notion.write', `nothing was written to Notion: ${written.note}`)
+      return {
+        capability: 'notion.write',
+        found: true,
+        ids: [written.pageId],
+        saw:
+          `${written.existed ? 'Already added' : 'Added'} the page “${plan.title}” to ${plan.home.name} in Notion` +
+          `${written.url === '' ? '' : ` (${written.url})`}.${
+            written.recorded
+              ? ''
+              : ' The office could not record it as its own work, so the next sync may read it as a source.'
+          }\n${plan.body}`,
+        already: written.existed,
+        undo: NOTION_UNDO,
+      }
+    },
+  },
+
+  /**
+   * A new note in the dashboard project's own NotebookLM notebook, shown to him in full first (#515, ADR-0093).
+   *
+   * Always one NEW note: a plan step never adds a source, generates an artifact, edits or deletes anything in the
+   * notebook (those stay with the notebook jobs and the generation gate, ADR-0081). Claimed under the step and the exact
+   * content before NotebookLM is called, so it is written at most once, and a write NotebookLM did not confirm is
+   * parked for a person rather than repeated.
+   */
+  'notebook.write': {
+    effect: 'external',
+    consent: async (doing): Promise<Consent | Observation> => {
+      const plan = await notebookNoteToMake(doing)
+      if (isObservation(plan)) return plan
+      return {
+        binds: notebookBinds(plan),
+        asks: `add a note called “${plan.title.slice(0, 80)}” to the notebook ${plan.notebook.name}`,
+        shows:
+          `This is exactly the note that will be added to the NotebookLM notebook “${plan.notebook.name}”, which ` +
+          `this project is attached to:\n\nTitle: ${plan.title}\n\n${plan.body}\n\n${NOTEBOOK_UNDO}`,
+        because: NOTEBOOK_WAITS,
+        options: NOTEBOOK_OPTIONS,
+        destination: {
+          system: 'notebooklm',
+          kind: 'notebook',
+          ref: plan.notebook.id,
+          workspace: null,
+          name: plan.notebook.name,
+          heldBy: 'office',
+          readers: 'members',
+        },
+      }
+    },
+    run: async (doing): Promise<Observation | Later> => {
+      const plan = await notebookNoteToMake(doing)
+      if (isObservation(plan)) return plan
+      const fp = await saidYesTo(doing, notebookBinds(plan))
+      if (fp === null) {
+        return nothing(
+          'notebook.write',
+          'you have not said yes to exactly this note in this notebook, so nothing was written to NotebookLM',
+        )
+      }
+      const written = await writePlanNote(doing.db, {
+        jobId: doing.jobId,
+        ...(doing.held === undefined ? {} : { held: doing.held }),
+        notebook: plan.notebook,
+        title: plan.title,
+        body: plan.body,
+        key: `plan-note:${doing.step.id}:${fp.slice(0, 16)}`,
+      })
+      if (written.ok === 'paused') return { pause: written.pause }
+      if (!written.ok)
+        return nothing('notebook.write', `nothing new was written to NotebookLM: ${written.note}`)
+      return {
+        capability: 'notebook.write',
+        found: true,
+        ids: written.noteId === null ? [] : [written.noteId],
+        saw: `${written.existed ? 'Already added' : 'Added'} the note “${plan.title}” to the notebook ${plan.notebook.name}.\n${plan.body}`,
+        already: written.existed,
+        undo: NOTEBOOK_UNDO,
       }
     },
   },

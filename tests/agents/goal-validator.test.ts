@@ -338,6 +338,32 @@ describe('validate — a delivery capability may not reach outside the office', 
     }
   })
 
+  it('R515 notebook.write aimed at outsiders is refused for its audience, not for being unknown', () => {
+    const notebookWrite = {
+      tool: 'notebook.write',
+      level: 2,
+      enabled: true,
+      inReply: true,
+      purpose: 'add a note to the project notebook',
+      verbs: ['add a note'],
+    }
+    const catalogue = [...CATALOGUE, notebookWrite]
+    const out = validate(
+      { goal: 'g', steps: [step({ capability: 'notebook.write', audience: 'outside' })] },
+      catalogue,
+      ROSTER,
+    )
+    expect(out.steps).toHaveLength(0)
+    expect(out.refused.join(' ')).toContain('in front of people outside the office')
+    // CONTROL: the same step for the office is kept, so the refusal above is the audience's doing
+    const inside = validate(
+      { goal: 'g', steps: [step({ capability: 'notebook.write', audience: 'office' })] },
+      catalogue,
+      ROSTER,
+    )
+    expect(inside.steps.map((s) => s.capability)).toEqual(['notebook.write'])
+  })
+
   it('CONTROL: draft.create for an outside audience is ALLOWED', () => {
     /*
       The whole point of the refusal is that it points somewhere. Preparing

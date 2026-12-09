@@ -284,6 +284,11 @@ export const EXTENDED: readonly Proof[] = [
     "what one office reads is its own: a project's connector health is its office's (another office's dead credential never shows), public.needs_me holds only the operator office's questions and the app role cannot read it, studio_waiting reads the project's office, and the dispatcher fires one office when asked (the scheduler's form still fires all); red on the pre-1166 definitions (#513)",
   ),
   p(
+    'plan-writes-515',
+    14,
+    "a plan's Slack post, Notion page and NotebookLM note are written only after his yes to that exact content in that exact place, only in the dashboard project's own channel, Notion home or notebook in the job's office (another office's never), once through public.deliveries, the documents ledger or a job_steps claim (an unconfirmed note write parks, never repeats), and changed words re-ask; red on a clone without 1170, 1171 and 1172 (#515)",
+  ),
+  p(
     'removed-todo-375',
     10,
     'a to-do removed through the real writer is not in the project’s list, a finished one still is as done and an open one still is, putting it back lists it again and the row is never deleted; 1097’s reader is shown listing it again (sabotage control) (#375 item 6)',

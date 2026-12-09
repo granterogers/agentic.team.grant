@@ -430,16 +430,20 @@ export async function registerAuthored(
   page: { readonly id: string; readonly title: string },
   body: string,
   producedBy: string,
+  /** The job that made it, when one did: what lets a plan step see it already wrote this page (#515). */
+  producedByJob: string | null = null,
 ): Promise<void> {
   const fingerprint = await fingerprintContent(body)
   const filed = await db.execute(`
     insert into public.documents
       (project_id, connector, external_parent_ref, external_ref, title, doc_type,
-       content, content_fingerprint, content_chars, fetched_at, origin, produced_by, office_id)
+       content, content_fingerprint, content_chars, fetched_at, origin, produced_by, office_id,
+       produced_by_job)
     values (${lit(projectId)}::uuid, ${lit(CONNECTOR)}, 'page', ${lit(page.id)},
             ${nul(page.title === '' ? null : page.title)}, 'page',
             ${lit(body)}, ${lit(fingerprint)}, ${String(body.length)},
-            app.now_utc(), 'made', ${lit(producedBy)}, ${officeOfProject(projectId)})
+            app.now_utc(), 'made', ${lit(producedBy)}, ${officeOfProject(projectId)},
+            ${producedByJob === null ? 'null' : `${lit(producedByJob)}::uuid`})
     on conflict (office_id, connector, external_parent_ref, external_ref)
       where external_ref is not null
       do update set origin = 'made',
