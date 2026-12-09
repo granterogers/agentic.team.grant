@@ -656,6 +656,52 @@ export const withoutUnaskedTasks = (plan: GoalPlan, request: string): GoalPlan =
   return { ...plan, steps: kept, refused }
 }
 
+/*
+  AN OPTIONAL DETAIL DOES NOT HOLD UP WORK THAT CAN START (Forensic F5; COS-121, COS-123; consolidated §18).
+
+  The Canary Coworking incident (15 October 2026, 15:45): the office answered a request it could act on with "I need a
+  precise Gmail search term, the Notion workspace and the preferred assignee for any follow-up tasks". None of the three
+  is Grant's to supply. The registry tells the office to find its own query and to use the project's attached destination
+  (1079), and a task with no owner named goes to its specialist or the Chief of Staff (DEC-012). A planner that still
+  lists one of these in `unreachable` beside steps that can run has made a question out of a decision the office takes
+  itself, and `pursue` would end the reply with "I have no way to a precise Gmail search term".
+
+  So, when the plan HAS steps, such an entry is moved from `unreachable` to `refused` (kept and auditable, not said to
+  him). When the plan has no steps it is left alone: then nothing can start without it, and asking is right (§18: one
+  precise question only when genuinely necessary). Only these three details are recognised; any other unreachable work
+  is still named to him (#60).
+*/
+const OPTIONAL_DETAIL: readonly RegExp[] = [
+  // a Gmail search term, query, filter or keywords
+  /\b(?:search\s+(?:terms?|quer(?:y|ies)|strings?|keywords?|criteria)|(?:gmail|e-?mail|mail|inbox)\s+(?:search(?:\s+terms?)?|quer(?:y|ies)|filters?|labels?|keywords?)|keywords?\s+to\s+search)\b/i,
+  // which Notion workspace, database or page
+  /\bnotion\b.{0,40}\b(?:workspace|database|page|destination|location)s?\b|\b(?:workspace|database)s?\b.{0,40}\bnotion\b/i,
+  // who should own the tasks or follow-ups
+  /\b(?:preferred\s+)?(?:assignees?|owners?)\b.{0,40}\b(?:tasks?|follow-?ups?|to-?dos?)\b|\b(?:tasks?|follow-?ups?|to-?dos?)\b.{0,40}\b(?:assignees?|owners?)\b|\bwho\s+should\s+(?:own|be\s+assigned|take\s+on|handle)\b/i,
+]
+
+/** Is this `unreachable` entry only a detail the office settles itself (a search term, a Notion destination, an owner)? */
+export const isOptionalDetail = (entry: string): boolean =>
+  OPTIONAL_DETAIL.some((re) => re.test(entry))
+
+/** A plan whose runnable steps are not held up by asking for a detail the office settles itself. Pure. */
+export const withoutOptionalAsks = (plan: GoalPlan): GoalPlan => {
+  if (plan.how === 'fallback' || plan.steps.length === 0) return plan
+  const optional = plan.unreachable.filter(isOptionalDetail)
+  if (optional.length === 0) return plan
+  return {
+    ...plan,
+    unreachable: plan.unreachable.filter((u) => !isOptionalDetail(u)),
+    refused: [
+      ...plan.refused,
+      ...optional.map(
+        (u) =>
+          `"${u}" is a detail the office settles itself (its own search, the project's attached destination, an owner from the team), so it does not hold the work up`,
+      ),
+    ],
+  }
+}
+
 /**
  * Ask what this goal requires. Never throws; every failure is today's behaviour.
  */
@@ -772,6 +818,8 @@ export async function planFor(
     new Set(roster.map((r) => r.slug)),
     roster.map((r) => (r.name ?? '').trim()).filter((n) => /^[A-Za-z]{2,}$/.test(n)),
   )
-  const checked = withoutUnaskedTasks(withoutUnaskedDrafts(validated, said), said)
+  const checked = withoutOptionalAsks(
+    withoutUnaskedTasks(withoutUnaskedDrafts(validated, said), said),
+  )
   return checked.how === 'fallback' ? checked : { ...checked, model: result.model ?? null }
 }

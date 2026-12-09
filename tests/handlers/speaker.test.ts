@@ -158,6 +158,61 @@ describe('#26 — a selection Grant made himself', () => {
   })
 })
 
+/*
+  REG-018 — an unavailable assigned specialist, BEFORE any attempt. The fake roster has no `research-director`, which is
+  what the active-roster lookup returns for a specialist who was switched off after the hand-off was made.
+*/
+describe('REG-018: a hand-off to a specialist who is not on the active roster', () => {
+  const spy = () => {
+    const asked: string[] = []
+    const exec: SqlExecutor = {
+      kind: 'fake',
+      execute: (sql: string): Promise<SqlResult> => {
+        asked.push(sql)
+        return db.execute(sql)
+      },
+    }
+    return { asked, exec }
+  }
+
+  it('R_REG_018 the Chief of Staff takes it herself, convenes nobody, and says who was unavailable', async () => {
+    const { asked, exec } = spy()
+    const who = await speaker(
+      exec,
+      'research-director',
+      'cost the venues',
+      null,
+      null,
+      [],
+      null,
+      true,
+    )
+    expect(who.slug).toBe('chief-of-staff')
+    expect(who.convened).toEqual([])
+    expect(who.alsoConvened).toEqual([])
+    expect(who.handoff).toBeNull()
+    expect(who.reason).toContain('research-director is not available')
+    // A hand-off child never routes again: no subject lookup, no roster read.
+    expect(asked.some((s) => s.includes('who_knows_about'))).toBe(false)
+    expect(asked.some((s) => s.includes('public.staff where active'))).toBe(false)
+  })
+
+  it('CONTROL: a hand-off to a specialist who IS on the roster is answered by that specialist', async () => {
+    const who = await speaker(db, 'finance-director', 'cost the venues', null, null, [], null, true)
+    expect(who.slug).toBe('finance-director')
+    expect(who.reason).toContain('addressed directly')
+  })
+
+  it('CONTROL: a person who opened an unavailable specialist’s bot is routed by the chief, as before', async () => {
+    const { asked, exec } = spy()
+    const who = await speaker(exec, 'research-director', 'cost the venues', null, null, [])
+    expect(who.reason).not.toContain('is not available')
+    expect(
+      asked.some((s) => s.includes('who_knows_about') || s.includes('public.staff where active')),
+    ).toBe(true)
+  })
+})
+
 describe('selective delegation on every interface (owner decisions, 7 and 8 October 2026)', () => {
   const watch = (): { spy: SqlExecutor; asked: string[] } => {
     const asked: string[] = []
