@@ -3,139 +3,91 @@
  *
  *   npm run smoke
  *
- * A single stray line of markup left in a JavaScript file makes the whole
- * module fail to parse, and a module that fails to parse renders NOTHING. That
- * happened while splitting Settings into tabs, and the way it announced itself
- * was a capture run timing out after ten minutes on a selector that could not
- * exist — with the actual cause, `Unexpected token '<'`, nowhere in the output.
+ * A single stray line of markup left in a JavaScript file makes the whole module fail to parse, and a module that fails
+ * to parse renders NOTHING. That happened while splitting Settings into tabs, and the way it announced itself was a
+ * capture run timing out after ten minutes on a selector that could not exist, with the actual cause,
+ * `Unexpected token '<'`, nowhere in the output.
  *
- * This asks the only question that matters first: did the shell render, and did
- * anything throw? It takes about three seconds. Run it before `npm run shots`,
- * always.
+ * This asks the only question that matters first: does every Team HQ address draw its shell, without throwing and
+ * without the failure state? It takes a few seconds. `npm run shots` runs it first.
+ *
+ * Team HQ, not /classic/ (#518): ADR-0051 made Team HQ what web/studio renders at every address and left the older
+ * studio unlinked, and this check went on driving the older one until it stopped completing. It contacts nothing: the
+ * page is served by `serve-studio.ts` (the vercel.json rewrite, an office address that cannot be reached) and draws its
+ * prototype office.
  */
-
-import { readFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
-import { extname, join } from 'node:path'
+import '../../src/safety/arm.ts'
 import { chromium } from 'playwright'
+import { serveStudio } from './serve-studio.ts'
 
-const ROOT = 'web/studio'
-const PORT = 4613
-const TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.woff2': 'font/woff2',
-  '.pdf': 'application/pdf',
-  '.mjs': 'text/javascript; charset=utf-8',
-}
+const PORT = Number(process.env.SMOKE_PORT ?? 4613)
+const SLUG = 'legacy-coaching-course'
 
-const server = createServer(async (req, res) => {
-  const path = (req.url ?? '/').split('?')[0] ?? '/'
-  const file = join(ROOT, extname(path) === '' ? 'index.html' : path.replace(/^\//, ''))
-  try {
-    const body = await readFile(file)
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
-    res.end(body)
-  } catch {
-    res.writeHead(404)
-    res.end('not found')
-  }
-})
-await new Promise<void>((r) => {
-  server.listen(PORT, '127.0.0.1', () => {
-    r()
-  })
-})
-
-const browser = await chromium.launch()
-const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
-const page = await ctx.newPage()
-
-const thrown: string[] = []
-page.on('pageerror', (e) => thrown.push(e.message))
-
-await page.goto(`http://127.0.0.1:${String(PORT)}/classic/`, { waitUntil: 'domcontentloaded' })
-await page.waitForTimeout(900)
-
-/*
-  Every route, because a view that throws only throws once you reach it. The
-  Settings tabs are included: five of the six did not exist an hour ago, and a
-  renderer that references an undefined helper is silent until it is called.
-*/
-const steps: [string, string][] = [
-  ['rail', '.rail'],
-  ['portfolio', '.project'],
+/* Every route, because a view that throws only throws once you reach it. The tools are the ones verify:ui measures. */
+const ROUTES = [
+  '/',
+  '/tasks',
+  '/activity',
+  '/search',
+  `/p/${SLUG}`,
+  ...[
+    'tasks',
+    'board',
+    'chat',
+    'schedule',
+    'team',
+    'documents',
+    'activity',
+    'contacts',
+    'sources',
+    'settings',
+  ].map((tool) => `/p/${SLUG}/${tool}`),
 ]
+
+const server = await serveStudio(PORT)
+const browser = await chromium.launch()
 const failures: string[] = []
+const thrown: string[] = []
 
-/*
-  The #218 boundary catches a render throw, which means `pageerror` no longer
-  sees one.
-
-  That is the boundary working, and it made this suite worse at its own job: a
-  panel renderer that threw used to surface here as an uncaught error, and now
-  it surfaces as a tidy apology screen and a selector that does not resolve
-  thirty seconds later. The first time it happened the message was "waiting for
-  locator('.project[data-open=...]')", four steps from the cause.
-
-  So the failure state is checked for explicitly, everywhere, and it prints the
-  message the boundary captured - which names the real fault in one line.
-*/
-const notBroken = async (where: string): Promise<void> => {
-  const broke = await page.locator('.broke').count()
-  if (broke === 0) return
-  const why = await page.locator('.brokewhy').first().textContent()
-  failures.push(`${where}: the studio drew its failure state — ${String(why ?? '').trim()}`)
-}
-
-await notBroken('first paint')
-/*
-  Stop here if the shell did not draw. Everything below clicks something, and a
-  click against a page that is not there times out after thirty seconds and
-  reports the selector rather than the reason.
-*/
-if (failures.length > 0) {
-  console.error(`smoke FAILED\n  ${failures.join('\n  ')}`)
+try {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const page = await ctx.newPage()
+  let at = ''
+  page.on('pageerror', (e) => thrown.push(`${at}: ${e.message.split('\n')[0] ?? e.message}`))
+  for (const route of ROUTES) {
+    at = route
+    await page.goto(`http://127.0.0.1:${String(PORT)}${route}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    })
+    const drew = await page
+      .waitForSelector('.bcmain', { timeout: 8000 })
+      .then(() => true)
+      .catch(() => false)
+    await page.waitForTimeout(250)
+    /*
+      The render boundary (#218) catches a throw and draws an apology instead, so `pageerror` never sees it. Check for
+      that state explicitly and print what it captured, which names the real fault in one line.
+    */
+    const broke = (await page.evaluate(
+      `(() => document.querySelector('.broke') === null ? null
+        : (document.querySelector('.brokewhy')?.textContent ?? '').trim())()`,
+    )) as string | null
+    if (broke !== null) failures.push(`${route}: drew its failure state: ${broke}`)
+    else if (!drew) failures.push(`${route}: no .bcmain (the Team HQ shell did not draw)`)
+  }
+  await ctx.close()
+} finally {
   await browser.close()
   server.close()
-  process.exit(1)
 }
-for (const [what, sel] of steps) {
-  const n = await page.locator(sel).count()
-  if (n === 0) failures.push(`${what}: no ${sel}`)
-}
-
-await page.locator('.project[data-open="legacy-coaching-course"]').click()
-await page.waitForTimeout(700)
-
-// Activity is no longer a section (#222) - the panel on Overview replaced it.
-for (const tab of ['overview', 'team', 'documents', 'tasks', 'contacts', 'sources', 'settings']) {
-  await page.locator(`[data-tab="${tab}"]`).click()
-  await page.waitForTimeout(250)
-  if ((await page.locator('.tabbody').count()) === 0) failures.push(`section ${tab}: empty`)
-  await notBroken(`section ${tab}`)
-}
-
-await page.locator('[data-settings]').first().click()
-await page.waitForTimeout(400)
-for (const tab of ['team', 'behaviour', 'connections', 'channels', 'models', 'appearance']) {
-  await page.locator(`[data-setting="${tab}"]`).click()
-  await page.waitForTimeout(250)
-  if ((await page.locator('#settings .stg-col').count()) === 0)
-    failures.push(`settings ${tab}: empty`)
-}
-
-await browser.close()
-server.close()
 
 for (const t of thrown) console.error(`THREW: ${t}`)
 for (const f of failures) console.error(`EMPTY: ${f}`)
-
 if (thrown.length > 0 || failures.length > 0) {
   console.error(
-    `\nsmoke FAILED — ${String(thrown.length)} thrown, ${String(failures.length)} empty`,
+    `\nsmoke FAILED: ${String(thrown.length)} thrown, ${String(failures.length)} not drawn`,
   )
   process.exit(1)
 }
-console.log('smoke passed — every route renders, nothing thrown')
+console.log(`smoke: ${String(ROUTES.length)} Team HQ addresses drew, nothing threw`)
