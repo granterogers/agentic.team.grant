@@ -13,21 +13,24 @@
 >   migration, no production config change) described that phase only. Grant's written standing permission of
 >   4 December 2026 (CLAUDE.md, "Deploys and migrations") supersedes them. Destructive production acts still need his
 >   confirmation (ECS-006 in spirit).
-> - The counts below are this register's last reconciled checkpoint and still pass `npm run check:reliability`. The
->   status column was not re-scored at merge time. Many AMBER rows were proven by the replica gate after merge
->   (`verify:critical` 75/75 on 9 December).
-> - Remaining work is tracked here, not in a parallel list. The follow-up Issue linked from #476 names the concrete open
->   items.
+> - **Re-scored 9 December 2026 (#517, DEC-017).** Every row was checked against evidence run green on this tree:
+>   `verify:critical` 76/76, the extended replica tier 141/141 and `npm run test`. Before: 🟢 11 · 🟡 145 · 🔴 0 · ⚪ 74.
+>   ECS-001 to ECS-006 and ECS-032 are withdrawn as superseded (DEC-018, GREY with reason). REG-018 (an unavailable
+>   specialist's hand-off, DEC-020) and Forensic F5 (optional details holding up a plan, DEC-021) were fixed in code
+>   with tests; approval expiry is by event, not by clock (DEC-019).
+> - Remaining work is tracked here, not in a parallel list. #517 names the concrete open items. What is still AMBER
+>   mostly needs a live model (REG-045, the Canary run), live Google (Gmail and Notion, waiting on #510), message-body
+>   reading (prices, availability, content-derived follow-ups) or storage (generated-artifact persistence).
 
 **Reload order after compaction or restart (ECS-017):** epic #476 → `chief-of-staff-master-spec-consolidated.md` (authoritative) → `chief-of-staff-incident.md` → `chief-of-staff-requirements.md` → this file → `chief-of-staff-decisions.md` → `chief-of-staff-test-matrix.md` → `git status` and `git log` on the development branch. Then run `npm run check:reliability`.
 
 ## Reconciliation (must match the register; checked by `npm run check:reliability`)
 
-🟢 11 | 🟡 145 | 🔴 0 | ⚪ 74 — Total 230/230 tracked
+🟢 76 | 🟡 123 | 🔴 0 | ⚪ 31 — Total 230/230 tracked
 
-- Execution-control rules (ECS): 39 — 🟢 3 · 🟡 31 · 🔴 0 · ⚪ 5
-- Chief of Staff requirements (COS): 146 — 🟢 7 · 🟡 74 · 🔴 0 · ⚪ 65
-- Mandatory regression tests (REG): 45 — 🟢 1 · 🟡 40 · 🔴 0 · ⚪ 4
+- Execution-control rules (ECS): 39 — 🟢 5 · 🟡 24 · 🔴 0 · ⚪ 10
+- Chief of Staff requirements (COS): 146 — 🟢 52 · 🟡 75 · 🔴 0 · ⚪ 19
+- Mandatory regression tests (REG): 45 — 🟢 19 · 🟡 24 · 🔴 0 · ⚪ 2
 
 ## Implementation checkpoint (this session)
 
