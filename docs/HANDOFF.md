@@ -22,8 +22,14 @@
 >   named in the request (at most 5, 18 MiB); the question names each file and size and the fingerprint binds them.
 >   `app.draft_attachable_files` is the only lister. `gmail.send` stays off. The page was not redeployed (no `web/`
 >   change); it still shows 0.218.0.
-> - In progress with builders: #515, #512, #517. Migration numbers reserved: 1170-1174 (#515), 1175 (#512), 1176-1178
->   (#517).
+> - **#512 (0.222.0, migration 1175; hq-api v1165, signin v293, voice v822, voice-token v851):** `npm run
+>   machine-key:rotate` rotates `hq.api_token` with a grace window that every door judges from the clock and that fails
+>   closed (default 60 min, ceiling 7 days); `--dry-run`, `--status`, `--finish`, `--rollback`. The holder register is
+>   `docs/ops/machine-key-holders.json` (11 holders) and `npm test` fails on an unlisted reader. The procedure is
+>   `docs/ops/machine-key-rotation.md`. The doors are deployed, so a rotation now keeps the old key for its window. **The
+>   production rotation has not been run**: Grant signs in with email and PIN on every device first, then authorises it.
+>   No staging rehearsal (no staging project is configured here).
+> - In progress with builders: #515, #517. Migration numbers reserved: 1170-1174 (#515), 1176-1178 (#517).
 > - Not run: `verify:duties` against the TEST office (the session's safety classifier declined the production run);
 >   its office-scoped dispatcher is proven on the replica.
 >

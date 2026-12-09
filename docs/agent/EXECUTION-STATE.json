@@ -253,8 +253,8 @@
       {
         "id": "I512",
         "title": "#512 Machine key rotation procedure and holder register",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "builder merged (0cd0f84eb, 0.222.0); migration 1175 applied; hq-api v1165, signin v293, voice v822, voice-token v851 deployed with the grace-window rule; machine-key-rotation 20/20 on the replica; register of 11 holders checked in npm test; the production rotation itself is Grant's to authorise (docs/ops/machine-key-rotation.md)"
       },
       {
         "id": "I518",
