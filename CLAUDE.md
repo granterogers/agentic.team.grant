@@ -364,7 +364,7 @@ npm run lint && npm run typecheck && npm run test
 npm run check:migrations && npm run check:secrets && npm run check:templates
 npm run verify:wired                                            # if UI changed
 npm run verify:hq && npm run verify:ui && npm run verify:talk  # if UI changed (verify:talk is Team HQ, simulated audio; see below)
-npm run shots                                                   # capture web/studio
+npm run shots                                                   # capture Team HQ (web/studio)
 npm run gate:safe -- --part=static && npm run gate:safe -- --part=production && npm run gate:safe -- --part=identity   # the gate that is safe to run (#414)
 npm run verify:critical                                         # the replica proofs that guard tenant isolation, approvals, jobs, delivery, tasks, provenance (docs/testing/CRITICAL-GATE.md). Local, no production, about 90 s
 ```
@@ -375,8 +375,9 @@ the 24 other offices are fingerprinted before and after and the gate FAILS if an
 model calls; `docs/testing/gate-reach.md` says which suites and why, and its status is PARTIAL. `verify:talk` drives Team HQ
 (control, states, loaded project) with SIMULATED audio; real voice is MANUAL.
 
-`npm run shots` renders the prototype in real Chromium at 1440×900 and iPhone
-14, in both themes, and writes twelve PNGs to `.out/`. It is the capture half of
+`npm run shots` renders Team HQ's prototype (home, a project, its chat and
+to-dos, activity, search) in real Chromium at 1440×900 and iPhone 14, three
+surfaces in each theme, and writes twelve PNGs to `.out/`. It is the capture half of
 §14A's loop — **it does not pass or fail anything.** The critique is done by
 opening the images and looking at them, and then attaching one to a build step
 so Grant can see it too.
