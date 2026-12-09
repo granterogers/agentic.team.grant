@@ -4059,10 +4059,12 @@ const search = () => {
     }`
 }
 
+// The title's words sit in ONE inner span: on a touch device .bcitemtitle is inline-flex (the 44px hit area), and a flex
+// box makes each text run beside a <mark> its own item and drops the spaces at their edges ("fiveinterviews", #518).
 const resultRow = (h, q) => `<button type="button" class="bcitem bcresult" data-bc-go="${esc(h.to)}">
     <span class="bcstatus">${esc(h.kind)}</span>
     <span class="bcitembody">
-      <span class="bcitemtitle">${marked(h.title, q)}</span>
+      <span class="bcitemtitle"><span class="bcitemtitletext">${marked(h.title, q)}</span></span>
       ${h.excerpt ? `<span class="bcitemmeta">${marked(h.excerpt, q)}</span>` : ''}
       <span class="bcitemmeta">${esc([h.kind === 'Project' ? '' : h.project, h.who, h.when].filter(Boolean).join(' · '))}</span>
     </span>
