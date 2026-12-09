@@ -33,12 +33,36 @@
  * 12/12, which says that sentence is stable and nothing about the space of
  * things Grant says. #229's rule: print the margin, and never tune a prompt
  * against a coin you have flipped once.
+ *
+ * ## Several passes, and the margin beside the number (#286)
+ *
+ *   npm run verify:plan-stability -- --runs 8
+ *
+ * Two passes of fifteen gave 1/15 and then 4/15 on an unchanged planner, so
+ * one pass is too noisy to quote. `--runs N` (default 5) repeats the pass N
+ * times — each pass plans every composable case twice and compares, exactly
+ * as one pass always did — and the crossing rate is printed over all N × cases
+ * comparisons WITH its Wilson 95% interval (`scripts/lib/wilson.ts`), beside
+ * each pass's own count, so the spread is visible and nobody quotes the point
+ * estimate alone. The interval treats every comparison as independent; cases
+ * differ in how crossable they are, so the per-case column says where the
+ * crossings concentrate, and a case that crosses on most passes is a finding
+ * about that sentence rather than about the planner.
  */
 
 import { readFileSync } from 'node:fs'
 import { type Capability, planFor, planningCatalogue } from '../../src/agents/goal.ts'
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { ProviderRouter } from '../../src/providers/router.ts'
+import { describeRate, parseRuns } from '../lib/wilson.ts'
+
+let runs: number
+try {
+  runs = parseRuns(process.argv, 5)
+} catch (error) {
+  console.error((error as Error).message)
+  process.exit(2)
+}
 
 interface Case {
   readonly id: string
@@ -89,7 +113,8 @@ const corpus = JSON.parse(readFileSync(file, 'utf8')) as { cases: Case[] }
 const composable = corpus.cases.filter((c) => c.min_steps >= 2)
 
 console.log(
-  `planner stability — ${String(composable.length)} composable case(s) from ${file}, twice\n`,
+  `planner stability — ${String(composable.length)} composable case(s) from ${file}, ` +
+    `twice per pass, ${String(runs)} pass(es)\n`,
 )
 
 /*
@@ -122,39 +147,66 @@ let differedAtAll = 0
 let composedBoth = 0
 let declinedBoth = 0
 let neitherNorDeclined = 0
+const crossingsPerPass: number[] = []
+const crossingsPerCase = new Map<string, number>(composable.map((c) => [c.id, 0]))
 
-for (const c of composable) {
-  const [first, second] = [await plan(c.said), await plan(c.said)]
-  const a = first.caps.length >= 2
-  const b = second.caps.length >= 2
-  if (first.caps.join(',') !== second.caps.join(',')) differedAtAll += 1
-  let verdict: string
-  if (a !== b) {
-    crossedTheLine += 1
-    verdict = 'CROSSED'
-  } else if (a) {
-    composedBoth += 1
-    verdict = 'both   '
-  } else if (first.declined && second.declined) {
-    declinedBoth += 1
-    verdict = 'refused'
-  } else {
-    neitherNorDeclined += 1
-    verdict = 'NEITHER'
+const shown = (a: Attempt): string =>
+  a.caps.join(' → ') || (a.declined ? 'declined as unreachable' : 'none')
+
+for (let pass = 1; pass <= runs; pass += 1) {
+  console.log(`pass ${String(pass)}/${String(runs)}`)
+  let crossedThisPass = 0
+  for (const c of composable) {
+    const [first, second] = [await plan(c.said), await plan(c.said)]
+    const a = first.caps.length >= 2
+    const b = second.caps.length >= 2
+    if (first.caps.join(',') !== second.caps.join(',')) differedAtAll += 1
+    let verdict: string
+    if (a !== b) {
+      crossedTheLine += 1
+      crossedThisPass += 1
+      crossingsPerCase.set(c.id, (crossingsPerCase.get(c.id) ?? 0) + 1)
+      verdict = 'CROSSED'
+    } else if (a) {
+      composedBoth += 1
+      verdict = 'both   '
+    } else if (first.declined && second.declined) {
+      declinedBoth += 1
+      verdict = 'refused'
+    } else {
+      neitherNorDeclined += 1
+      verdict = 'NEITHER'
+    }
+    console.log(`  ${verdict}  ${c.id.padEnd(30)} [${shown(first)}]  vs  [${shown(second)}]`)
   }
+  crossingsPerPass.push(crossedThisPass)
   console.log(
-    `  ${verdict}  ${c.id.padEnd(30)} ` +
-      `[${first.caps.join(' → ') || (first.declined ? 'declined as unreachable' : 'none')}]` +
-      `  vs  [${second.caps.join(' → ') || (second.declined ? 'declined as unreachable' : 'none')}]`,
+    `  pass ${String(pass)}: crossed ${String(crossedThisPass)}/${String(composable.length)}\n`,
   )
 }
 
-const n = composable.length
+// Every comparison across every pass: the denominator the interval is computed over.
+const n = composable.length * runs
 console.log(
-  `\n  composed both times: ${String(composedBoth)}/${String(n)} · ` +
+  `  composed both times: ${String(composedBoth)}/${String(n)} · ` +
     `crossed the line: ${String(crossedTheLine)}/${String(n)} · ` +
     `declined as unreachable both times: ${String(declinedBoth)}/${String(n)} · ` +
     `understood neither time: ${String(neitherNorDeclined)}/${String(n)}`,
+)
+console.log(
+  `\n  CROSSING RATE: ${describeRate(crossedTheLine, n)} over ${String(runs)} pass(es) of ` +
+    `${String(composable.length)}. Quote the interval, not the rate.`,
+)
+console.log(
+  `  per pass: ${crossingsPerPass.map((x) => `${String(x)}/${String(composable.length)}`).join(', ')}`,
+)
+const crossers = [...crossingsPerCase].filter(([, k]) => k > 0).sort((x, y) => y[1] - x[1])
+console.log(
+  `  cases that crossed: ${
+    crossers.length === 0
+      ? 'none'
+      : crossers.map(([id, k]) => `${id} ${String(k)}/${String(runs)}`).join(', ')
+  }`,
 )
 console.log(
   '  A refusal is the office being truthful about what it cannot do — ' +
@@ -171,7 +223,7 @@ console.log(
   broken however stable it is about it.
 */
 if (composedBoth === 0) {
-  console.error('\n  the planner composed NOTHING on either pass — that is not instability')
+  console.error('\n  the planner composed NOTHING on any pass — that is not instability')
   process.exit(1)
 }
 process.exit(0)

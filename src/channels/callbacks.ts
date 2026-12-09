@@ -30,9 +30,11 @@
  */
 
 import type { SqlExecutor } from '../db/executor.ts'
+import { SlackClient } from '../slack/api.ts'
+import { SlackTransport } from '../slack/transport.ts'
 import { TelegramClient } from '../telegram/api.ts'
 import { TelegramTransport } from '../telegram/transport.ts'
-import { DeliveryService } from './delivery.ts'
+import { DeliveryService, type Transport } from './delivery.ts'
 import { applyPreference } from './preference-store.ts'
 import { parseInstruction } from './preferences.ts'
 
@@ -181,8 +183,17 @@ const FEEDBACK_SIGNAL: Readonly<Record<string, string>> = {
  *
  * Never throws. This is the follow-up to an acknowledgement that already
  * happened; failing it must not un-record the feedback.
+ *
+ * Telegram and Slack (#353). It was Telegram only, so a 👎 on Slack was
+ * recorded and nothing else happened — the one half of the reaction buttons
+ * that does work was missing from the other surface that shows them.
  */
-const askForTheCorrection = async (db: SqlExecutor, row: PendingRow): Promise<void> => {
+const askForTheCorrection = async (
+  db: SqlExecutor,
+  row: PendingRow,
+  transports: CorrectionTransports,
+): Promise<void> => {
+  if (row.origin_channel === 'slack') return askOnSlack(db, row, transports)
   if (row.origin_channel !== 'telegram') return
   const [chatId, messageId] = String(row.origin_ref).split(':')
   if (chatId === undefined || chatId === '') return
@@ -208,7 +219,7 @@ const askForTheCorrection = async (db: SqlExecutor, row: PendingRow): Promise<vo
     and a press whose message we cannot trace has no job, which the guard
     refuses rather than guesses about.
   */
-  await new DeliveryService(db, new TelegramTransport(new TelegramClient(token))).deliver({
+  await new DeliveryService(db, transports.telegram(token)).deliver({
     dedupeKey: `correction:${row.command_id}`,
     accountRef: String(found?.bot_id ?? ''),
     targetRef: chatId,
@@ -219,11 +230,88 @@ const askForTheCorrection = async (db: SqlExecutor, row: PendingRow): Promise<vo
     correlationId: row.correlation_id,
     jobId: row.job_id,
     staffId: null,
+    body: { text: CORRECTION_QUESTION, silent: true },
+  })
+}
+
+/** The same sentence on every channel, by design: see `askForTheCorrection`. */
+export const CORRECTION_QUESTION =
+  'What should I have done instead? Tell me in a sentence and I will ' +
+  'take it as an instruction, not just a note.'
+
+/**
+ * How a correction question reaches each channel. Production builds the real
+ * transports from the token the office's own record resolves; a test passes
+ * its own so the question can be observed without a network.
+ */
+export interface CorrectionTransports {
+  readonly telegram: (token: string) => Transport
+  readonly slack: (token: string) => Transport
+}
+
+const REAL_TRANSPORTS: CorrectionTransports = {
+  telegram: (token) => new TelegramTransport(new TelegramClient(token)),
+  slack: (token) => new SlackTransport(new SlackClient(token)),
+}
+
+/**
+ * The Slack half of `askForTheCorrection` (#353).
+ *
+ * `origin_ref` is `channel:ts` for both a reaction (the message reacted to)
+ * and a button (the message the button is on), so the question threads under
+ * the message he marked, exactly as Telegram's replies to it.
+ *
+ * Which bot asks follows ADR-0065, the rule `src/slack/installs.ts` applies to
+ * every answer, keyed here by the PRESS's office: an office with an active
+ * install is asked with that install's own token and no other; an office
+ * without one is asked with the deployment's token only when it is the
+ * operator's own office; a revoked install, or a token that cannot be read,
+ * asks nothing rather than falling back.
+ *
+ * Through the delivery layer with the job of the marked message, like the
+ * Telegram half (#378): the dedupe key makes a retried press ask once, and a
+ * press whose message cannot be traced has no job, which the guard refuses.
+ */
+const askOnSlack = async (
+  db: SqlExecutor,
+  row: PendingRow,
+  transports: CorrectionTransports,
+): Promise<void> => {
+  const [channelId, ts] = String(row.origin_ref).split(':')
+  if (channelId === undefined || channelId === '' || channelId === 'unknown') return
+
+  const { rows } = await db.execute(`
+    select case when i.install_id is not null then i.team_id
+                when op.is_operator then d.team_id end as team_id,
+           case when i.install_id is not null then
+                  case when i.bot_token_ref is null then null else app.resolve_secret(i.bot_token_ref) end
+                when op.is_operator and d.bot_token_ref is not null then app.resolve_secret(d.bot_token_ref) end as token
+      from (select (${lit(row.office_id)}::uuid = app.operator_office()) as is_operator) op
+      left join public.slack_installs i
+        on i.office_id = ${lit(row.office_id)}::uuid and i.state = 'active'
+      left join lateral (
+        select c.team_id, c.bot_token_ref from public.slack_app_credentials c
+         where c.enabled and c.revoked_at is null limit 1
+      ) d on op.is_operator
+     limit 1
+  `)
+  const found = rows[0] as { team_id?: string | null; token?: string | null } | undefined
+  const token = found?.token
+  if (typeof token !== 'string' || token === '') return
+
+  await new DeliveryService(db, transports.slack(token)).deliver({
+    dedupeKey: `correction:${row.command_id}`,
+    accountRef: String(found?.team_id ?? ''),
+    targetRef: channelId,
+    // A Slack ts is seconds.micros; anything else is not a message to thread under.
+    threadRef: ts !== undefined && /^\d+\.\d+$/.test(ts) ? ts : null,
+    purpose: 'ack',
+    correlationId: row.correlation_id,
+    jobId: row.job_id,
+    staffId: null,
     body: {
-      text:
-        'What should I have done instead? Tell me in a sentence and I will ' +
-        'take it as an instruction, not just a note.',
-      silent: true,
+      text: CORRECTION_QUESTION,
+      blocks: [{ type: 'section', text: { type: 'mrkdwn', text: CORRECTION_QUESTION } }],
     },
   })
 }
@@ -320,6 +408,8 @@ export interface ProcessOptions {
    * office's own list of people; a press from anybody else is refused.
    */
   readonly subject?: string
+  /** How the 👎 correction question is sent. Left out (production), the real Telegram and Slack transports. */
+  readonly transports?: Partial<CorrectionTransports>
 }
 
 /**
@@ -352,6 +442,7 @@ export const processCallbacks = async (
 ): Promise<readonly ProcessedCallback[]> => {
   const { rows } = await db.execute(PENDING(options.limit ?? 25))
   const done: ProcessedCallback[] = []
+  const transports: CorrectionTransports = { ...REAL_TRANSPORTS, ...options.transports }
 
   for (const raw of rows) {
     const row = raw as unknown as PendingRow
@@ -401,7 +492,7 @@ export const processCallbacks = async (
           sentence is the thing worth keeping.
         */
           if (action === 'not_useful') {
-            await askForTheCorrection(db, row).catch(() => undefined)
+            await askForTheCorrection(db, row, transports).catch(() => undefined)
           }
 
           done.push({

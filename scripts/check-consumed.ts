@@ -15,7 +15,8 @@
  * thumbs down, Slack maps the same two reactions, and a press writes
  * `public.feedback`, which has no reader anywhere: no TypeScript outside the
  * insert, no SQL function, no view, no operator command. Both Settings cards
- * told Grant the press was read (0580, 0581).
+ * told Grant the press was read (0580, 0581). #353 gave it one honest reader,
+ * `npm run levels`, and took it out of the baseline.
  *
  * WHAT THIS CHECK IS NOT. It does not ask whether a table holds rows -- an
  * empty table with a working reader is a fact about traffic, which is what

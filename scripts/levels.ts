@@ -425,6 +425,107 @@ console.log(
 )
 for (const u of unclaimedKinds) console.log(`  ${u}`)
 
+/*
+  What the reaction buttons recorded (#353).
+
+  Every Telegram message carries a thumbs up and down, Slack maps the same two
+  reactions, and a press writes `public.feedback` and moves
+  `notification_events` past `delivered`. Neither table had a reader: the
+  loop terminated in a write. A thumbs DOWN asks what should have happened
+  instead (on Telegram, and on Slack since #353) and the typed answer is the
+  instruction; a thumbs UP is recorded only, by decision. So the honest reader
+  for both is here, beside the other "has this actually happened" counts: how
+  many presses of each kind arrived on each channel, and which notifications
+  go unanswered.
+
+  The TEST office is left out, as harness jobs are above: a verify suite
+  writing and reading its own rows was the only traffic this table had, and
+  counting it would report the buttons as used. Each count has a witness, the
+  all-time total, so an empty month is told apart from a table that could not
+  be read.
+*/
+interface Pressed {
+  signal: string
+  channel: string
+  n: number
+}
+let pressed: Pressed[] | null = null
+let pressedEver = 0
+let lastPress = ''
+let unanswered: Record<string, unknown>[] | null = null
+let sentLately: { sent: number; acted: number; dismissed: number; open: number } | null = null
+try {
+  pressed = (await all(`
+    select f.signal::text as signal, f.origin_channel as channel, count(*)::int as n
+      from public.feedback f
+     where f.created_at >= now() - interval '30 days'
+       and f.office_id is distinct from app.test_office()
+     group by 1, 2 order by 2, 1`)) as unknown as Pressed[]
+  const ever = (
+    await all(`
+    select count(*)::int as n, coalesce(to_char(max(f.created_at), 'YYYY-MM-DD'), '') as last
+      from public.feedback f
+     where f.office_id is distinct from app.test_office()`)
+  )[0]
+  pressedEver = Number(ever?.n ?? 0)
+  lastPress = String(ever?.last ?? '')
+  const lately = (
+    await all(`
+    select count(*)::int as sent,
+           count(*) filter (where n.outcome = 'acted')::int as acted,
+           count(*) filter (where n.outcome = 'dismissed')::int as dismissed,
+           count(*) filter (where n.outcome = 'delivered' and n.resolved_at is null)::int as open
+      from public.notification_events n
+     where n.sent_at >= now() - interval '30 days'
+       and n.office_id is distinct from app.test_office()`)
+  )[0]
+  sentLately = {
+    sent: Number(lately?.sent ?? 0),
+    acted: Number(lately?.acted ?? 0),
+    dismissed: Number(lately?.dismissed ?? 0),
+    open: Number(lately?.open ?? 0),
+  }
+  // 0031's own question: a channel and severity he mostly leaves unanswered (at least 10 sent, 80% never answered).
+  unanswered = await all(`
+    select p.channel, p.severity::text as severity, coalesce(left(p.project_id::text, 8), '') as project,
+           p.sent, p.ignored, p.ignored_ratio::float as ratio
+      from app.notification_patterns(10, 0.8) p
+     order by p.ignored_ratio desc, p.sent desc`)
+} catch (error) {
+  console.error(`\nfeedback could not be read: ${String((error as Error).message).slice(0, 120)}`)
+}
+
+const feedbackLines: string[] = []
+if (pressed === null || sentLately === null || unanswered === null) {
+  feedbackLines.push('UNKNOWN: the feedback tables could not be read.')
+} else {
+  feedbackLines.push(
+    `Presses in the last 30 days, by signal and channel (all time: ${String(pressedEver)}` +
+      `${lastPress === '' ? '' : `, the last on ${lastPress}`}):`,
+  )
+  if (pressed.length === 0) feedbackLines.push('  none')
+  for (const p of pressed) {
+    feedbackLines.push(`  ${p.channel.padEnd(9)} ${p.signal.padEnd(10)} ${String(p.n)}`)
+  }
+  feedbackLines.push(
+    `Notifications in the last 30 days: ${String(sentLately.sent)} sent, ` +
+      `${String(sentLately.acted)} answered by a press, ${String(sentLately.dismissed)} muted, ` +
+      `${String(sentLately.open)} never answered.`,
+  )
+  feedbackLines.push(
+    `Left mostly unanswered (10 or more sent, 80% never answered) — ${String(unanswered.length)}:`,
+  )
+  for (const u of unanswered) {
+    feedbackLines.push(
+      `  ${String(u.channel).padEnd(9)} ${String(u.severity).padEnd(10)} ` +
+        `${String(u.ignored)}/${String(u.sent)} unanswered` +
+        `${u.project === '' ? '' : `  · project ${String(u.project)}`}`,
+    )
+  }
+}
+console.log('\nwhat the reaction buttons recorded — #353')
+for (const l of feedbackLines) console.log(`  ${l}`)
+
 const md = [
   '# Where every tool actually sits',
   '',
@@ -461,6 +562,16 @@ const md = [
   unknowns.length === 0
     ? 'None.'
     : unknowns.map((r) => `- \`${r.tool}\` — ${r.evidence}`).join('\n'),
+  '',
+  '## What the reaction buttons recorded',
+  '',
+  '#353. A thumbs down asks what should have happened instead and the answer is taken as an',
+  'instruction; a thumbs up is recorded only. Counted from `public.feedback` and',
+  '`app.notification_patterns`, the TEST office left out.',
+  '',
+  '```',
+  ...feedbackLines,
+  '```',
   '',
 ].join('\n')
 
