@@ -624,12 +624,30 @@ const answer = async (b: string, a: string, by = 'grant') =>
     ingest.verdict === 'ask' && ingest.actionLevel === 2,
     `${ingest.verdict} level ${String(ingest.actionLevel)}`,
   )
-  for (const tool of ['note.create', 'gmail.draft', 'gmail.send']) {
+  for (const tool of ['note.create', 'gmail.send']) {
     const d = await mayAct(db as never, { projectId: p, tool })
     check(
       `${tool} stays refused (switched off), whatever the dial says`,
       d.verdict === 'refuse',
       d.verdict,
+    )
+  }
+  /*
+    gmail.draft is on since 1161 (ADR-0087). Like any internal write the dial alone lets it proceed at suggest, so what
+    holds it is the step's own rule: it always waits for his yes to the exact words. Both halves in one check, so it
+    proves that rule is what makes the difference rather than a policy that asks for everything.
+  */
+  {
+    const plain = await mayAct(db as never, { projectId: p, tool: 'gmail.draft' })
+    const step = await mayAct(db as never, {
+      projectId: p,
+      tool: 'gmail.draft',
+      alwaysAsk: 'A draft always waits for your yes to exactly these words.',
+    })
+    check(
+      'gmail.draft (on since 1161) still waits for his yes to the exact words, whatever the dial says',
+      plain.verdict === 'proceed' && step.verdict === 'ask' && step.reason === 'always_asks',
+      `policy ${plain.verdict}, the step ${step.verdict}/${String(step.reason)}`,
     )
   }
   const watch = await project('observe', 'observe')
@@ -1042,6 +1060,10 @@ const answer = async (b: string, a: string, by = 'grant') =>
       JSON.stringify([
         'document.create',
         'draft.create',
+        // Decided 9 December 2026 (migration 1161, ADR-0087): a reply put in his own Drafts reaches nobody unless he
+        // sends it himself. The plan step always waits for his yes to the exact words (`alwaysAsk`), checked again
+        // by the executor before it writes, and gmail.send stays level 3 and off.
+        'gmail.draft',
         'preference.update',
         // Decided 7 October 2026 (migration 1001): keeps a report's look as the project's style. It writes one
         // row inside the office, reaches nobody, and asks before replacing an existing style, so it is internal.

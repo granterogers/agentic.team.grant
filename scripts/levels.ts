@@ -190,9 +190,12 @@ const BY_HAND: Readonly<
     witness: 'select count(*)::int as n from public.system_config',
   },
   'gmail.draft': {
-    why: 'src/google/mail.ts writes a draft; no canonical table records one yet',
-    used: 'select 0::int as n',
-    witness: 'select 0::int as n',
+    // 1161: the plan step records every draft it made as its step outcome, with Gmail's draft id as the receipt.
+    why: 'a draft the office made is a finished gmail.draft step in public.job_steps',
+    used: `select count(*)::int as n from public.job_steps
+            where outcome ->> 'capability' = 'gmail.draft' and outcome ->> 'found' = 'true'`,
+    witness: `select count(*)::int as n from public.job_steps
+               where outcome ->> 'capability' = 'gmail.draft'`,
   },
 }
 

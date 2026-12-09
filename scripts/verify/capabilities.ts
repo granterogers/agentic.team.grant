@@ -387,14 +387,16 @@ const VERDICT: Readonly<Record<string, string>> = {
   'preference.update':
     'PARTIAL — canonical writer exists (preference_instructions) and is exercised by the conversation suites, not by this audit',
   'gmail.send': 'DISABLED BY POLICY — the scope is granted and the switch is off, deliberately',
-  'gmail.draft': 'DISABLED — drafting only, and off; gmail.send is off separately and deliberately',
+  'gmail.draft':
+    'NOT EXECUTED HERE — puts a real draft in Grant’s mailbox, and only after his yes to the exact words (1161); unit tests drive it against a stand-in Gmail, and gmail.send is off separately and deliberately',
   'note.create': 'DISABLED',
   'db.delete': 'DISABLED',
   'github.read': 'DISABLED',
   'github.write': 'DISABLED',
   'production.write': 'DISABLED',
   'spend.money': 'DISABLED',
-  'web.search': 'DISABLED — nothing implements it (0298)',
+  'web.search':
+    'READ-ONLY — the plan step searches and keeps nothing (1161); the full research is web.read',
 }
 
 console.log('\nadvertised capability surface\n')

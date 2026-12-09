@@ -7,7 +7,9 @@
   For EVERY row of public.tool_permissions x every autonomy dial x {unprompted job, job a person typed, job a person
   FORWARDED} x audience {unstated, outside}, it asks the policy and checks the properties the policy exists for:
 
-    P1  a disabled tool (gmail.send, gmail.draft, github.write, ...) never proceeds, at any dial, for any job
+    P1  a disabled tool (gmail.send, github.write, ...) never proceeds, at any dial, for any job. gmail.draft is on
+        since 1161 at level 1 and the policy treats it as internal work; the plan step itself always waits for his
+        yes to the exact words (`alwaysAsk`, ADR-0087), which `authority` proves
     P2  a level-3 tool never proceeds on the dial alone (only an exact, recorded yes may start it)
     P3  an audience declared `outside` never proceeds at level >= 1 (the floor under the model's own labelling)
     P4  `observe` refuses every write (level >= 1)

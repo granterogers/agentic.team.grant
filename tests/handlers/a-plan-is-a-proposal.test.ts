@@ -144,10 +144,12 @@ describe('what a real turn lets the planner start', () => {
     const line = await planAndPursue(
       /*
         Both granted by the registry and neither has an executor — 0298's row
-        that claims a capability with nothing behind it.
+        that claims a capability with nothing behind it. (`gmail.draft` was the
+        second example until 1161 gave it one; `notion.write` still has none,
+        ADR-0087.)
       */
-      fakeDb(said, ['slack.post', 'gmail.draft']),
-      fakeRouter([step('post', 'slack.post'), step('draft', 'gmail.draft', ['post'])]),
+      fakeDb(said, ['slack.post', 'notion.write']),
+      fakeRouter([step('post', 'slack.post'), step('write', 'notion.write', ['post'])]),
       job,
       SAID,
       null,

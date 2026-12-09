@@ -146,7 +146,8 @@ for (const tool of ['notion.write', 'slack.post', 'notebook.write', 'drive.inges
     read.verdict === 'proceed',
     read.verdict,
   )
-  for (const tool of ['gmail.send', 'note.create', 'gmail.draft', 'web.search']) {
+  // gmail.draft is on since 1161 (ADR-0087): its step always waits for his yes to the exact words, proven by `authority`.
+  for (const tool of ['gmail.send', 'note.create', 'web.search']) {
     const x = await decide({ tool })
     check(`${tool} stays refused`, x.verdict === 'refuse', x.verdict)
   }
