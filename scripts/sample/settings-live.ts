@@ -10,6 +10,7 @@
 import { check, grantSession, type Reply, results } from '../p4/lib.ts'
 import { closeSettings, newPage, openSettings, signIn, startStudio } from './browser.ts'
 import { db, lit, rows, sampleOffice, session } from './lib.ts'
+import { AUTONOMY } from './plan.ts'
 
 const withGrant = process.argv.includes('--grant')
 const run = Math.random().toString(36).slice(2, 8)
@@ -158,17 +159,37 @@ check(
 // 3. the autonomy dial: narrowing needs no dialog, widening asks, cancel changes nothing, confirm changes it, and it lands
 await openSettings(page, 'behaviour')
 const startLevel = await level()
-check('the baseline autonomy is what the seed set', startLevel === 'act_with_review', startLevel)
-await page.locator('#settings [data-choose$=":suggest"]').click()
-await until(async () => (await level()) === 'suggest')
+/*
+  The seed sets `suggest` since 1163 (#387, ADR-0090). A Sample office seeded before it still holds `act_with_review`,
+  which is no longer offered: that is exactly the case the page must show honestly, so it is checked when it is there.
+*/
 check(
-  'narrowing to "Ask me first" saves with no dialog',
-  (await level()) === 'suggest' && (await count(page, '.stg-confirm')) === 0,
+  'the baseline autonomy is what the seed set (or the retired level an older seed set)',
+  startLevel === AUTONOMY || startLevel === 'act_with_review',
+  startLevel,
+)
+check(
+  'the dial offers three settings and no "Act, then show me"',
+  (await count(page, '#settings [data-choose]')) === 3 &&
+    (await count(page, '#settings [data-choose$=":act_with_review"]')) === 0,
+)
+if (startLevel === 'act_with_review') {
+  check(
+    'an office still set to "Act, then show me" is shown as "Ask me first", with a sentence saying why',
+    (await page.locator('#settings [data-choose$=":suggest"]').getAttribute('aria-pressed')) ===
+      'true' && /Act, then show me/.test(await text(page, '#settings [data-dial-retired]')),
+  )
+}
+await page.locator('#settings [data-choose$=":observe"]').click()
+await until(async () => (await level()) === 'observe')
+check(
+  'narrowing to "Watch only" saves with no dialog',
+  (await level()) === 'observe' && (await count(page, '.stg-confirm')) === 0,
   await level(),
 )
 check(
   'and the page shows the new choice at once, with "Saved." beside it',
-  (await page.locator('#settings [data-choose$=":suggest"]').getAttribute('aria-pressed')) ===
+  (await page.locator('#settings [data-choose$=":observe"]').getAttribute('aria-pressed')) ===
     'true',
 )
 await page.locator('#settings [data-choose$=":act"]').click()
@@ -182,7 +203,7 @@ await page.locator('.stg-confirm [data-no]').click()
 await page.waitForTimeout(800)
 check(
   'Cancel closes it and changes nothing',
-  (await count(page, '.stg-confirm')) === 0 && (await level()) === 'suggest',
+  (await count(page, '.stg-confirm')) === 0 && (await level()) === 'observe',
   await level(),
 )
 await page.locator('#settings [data-choose$=":act"]').click()
@@ -201,11 +222,12 @@ check(
   'after a reload the chosen level is still "Act"',
   (await page.locator('#settings [data-choose$=":act"]').getAttribute('aria-pressed')) === 'true',
 )
-await page.locator('#settings [data-choose$=":act_with_review"]').click()
+// Restored to the seed's level by the dial itself (narrowing from "Act", so no dialog).
+await page.locator(`#settings [data-choose$=":${AUTONOMY}"]`).click()
 await page.waitForTimeout(300)
 if ((await count(page, '.stg-confirm')) === 1) await page.locator('.stg-confirm [data-yes]').click()
-await until(async () => (await level()) === 'act_with_review')
-check('restored to the baseline level', (await level()) === 'act_with_review', await level())
+await until(async () => (await level()) === AUTONOMY)
+check('restored to the baseline level', (await level()) === AUTONOMY, await level())
 
 // 4. appearance: the accent changes the real token and persists across a reload
 await openSettings(page, 'appearance')

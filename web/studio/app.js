@@ -6031,6 +6031,11 @@ function behaviourTab() {
     than as a row of pills. The server owns the level and its id; the words are the page's (copy.js).
   */
   const dial = B('autonomy')
+  /*
+    An office can hold a level that is no longer offered (`act_with_review`, 1163, ADR-0090). It is drawn as the choice
+    it behaves as, with a sentence that says so, rather than as a dial with nothing chosen.
+  */
+  const shows = dial === undefined ? null : copy.dialShows(dial.value, dial.options)
   const dialCard =
     dial === undefined
       ? ''
@@ -6039,12 +6044,13 @@ function behaviourTab() {
             ${(dial.options ?? [])
               .map((o) => {
                 const c = copy.autonomy[o.id] ?? { name: o.name, note: o.note }
-                return `<button type="button" class="st-choice" aria-pressed="${dial.value === o.id}"
+                return `<button type="button" class="st-choice" aria-pressed="${shows?.chosen === o.id}"
                   data-choose="${esc(dial.id)}:${esc(o.id)}" data-via="${esc(dial.via ?? '')}"
                   data-name="${esc(c.name)}" ${editable(dial) ? '' : 'disabled'}>
                   <b>${esc(c.name)}</b><span>${esc(c.note)}</span></button>`
               })
               .join('')}
+            ${shows !== null && shows.note !== '' ? `<p class="st-dial-note" data-dial-retired>${esc(shows.note)}</p>` : ''}
             <span class="st-said" data-said role="status" aria-live="polite" style="grid-column:1/-1"></span>
           </div>`,
         ])
@@ -8233,15 +8239,20 @@ function settingsSheet() {
         Narrowing needs no confirmation — nobody regrets being asked more often
         — and treating both the same is how a confirmation becomes noise.
       */
-      const widening = chosen === 'act_with_review' || chosen === 'act'
+      const widening = chosen === 'act'
       if (
         widening &&
         !(await settingsUi.confirmDialog({
           title: 'Let the team act on its own?',
+          /*
+            Routine internal work already goes ahead at "Ask me first" (0612), so what "Act" adds is work that reaches
+            past our own records: a Slack post, a notebook, the diary (#387, ADR-0090). Notion and the task board are
+            authorised one destination at a time whatever the dial says (0640), so they are not named here.
+          */
           body:
-            'Routine work will go ahead without asking first. Anything that contacts another ' +
-            'person, deletes, spends or changes a key still waits for your yes. You can put ' +
-            'this back at any time.',
+            'Work that reaches past our own records, such as a Slack post or a diary entry, will go ' +
+            'ahead without asking first. Anything that contacts another person, deletes, spends or ' +
+            'changes a key still waits for your yes. You can put this back at any time.',
           confirmLabel: 'Yes, let it',
         }))
       ) {

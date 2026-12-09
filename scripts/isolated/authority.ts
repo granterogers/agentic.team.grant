@@ -1100,6 +1100,174 @@ const answer = async (b: string, a: string, by = 'grant') =>
   )
 }
 
+// ---- 14. who holds task.extract and drive.ingest (1163, #387, ADR-0090) ------------------------
+// Placed before section 10, which removes app.authorize_effect to prove the boundary throws without it.
+{
+  const p = await project('holders-387', 'suggest')
+  // every permanent specialist in every active person office holds task.extract (0863 gave it only to new offices)
+  const missing = (
+    await db.execute(`select o.name, s.slug from public.offices o cross join public.staff s
+       where o.kind = 'person' and o.state = 'active' and s.active and s.permanent and not s.is_fixture
+         and not exists (select 1 from public.staff_tools st
+                          where st.office_id = o.office_id and st.staff_slug = s.slug and st.tool = 'task.extract')`)
+  ).rows
+  const specialists = Number(
+    (
+      await one(
+        `select count(*)::int as n from public.staff s where s.active and s.permanent and not s.is_fixture`,
+      )
+    ).n,
+  )
+  check(
+    'every permanent specialist in every active person office holds task.extract (1163)',
+    missing.length === 0 && specialists > 0,
+    `${String(missing.length)} missing of ${String(specialists)} specialists per office`,
+  )
+  const holder = String(
+    (
+      await one(
+        `select slug from public.staff where active and permanent and not is_fixture order by slug desc limit 1`,
+      )
+    ).slug,
+  )
+  const extract = await mayAct(db as never, { projectId: p, tool: 'task.extract', staff: holder })
+  check(
+    'so a plan step that names a specialist for task.extract proceeds at suggest, unasked',
+    extract.verdict === 'proceed',
+    `${extract.verdict}/${String(extract.reason)}`,
+  )
+  const outside = await mayAct(db as never, {
+    projectId: p,
+    tool: 'task.extract',
+    staff: holder,
+    audience: 'outside',
+  })
+  check(
+    'the grant lifts no floor: the same step asks when its audience is outside',
+    outside.verdict === 'ask' && outside.reason === 'outside_audience',
+    `${outside.verdict}/${String(outside.reason)}`,
+  )
+  const watch = await project('holders-387-observe', 'observe')
+  const watched = await mayAct(db as never, {
+    projectId: watch,
+    tool: 'task.extract',
+    staff: holder,
+  })
+  check(
+    'and the dial still governs it: at observe the same step is refused',
+    watched.verdict === 'refuse' && watched.reason !== 'specialist_not_granted',
+    `${watched.verdict}/${String(watched.reason)}`,
+  )
+  // negative control: the grant is what lets it through
+  await db.execute(
+    `delete from public.staff_tools where office_id = app.operator_office() and staff_slug = ${lit(holder)} and tool = 'task.extract'`,
+  )
+  const without = await mayAct(db as never, { projectId: p, tool: 'task.extract', staff: holder })
+  check(
+    'control: without the grant the same specialist is refused task.extract',
+    without.verdict === 'refuse' && without.reason === 'specialist_not_granted',
+    `${without.verdict}/${String(without.reason)}`,
+  )
+  await db.execute(
+    `insert into public.staff_tools (office_id, staff_slug, tool) values (app.operator_office(), ${lit(holder)}, 'task.extract') on conflict do nothing`,
+  )
+  const provision = String(
+    (
+      await one(
+        `select pg_get_functiondef('app.provision_person_office(text, text, text)'::regprocedure) as d`,
+      )
+    ).d,
+  )
+  check(
+    'and a person office provisioned tomorrow still receives task.extract (0863 unchanged)',
+    /\('task\.extract'\)/.test(provision) && !/\('drive\.ingest'\)/.test(provision),
+    'provision_person_office body scanned',
+  )
+
+  // drive.ingest is office-only by design: the drive.watch duty performs it, as the office, never a specialist
+  const ingestHolders = Number(
+    (
+      await one(`select count(*)::int as n from public.staff_tools st join public.offices o using (office_id)
+       where st.tool = 'drive.ingest' and o.kind = 'person'`)
+    ).n,
+  )
+  check(
+    'no specialist holds drive.ingest: it is office-only by design (ADR-0090)',
+    ingestHolders === 0,
+    `${String(ingestHolders)} holder(s)`,
+  )
+  const named = await mayAct(db as never, { projectId: p, tool: 'drive.ingest', staff: holder })
+  check(
+    'so a plan step that names a specialist for drive.ingest is refused, and the sentence says it is not theirs',
+    named.verdict === 'refuse' &&
+      named.reason === 'specialist_not_granted' &&
+      named.because.includes('drive.ingest'),
+    `${named.verdict}/${String(named.reason)}`,
+  )
+  const office = await mayAct(db as never, { projectId: p, tool: 'drive.ingest' })
+  check(
+    'control: the office itself (the drive.watch duty, no specialist) is not refused; it asks at suggest',
+    office.verdict === 'ask' && office.actionLevel === 2,
+    `${office.verdict} level ${String(office.actionLevel)}`,
+  )
+}
+
+// ---- 15. the dial offers only the settings that differ (1163, #387, ADR-0090) ------------------
+{
+  const offered = (
+    await db.execute(
+      `select c ->> 'id' as id from jsonb_array_elements(app.autonomy_choices()) with ordinality as t(c, n) order by n`,
+    )
+  ).rows.map((r) => String((r as { id: string }).id))
+  check(
+    'the dial offers observe, suggest and act: "Act, then show me" is no longer a choice',
+    JSON.stringify(offered) === JSON.stringify(['observe', 'suggest', 'act']),
+    offered.join(','),
+  )
+  const differs = (
+    await db.execute(`select r.action_level, r.verdict::text as r, s.verdict::text as s
+       from public.autonomy_policy r
+       left join public.autonomy_policy s on s.autonomy = 'suggest' and s.action_level = r.action_level
+      where r.autonomy = 'act_with_review' order by r.action_level`)
+  ).rows as { action_level: number; r: string; s: string | null }[]
+  check(
+    'because act_with_review resolves exactly as suggest at every level (what the page relies on to show it as "Ask me first")',
+    differs.length === 4 && differs.every((d) => d.r === d.s),
+    differs.map((d) => `${String(d.action_level)}:${d.r}/${String(d.s)}`).join(' '),
+  )
+  // an office already set to it keeps working: the setter still accepts it, and the policy reads it like suggest
+  const kept = await project('kept-387', 'suggest')
+  const set = json(
+    (
+      await one(
+        `select app.hq_autonomy_set(app.operator_office(), 'act_with_review', ${lit(kept)}::uuid, 'grant', 'authority proof')::text as r`,
+      )
+    ).r,
+  )
+  const level = String(
+    (await one(`select app.autonomy_for_in(app.operator_office(), ${lit(kept)}::uuid)::text as l`))
+      .l,
+  )
+  check(
+    'an office or project still set to act_with_review keeps working: the setter accepts it and the dial reads it',
+    set.error === undefined && level === 'act_with_review',
+    `${JSON.stringify(set).slice(0, 60)} -> ${level}`,
+  )
+  const plain = await project('plain-387', 'suggest')
+  const pairs: { tool: string; kept: string; plain: string }[] = []
+  // one of each level: read (0), internal (1), outward (2), consequential (3, one that is switched on, so the dial is reached)
+  for (const tool of ['db.read', 'task.create', 'notebook.write', 'task.board.delete']) {
+    const a = await mayAct(db as never, { projectId: kept, tool })
+    const b = await mayAct(db as never, { projectId: plain, tool })
+    pairs.push({ tool, kept: a.verdict, plain: b.verdict })
+  }
+  check(
+    'and every effect it is asked about is answered as a suggest project answers it',
+    pairs.every((x) => x.kept === x.plain) && new Set(pairs.map((x) => x.plain)).size > 1,
+    pairs.map((x) => `${x.tool}:${x.kept}/${x.plain}`).join(' '),
+  )
+}
+
 // ---- 10. review findings, each with the state it would have corrupted --------
 {
   const p = await project('review')

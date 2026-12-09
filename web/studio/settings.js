@@ -143,18 +143,20 @@ const FALLBACK_BEHAVIOURS = [
     id: 'autonomy', name: 'How much the team does without asking',
     kind: 'choice', value: 'suggest',
     /*
-      The four levels `public.autonomy_level` actually has.
+      The levels `public.autonomy_level` actually has, as app.autonomy_choices() offers them.
 
       This list used to read `ask | standing | wide` -- three names the enum
       does not contain, so every capture of this pane showed a dial offering
       options `hq_autonomy_set` refuses by name. The LIVE payload was right all
       along, which is why nothing went red: the prototype and the product had
       different vocabularies and only the prototype is what a capture sees.
+
+      Three of the four are offered (1163, #387, ADR-0090): `act_with_review` resolves exactly as `suggest` at every
+      level, so it is still a value an office can hold but no longer a choice.
     */
     options: [
       { id: 'observe', name: 'Watch only', note: 'The team notices, reads and thinks things through and tells you what it sees. It writes nothing - not even a draft - and starts nothing.' },
       { id: 'suggest', name: 'Ask me first', note: 'The team notices, researches and prepares drafts and recommendations on its own. Anything that leaves our own records waits for you.' },
-      { id: 'act_with_review', name: 'Act, then show me', note: 'Routine work proceeds and lands in front of you afterwards. Anything that reaches outside still waits for you.' },
       { id: 'act', name: 'Act', note: 'The team acts, including outward. Deleting, spending, rotating a credential and anything meant for somebody else still stop and ask.' },
     ],
   },
