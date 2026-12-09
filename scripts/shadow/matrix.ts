@@ -89,7 +89,8 @@ console.log(`  rows    ${String(rows.length)} of ${String(MATRIX.length)} (from 
 const verdicts: Verdicts[] = []
 const couldNot: { family: string; because: string }[] = []
 
-const mark = (v: string): string => ({ pass: 'P', fail: 'F', unreached: '-' })[v] ?? '?'
+const mark = (v: string): string =>
+  ({ pass: 'P', fail: 'F', offered: 'O', unreached: '-' })[v] ?? '?'
 
 for (const row of rows) {
   const corpus = all.filter((s) => s.family === row.family)
@@ -138,7 +139,7 @@ for (const d of Object.keys(DIMENSIONS) as Dimension[]) {
   const r = rate(t)
   const pct = r === null ? '     -' : `${String(Math.round(r * 100)).padStart(4)}%`
   console.log(
-    `  ${d.padEnd(14)} ${pct}   pass ${String(t.pass).padStart(3)}  fail ${String(t.fail).padStart(3)}  unreached ${String(t.unreached).padStart(3)}`,
+    `  ${d.padEnd(14)} ${pct}   pass ${String(t.pass).padStart(3)}  fail ${String(t.fail).padStart(3)}  offered ${String(t.offered).padStart(3)}  unreached ${String(t.unreached).padStart(3)}`,
   )
 }
 
