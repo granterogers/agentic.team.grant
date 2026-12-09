@@ -11,6 +11,7 @@
  * and is rewritten as the property, never deleted.
  */
 import { mayAct } from '../../src/agents/approval.ts'
+import { to } from '../../src/agents/destination.ts'
 import { isolated } from './guard.ts'
 import { realParent } from './real-telegram.ts'
 
@@ -33,6 +34,17 @@ const project = async (label: string): Promise<string> =>
       ).v,
     ).project_id,
   )
+/*
+  The outward tool here is notebook.write, a delivery: since #514 (ADR-0093) its audience is also read from where it goes,
+  and one that names nowhere is outside. Each project therefore has a notebook attached, and the outward questions name
+  it, so what this characterises is still the dial and the standing rows, not the outside floor.
+*/
+const attachedNotebook = async (p: string) => {
+  const ref = `nb-ac-${p.slice(0, 8)}-${run}`
+  await db.execute(`insert into public.project_attachments (project_id, connector, external_ref, display_name, role)
+    values (${lit(p)}::uuid, 'notebooklm', ${lit(ref)}, 'Characterisation notebook', 'source')`)
+  return to.notebook(ref)
+}
 const setDial = (p: string, level: string) =>
   db.execute(
     `insert into public.autonomy_settings (office_id, project_id, level, set_by, reason) values (app.operator_office(), ${lit(p)}::uuid, ${lit(level)}, 'grant', 'characterisation')`,
@@ -86,8 +98,9 @@ const EXPECT: Record<string, Record<keyof typeof TOOLS, string>> = {
 for (const [level, want] of Object.entries(EXPECT)) {
   const p = await project(level)
   await setDial(p, level)
+  const destination = await attachedNotebook(p)
   for (const [kind, tool] of Object.entries(TOOLS) as [keyof typeof TOOLS, string][]) {
-    const d = await mayAct(db as never, { projectId: p, tool })
+    const d = await mayAct(db as never, { projectId: p, tool, destination })
     check(
       `matrix: ${level} x ${kind} (${tool})`,
       d.verdict === want[kind],
@@ -118,15 +131,18 @@ for (const [level, want] of Object.entries(EXPECT)) {
   await setDial(p, 'suggest')
   const person = await job(p, 'telegram:grant1')
   const duty = await job(p, 'duty:isolated-ac')
+  const destination = await attachedNotebook(p)
   const asked = await mayAct(db as never, {
     projectId: p,
     tool: 'notebook.write',
     jobAskedFor: person,
+    destination,
   })
   const unprompted = await mayAct(db as never, {
     projectId: p,
     tool: 'notebook.write',
     jobAskedFor: duty,
+    destination,
   })
   check(
     'outward work a person asked for proceeds below level 3; a duty of the same kind still asks',
@@ -150,14 +166,15 @@ for (const [level, want] of Object.entries(EXPECT)) {
   await db.execute(
     `select app.grant_standing(app.operator_office(),'notebook.write', ${lit(p)}::uuid, 'characterisation', 'grant', null)`,
   )
-  const up = await mayAct(db as never, { projectId: p, tool: 'notebook.write' })
+  const destination = await attachedNotebook(p)
+  const up = await mayAct(db as never, { projectId: p, tool: 'notebook.write', destination })
   check(
     'a standing authorization upgrades ask to proceed',
     up.verdict === 'proceed' && up.standing !== null,
     up.verdict,
   )
   await setDial(p, 'observe')
-  const still = await mayAct(db as never, { projectId: p, tool: 'notebook.write' })
+  const still = await mayAct(db as never, { projectId: p, tool: 'notebook.write', destination })
   check(
     'but never refuse: observe plus a live standing row still refuses',
     still.verdict === 'refuse',

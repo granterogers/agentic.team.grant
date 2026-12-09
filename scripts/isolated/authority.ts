@@ -11,6 +11,7 @@
 
 import { readFileSync } from 'node:fs'
 import { governOutward, mayAct } from '../../src/agents/approval.ts'
+import { to } from '../../src/agents/destination.ts'
 import { compile } from '../../src/agents/perform.ts'
 import { raiseBlocker } from '../../src/inference/record.ts'
 import { fingerprint, pauseJob } from '../../src/jobs/checkpoint.ts'
@@ -69,6 +70,42 @@ const answer = async (b: string, a: string, by = 'grant') =>
     ).r,
   )
 
+/*
+  WHERE A DELIVERY GOES (#514, ADR-0093). For slack.post, notebook.write, gmail.* and the other delivering capabilities the
+  boundary is given the larger of the declared audience and the one the destination proves, and a delivery that names no
+  destination is outside. The controls below that expect a delivery FOR THE OFFICE to proceed therefore name a destination
+  the office's own records prove is inside: its own Slack channel with only its own members, a notebook attached to the
+  project, or its own address. The verdicts they expect are unchanged; `outside-floor-from-destination` proves the rest.
+*/
+const SLACK_TEAM = `TAU${run.toUpperCase()}`.slice(0, 20)
+const SLACK_BOT = `BAU${run.toUpperCase()}`
+const SLACK_ME = `UAU${run.toUpperCase()}`
+const SLACK_CHANNEL = `CAU${run.toUpperCase()}`
+await db.execute(`insert into public.slack_workspaces (team_id, team_name, bot_user_id, office_id)
+  values (${lit(SLACK_TEAM)}, 'authority proof', ${lit(SLACK_BOT)}, app.operator_office())`)
+await db.execute(`insert into public.slack_channel_map (channel_id, team_id, channel_name, purpose)
+  values (${lit(SLACK_CHANNEL)}, ${lit(SLACK_TEAM)}, 'authority-proof', 'general')`)
+await db.execute(`insert into public.subject_identities (office_id, subject, origin_channel, actor, kind, note)
+  values (app.operator_office(), coalesce((select subject from public.subject_identities
+            where office_id = app.operator_office() and kind = 'person' limit 1), 'grant'),
+          'slack', ${lit(SLACK_ME)}, 'person', 'authority proof')`)
+const OUR_CHANNEL = to.slack(SLACK_CHANNEL, [SLACK_ME, SLACK_BOT])
+const OUR_ADDRESS = to.email([
+  String(
+    (
+      await one(`select u.email as e from public.offices o join auth.users u on u.id = o.auth_user_id
+                  where o.office_id = app.operator_office()`)
+    ).e,
+  ),
+])
+/** A notebook attached to the project, so writing into it is writing into the office's own. */
+const ourNotebook = async (p: string) => {
+  const ref = `nb-authority-${p.slice(0, 8)}-${run}`
+  await db.execute(`insert into public.project_attachments (project_id, connector, external_ref, display_name, role)
+    values (${lit(p)}::uuid, 'notebooklm', ${lit(ref)}, 'Authority proof notebook', 'source')`)
+  return to.notebook(ref)
+}
+
 // ---- 1. a specialist's grant is a runtime input ----------------------------
 {
   const p = await project('staff', 'act')
@@ -112,12 +149,18 @@ const answer = async (b: string, a: string, by = 'grant') =>
   await db.execute(
     `select app.grant_standing(app.operator_office(), 'slack.post', ${lit(p)}::uuid, 'authority proof', 'grant', null)`,
   )
-  const inside = await mayAct(db as never, { projectId: p, tool: 'slack.post', audience: 'office' })
+  const inside = await mayAct(db as never, {
+    projectId: p,
+    tool: 'slack.post',
+    audience: 'office',
+    destination: OUR_CHANNEL,
+  })
   const out = await mayAct(db as never, {
     projectId: p,
     tool: 'slack.post',
     audience: 'outside',
     jobAskedFor: person,
+    destination: OUR_CHANNEL,
   })
   check(
     'control: the same tool for the office at act proceeds',
@@ -268,6 +311,7 @@ const answer = async (b: string, a: string, by = 'grant') =>
 // ---- 5. a duty does not ask again after a No --------------------------------
 {
   const p = await project('duty')
+  const notebook = await ourNotebook(p)
   const ask2 = async () => {
     const j = await job(p, 'duty:authority-proof', 'google.write_calendar_tasks')
     return {
@@ -280,6 +324,7 @@ const answer = async (b: string, a: string, by = 'grant') =>
         detail: '1. A',
         empty: false,
         agent: 'operations-director',
+        destination: notebook,
       }),
     }
   }
@@ -638,10 +683,16 @@ const answer = async (b: string, a: string, by = 'grant') =>
     proves that rule is what makes the difference rather than a policy that asks for everything.
   */
   {
-    const plain = await mayAct(db as never, { projectId: p, tool: 'gmail.draft' })
+    // To the office's own address, so the outside floor (#514) is not what makes the difference here.
+    const plain = await mayAct(db as never, {
+      projectId: p,
+      tool: 'gmail.draft',
+      destination: OUR_ADDRESS,
+    })
     const step = await mayAct(db as never, {
       projectId: p,
       tool: 'gmail.draft',
+      destination: OUR_ADDRESS,
       alwaysAsk: 'A draft always waits for your yes to exactly these words.',
     })
     check(
@@ -717,11 +768,13 @@ const answer = async (b: string, a: string, by = 'grant') =>
   await db.execute(
     `select app.grant_standing(app.operator_office(), 'notebook.write', ${lit(p)}::uuid, 'review proof', 'grant', null)`,
   )
+  const reviewNotebook = await ourNotebook(p)
   const withStanding = await mayAct(db as never, {
     projectId: p,
     tool: 'notebook.write',
     fingerprint: fp,
     job: j,
+    destination: reviewNotebook,
   })
   check(
     "and a standing row granted later does not turn this job's recorded No into a proceed",
@@ -733,6 +786,7 @@ const answer = async (b: string, a: string, by = 'grant') =>
     tool: 'notebook.write',
     fingerprint: fp,
     job: await job(p, 'telegram:grant-rv2b'),
+    destination: reviewNotebook,
   })
   check(
     'control: another job, same action, under the standing row, proceeds (an explicit later yes is how a No is reversed)',

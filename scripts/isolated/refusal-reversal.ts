@@ -16,6 +16,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { governOutward, mayAct } from '../../src/agents/approval.ts'
+import { to } from '../../src/agents/destination.ts'
 import { fingerprint } from '../../src/jobs/checkpoint.ts'
 import { startEdge } from './edge-emulator.ts'
 import { isolated } from './guard.ts'
@@ -83,11 +84,24 @@ const withdraw = async (b: string, by: string | null) =>
       )
     ).r,
   )
+/*
+  notebook.write delivers, so since #514 (ADR-0093) its audience is read from where it goes, and nowhere named is outside
+  (which no standing yes lifts). The writes asked about here go into the project's own attached notebook.
+*/
+const ourNotebook = async (p: string) => {
+  const ref = `nb-reversal-${p.slice(0, 8)}-${run}`
+  await db.execute(`insert into public.project_attachments (project_id, connector, external_ref, display_name, role)
+    select ${lit(p)}::uuid, 'notebooklm', ${lit(ref)}, 'Reversal proof notebook', 'source'
+     where not exists (select 1 from public.project_attachments
+                        where project_id = ${lit(p)}::uuid and external_ref = ${lit(ref)})`)
+  return to.notebook(ref)
+}
 const verdict = async (p: string, fp: string, j?: string) =>
   mayAct(db as never, {
     projectId: p,
     tool: 'notebook.write',
     fingerprint: fp,
+    destination: await ourNotebook(p),
     ...(j === undefined ? {} : { job: j }),
   })
 const refusalsListed = async () =>
@@ -247,6 +261,7 @@ await answer(bB, 'No, leave it')
       detail: '1. A',
       empty: false,
       agent: 'operations-director',
+      destination: await ourNotebook(p3b),
     })
   }
   const first = await again()

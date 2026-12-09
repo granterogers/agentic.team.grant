@@ -143,6 +143,11 @@ export const CRITICAL: readonly Proof[] = [
     70,
     'the dial-by-tool-by-origin policy: a level-3 action can never proceed unasked on any dial',
   ),
+  p(
+    'outside-floor-from-destination',
+    28,
+    'who a delivery reaches is read from where it goes (#514, ADR-0093): a step or effect to an outside destination asks at act whether it was declared inside, undeclared or named no destination; an inside one proceeds as before; one office never makes a destination inside for another; the boundary names no tool',
+  ),
   p('typed-yes', 7, 'a typed "yes" binds to the question he was SHOWN and to no other'),
   p(
     'question-binding',

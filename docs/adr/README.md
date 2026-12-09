@@ -36,6 +36,7 @@ a **new** ADR superseding the old one — records are never edited away.
 | [0075](0075-the-card-table-renames-and-hides-columns-it-does-not-add-them.md) | The Card Table renames and hides its four task-state columns; it does not add or remove them (a new state would be a backend change) | Accepted |
 | [0083](0083-two-asks-are-not-a-contested-reading.md) | Two asks in one sentence are not a contested reading, and an asked question governs its own span (#319; 0076 to 0082 are in the folder, not yet indexed here) | Accepted |
 | [0090](0090-the-dial-offers-three-settings-and-who-holds-task-extract-and-drive-ingest.md) | The dial offers three settings (`act_with_review` is kept as a value and shown as "Ask me first"); every specialist holds `task.extract`; `drive.ingest` is the office's alone (#387) | Accepted |
+| [0093](0093-who-a-delivery-reaches-is-read-from-where-it-goes.md) | Who a delivery reaches is read from where it goes: the boundary is given the larger of the declared audience and the one the destination proves, and an unknown destination is outside (#514) | Accepted |
 | [0018](0018-an-approval-is-a-record-with-limits.md) | An approval is a record with limits; a decline is durable and specific | Accepted |
 | [0019](0019-the-studio-becomes-the-product.md) | The studio becomes the product; `web/hq/index.html` is retired | Accepted |
 | [0020](0020-tasks-reach-the-diary-one-way.md) | Tasks reach the diary one way, and only ever touch events we made | Accepted |

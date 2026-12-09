@@ -59,6 +59,7 @@ import {
 import { currentPerson } from '../office/person.ts'
 import type { ProviderRouter } from '../providers/router.ts'
 import { mayAct, refusalSentence } from './approval.ts'
+import { type Destination, to } from './destination.ts'
 import type { GoalPlan, PlanStep } from './goal.ts'
 import {
   stepActionBinds,
@@ -182,6 +183,12 @@ export interface Executor {
    * is nothing to ask about (the earlier steps did not give it what it needs), and the step ends with that.
    */
   readonly consent?: (doing: Doing) => Promise<Consent | Observation>
+  /**
+   * Where this step's effect goes, for a capability that delivers (#514, ADR-0093). The boundary is given the larger of
+   * the planner's declared audience and the one this destination proves; a delivering step with no destination is
+   * treated as reaching somebody outside the office, so leaving this out can only add a question.
+   */
+  readonly destination?: (doing: Doing) => Destination
 }
 
 /** What a step that shows its work first puts in front of him (`Executor.consent`). */
@@ -1118,6 +1125,13 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
    */
   'gmail.draft': {
     effect: 'external',
+    /*
+      WHO THE REPLY IS FOR (#514). A draft is addressed to the sender of the message it answers, and the mail search
+      deliberately hands on no address (`MailRef`: "never an address"), so nothing here can prove that person is the
+      office's own. Unprovable is outside. The draft already waits for his yes to its exact words, so this adds no
+      question he was not already asked; it makes the reason the boundary records the true one.
+    */
+    destination: (): Destination => to.email([]),
     consent: async (doing): Promise<Consent | Observation> => {
       const plan = draftToMake(doing)
       if (isObservation(plan)) return plan
@@ -1350,7 +1364,9 @@ export const compile = (
           projectId,
           tool: step.capability,
           staff: step.specialist,
+          // What the planner DECLARED. For a delivery the destination below is asked about too, and the larger wins (#514).
           audience: step.audience,
+          destination: executor.destination?.(doing),
           job: jobId,
         }
         const material = await fingerprint(action)

@@ -26,6 +26,7 @@
  * Run 3 recon asks of every migrated door).
  */
 import { type Decision, mayAct } from '../agents/approval.ts'
+import { to } from '../agents/destination.ts'
 import type { SqlExecutor } from '../db/executor.ts'
 import type { Job } from '../jobs/worker.ts'
 
@@ -88,6 +89,11 @@ export const mayGenerate = async (
   db: SqlExecutor,
   job: Job,
   fingerprint: string,
+  /**
+   * The notebook the generation writes into (#514). A generation always waits for his yes anyway; naming the notebook
+   * keeps the reason honest (an attached notebook is the office's own), and absent it reads as outside.
+   */
+  notebook?: string,
 ): Promise<GenerationGate> => {
   const base = {
     projectId: job.projectId,
@@ -95,6 +101,7 @@ export const mayGenerate = async (
     audience: 'office' as const,
     fingerprint,
     alwaysAsk: GENERATION_WAITS,
+    ...(notebook === undefined ? {} : { destination: to.notebook(notebook) }),
   }
   const own: Decision = await mayAct(db, { ...base, jobAskedFor: job.jobId, job: job.jobId })
   if (own.verdict === 'proceed') return { go: true, askingJob: job.jobId, because: own.because }

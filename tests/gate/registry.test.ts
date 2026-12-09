@@ -39,7 +39,9 @@ describe('the registries are sound', () => {
     expect(CRITICAL.length).toBeGreaterThanOrEqual(30)
     // Raised 70 to 75 for the Chief of Staff reliability proofs (approval-asked-once, specialist-reassign-worker): each
     // guards a live path that no other critical proof covers. The ceiling still bounds the tier; it is not a count to hit.
-    expect(CRITICAL.length).toBeLessThanOrEqual(75)
+    // Raised 75 to 76 for outside-floor-from-destination (#514, ADR-0093): the only proof that a delivery mislabelled as
+    // internal still asks, which is the tier's own question ("could the office act outward unasked").
+    expect(CRITICAL.length).toBeLessThanOrEqual(76)
     for (const p of CRITICAL) {
       expect(p.why.length, p.name).toBeGreaterThanOrEqual(20)
       expect(p.min, `${p.name} needs an assertion floor`).toBeGreaterThanOrEqual(1)

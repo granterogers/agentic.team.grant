@@ -14,6 +14,7 @@
  *   ahead, and left the next run to ask the same thing again.
  */
 import { governOutward } from '../../src/agents/approval.ts'
+import { to } from '../../src/agents/destination.ts'
 import { optionFor } from '../../src/agents/spoken-answer.ts'
 import { isolated } from './guard.ts'
 
@@ -47,6 +48,18 @@ const freshProject = async (label: string): Promise<string> =>
     ).project_id,
   )
 const TOOL = 'notebook.write' // level 2; no seeded standing authorization
+/*
+  notebook.write delivers, so since #514 (ADR-0093) its audience is read from where it goes and nowhere named is outside
+  (which no standing yes lifts). The duty here writes into the project's own attached notebook, as the real ones do.
+*/
+const ourNotebook = async (project: string) => {
+  const ref = `nb-outward-${project.slice(0, 8)}-${run}`
+  await db.execute(`insert into public.project_attachments (project_id, connector, external_ref, display_name, role)
+    select ${lit(project)}::uuid, 'notebooklm', ${lit(ref)}, 'Outward proof notebook', 'source'
+     where not exists (select 1 from public.project_attachments
+                        where project_id = ${lit(project)}::uuid and external_ref = ${lit(ref)})`)
+  return to.notebook(ref)
+}
 const ask = async (project: string, standingOption?: string) => {
   const job = await dutyJob(project)
   return governOutward(db as never, {
@@ -57,6 +70,7 @@ const ask = async (project: string, standingOption?: string) => {
     detail: '1. Update "A"\n2. Update "B"',
     empty: false,
     agent: 'operations-director',
+    destination: await ourNotebook(project),
     ...(standingOption === undefined ? {} : { standingOption }),
   })
 }

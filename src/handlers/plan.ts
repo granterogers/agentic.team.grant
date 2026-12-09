@@ -57,6 +57,7 @@ import {
   ATTACH_YES,
   type AttachTarget,
   attachAction,
+  attachDestination,
   attachEffect,
   attachFingerprint,
   attachScope,
@@ -291,6 +292,7 @@ export function planHandler(db: SqlExecutor): Handler {
                     audience: 'office',
                     fingerprint: fp,
                     scope: attachScope(target),
+                    destination: attachDestination(target),
                   })
                   if (attachDecision.verdict === 'refuse') {
                     if (!attachDecision.declined) {

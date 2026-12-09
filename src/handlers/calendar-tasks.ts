@@ -19,6 +19,7 @@
  */
 
 import { governOutward } from '../agents/approval.ts'
+import { to } from '../agents/destination.ts'
 import type { SqlExecutor } from '../db/executor.ts'
 import { planTasksForCalendar, syncTasksToCalendar } from '../google/calendar-write.ts'
 import type { Handler, HandlerOutput, Job } from '../jobs/worker.ts'
@@ -54,7 +55,8 @@ export function calendarTasksHandler(db: SqlExecutor): Handler {
         a category — and this is the same plan the sync carries out, not a
         second description of it.
       */
-      const planned = (await planTasksForCalendar(db, { jobId: job.jobId })).plan
+      const work = await planTasksForCalendar(db, { jobId: job.jobId })
+      const planned = work.plan
       const gate = await governOutward(db, {
         jobId: job.jobId,
         tool: planned.tool,
@@ -63,6 +65,8 @@ export function calendarTasksHandler(db: SqlExecutor): Handler {
         empty: planned.steps.length === 0,
         agent: 'operations-director',
         standingOption: 'Yes, keep the diary in step without asking me',
+        // Where the diary entries go (#514): the calendar the sync writes to. A task's entry invites nobody.
+        destination: to.calendar(work.target ?? 'primary'),
       })
       if (!gate.go) {
         return {

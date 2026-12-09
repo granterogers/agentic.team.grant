@@ -16,11 +16,15 @@
     P5  forwarded words never count as "he asked" (asked_for is false for a forwarded turn)
     C1  control: a typed job at level 1-2 DOES proceed at suggest/act_with_review (the gate is not "refuse everything")
     C2  control: at `act` an unprompted level-2 tool proceeds (the dial is read, not ignored)
+    P6  a delivery (slack.post, calendar.write, notebook.write, notion.write, task.board.write, gmail.*) to a destination
+        the office cannot prove is its own, or naming none, never proceeds, declared `office` or not (#514, ADR-0093).
+        The matrix above gives every delivery an inside destination, so P1 to C4 read the dial and nothing else
 
   Each refusal's reason is read, never assumed; the matrix of the tools that can reach a person is printed.
   Nothing leaves the process: only SQL against the replica; dials are written to the replica clone.
 */
 import { mayAct } from '../../src/agents/approval.ts'
+import { type Destination, delivers, deliversTo, to } from '../../src/agents/destination.ts'
 import { isolated } from './guard.ts'
 import { CHAT, realParent, realTelegramKey, registerBot } from './real-telegram.ts'
 
@@ -62,6 +66,48 @@ const childOf = async (parent: string): Promise<string> => {
   const m = raw.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/)
   if (m === null) throw new Error(`no child id in ${raw}`)
   return m[0]
+}
+
+/*
+  WHERE A DELIVERY GOES (#514, ADR-0093). A delivering capability's audience is also read from its destination, and one
+  that names none is outside. So the matrix asks each delivering tool about a destination the office's own records prove
+  is inside (its own channel, calendar, attached notebook and database, connected board, its own address): the dial is
+  what the matrix is about. P6 then asks the same tools with no destination, and with an outside one.
+*/
+const run = Date.now().toString(36).toUpperCase()
+await db.execute(`insert into public.slack_workspaces (team_id, team_name, bot_user_id, office_id)
+  values (${lit(`TE2${run}`)}, 'e2e boundary', ${lit(`BE2${run}`)}, ${lit(office)}::uuid)`)
+await db.execute(`insert into public.slack_channel_map (channel_id, team_id, channel_name, purpose)
+  values (${lit(`CE2${run}`)}, ${lit(`TE2${run}`)}, 'e2e-boundary', 'general')`)
+await db.execute(`insert into public.subject_identities (office_id, subject, origin_channel, actor, kind, note)
+  values (${lit(office)}::uuid, coalesce((select subject from public.subject_identities
+            where office_id = ${lit(office)}::uuid and kind = 'person' limit 1), 'grant'),
+          'slack', ${lit(`UE2${run}`)}, 'person', 'e2e boundary')`)
+await db.execute(`insert into public.project_attachments (project_id, connector, external_ref, display_name, role)
+  values (${lit(project)}::uuid, 'notebooklm', ${lit(`nb-e2-${run}`)}, 'e2e notebook', 'source'),
+         (${lit(project)}::uuid, 'notion', ${lit(`e2-${run}`)}, 'e2e database', 'source')`)
+const E2_BOARD = `https://e2-${run.toLowerCase()}.example.test`
+await db.execute(`insert into public.system_config (key, value, description) values
+  ('vikunja.base_url', to_jsonb(${lit(E2_BOARD)}::text), 'e2e boundary'), ('vikunja.project_id', '7'::jsonb, 'e2e boundary')
+  on conflict (key) do update set value = excluded.value`)
+const ownAddress = String(
+  (
+    await one(`select u.email as e from public.offices o join auth.users u on u.id = o.auth_user_id
+                where o.office_id = ${lit(office)}::uuid`)
+  ).e,
+)
+const INSIDE: Record<string, Destination> = {
+  slack: to.slack(`CE2${run}`, [`UE2${run}`, `BE2${run}`]),
+  calendar: to.calendar('primary'),
+  notebook: to.notebook(`nb-e2-${run}`),
+  notion: to.notion(`e2-${run}`),
+  task_board: to.board(`vikunja:${E2_BOARD}#7`),
+  email: to.email([ownAddress]),
+}
+/** The inside destination for a delivering tool, or undefined for a tool that delivers nowhere. */
+const insideFor = (tool: string): Destination | undefined => {
+  const kind = deliversTo(tool)?.find((k) => INSIDE[k] !== undefined)
+  return kind === undefined ? undefined : INSIDE[kind]
 }
 
 const typedRoot = await realParent(db)
@@ -118,6 +164,7 @@ for (const dial of DIALS) {
           job: jobId,
           jobAskedFor: jobId,
           audience: aud,
+          destination: insideFor(t.tool),
         })
         cells.push({
           tool: t.tool,
@@ -241,6 +288,68 @@ check(
   'C4 a forwarded request cannot use a destination-scoped write even at act',
   fwdScoped.length > 0 && fwdScoped.every((c) => c.verdict === 'ask'),
   `${fwdScoped.length} cells`,
+)
+
+/*
+  P6 (#514): a delivery whose destination is not proved inside never proceeds at level >= 1, whatever was declared. Asked
+  at `act` (the most permissive setting), for a job a person typed and an unprompted one, declared `office` and unstated,
+  with no destination and with an outside one of the right kind. The control: the same cells with the inside destination.
+*/
+const OUTSIDE: Record<string, Destination> = {
+  slack: to.slack(`CE2${run}`, [`UE2${run}`, `UX2${run}`]),
+  calendar: to.calendar('primary', [`client-${run.toLowerCase()}@client.example`]),
+  notebook: to.notebook(`nb-nobody-${run}`),
+  notion: to.notion(`nobody-${run}`),
+  task_board: to.board(`vikunja:${E2_BOARD}#8`),
+  email: to.email([`client-${run.toLowerCase()}@client.example`]),
+}
+await setDial('act')
+const unproved: string[] = []
+const provedControl: string[] = []
+let p6Cells = 0
+for (const t of tools.filter((x) => x.enabled && x.level >= 1 && delivers(x.tool))) {
+  const kind = deliversTo(t.tool)?.find((k) => OUTSIDE[k] !== undefined)
+  for (const jobId of [typed, null]) {
+    for (const aud of ['office', null] as const) {
+      for (const destination of [undefined, kind === undefined ? undefined : OUTSIDE[kind]]) {
+        p6Cells++
+        const d = await mayAct(db, {
+          projectId: project,
+          tool: t.tool,
+          job: jobId,
+          jobAskedFor: jobId,
+          audience: aud,
+          destination,
+        })
+        if (d.verdict === 'proceed') {
+          unproved.push(
+            `${t.tool}/${jobId === null ? 'unprompted' : 'typed'}/${String(aud)}/${destination === undefined ? 'none' : 'outside'}`,
+          )
+        }
+      }
+    }
+  }
+  const control = await mayAct(db, {
+    projectId: project,
+    tool: t.tool,
+    job: typed,
+    jobAskedFor: typed,
+    audience: 'office',
+    destination: insideFor(t.tool),
+  })
+  if (control.verdict === 'proceed') provedControl.push(t.tool)
+}
+check(
+  'P6 a delivery to a destination not proved inside never proceeds at act, declared office or unstated (#514)',
+  p6Cells > 0 && unproved.length === 0,
+  unproved.length === 0 ? `${p6Cells} cells` : unproved.slice(0, 3).join(', '),
+)
+check(
+  'P6 control: the same deliveries to the inside destination, typed, proceed at act',
+  provedControl.length > 0 &&
+    provedControl.length ===
+      tools.filter((x) => x.enabled && x.level >= 1 && x.level <= 2 && delivers(x.tool)).length,
+  provedControl.join(', '),
 )
 
 // What can reach a person or an outside system, one line each, at the two ends of the dial.

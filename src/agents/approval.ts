@@ -39,6 +39,14 @@
 
 import type { SqlExecutor } from '../db/executor.ts'
 import { raiseBlocker } from '../inference/record.ts'
+import {
+  type Audience,
+  type Destination,
+  delivers,
+  destinationToAsk,
+  reachOf,
+  readDerived,
+} from './destination.ts'
 import { degradeForFallback, FALLBACK_BECAUSE } from './fallback-policy.ts'
 
 /** Single-quote escaping for SQL literals. Nothing here is ever a secret. */
@@ -143,8 +151,18 @@ export const mayAct = async (
      * means the office acting as itself.
      */
     readonly staff?: string | null | undefined
-    /** Who this reaches. `outside` can never proceed on its own (0611). */
+    /**
+     * Who this reaches, as the caller DECLARES it. `outside` can never proceed on its own (0611). For a capability that
+     * delivers somewhere this is only a floor of its own: the destination decides too (`destination`, #514).
+     */
     readonly audience?: 'office' | 'grant' | 'outside' | null | undefined
+    /**
+     * Where a delivery goes, as the code performing it names it (#514, ADR-0093). For a capability that delivers
+     * (`delivers()`: slack.post, calendar.write, notebook.write, notion.write, task.board.write, gmail.*) the boundary is
+     * given the larger of the declared audience and the one this destination proves, and a destination that is absent,
+     * of the wrong kind or unprovable is OUTSIDE: forgetting to say where fails closed. Ignored for every other tool.
+     */
+    readonly destination?: Destination | null | undefined
     /**
      * The exact action, for an answer already given to bind to (0611). The job
      * whose answer counts is `job`, which is the one running.
@@ -198,6 +216,29 @@ export const mayAct = async (
         : where.projectId !== undefined && where.projectId !== null
           ? `(select p.office_id from public.projects p where p.project_id = ${lit(where.projectId)}::uuid)`
           : 'null::uuid'
+  /*
+    WHO IT REACHES IS NOT ONLY WHAT IT SAYS ABOUT ITSELF (#514, ADR-0093).
+
+    For a delivery, the destination is asked about too, from the office's own records (`app.destination_audience`), and
+    the boundary is given the larger of the two. The derivation is here, at the caller, so `app.authorize_effect` still
+    names no tool. An answer that cannot be read - the function missing, a database error - is `outside`: unlike a catch
+    inside the boundary, this one can only ADD a question, never drop a check.
+  */
+  const declared: Audience | null = where.audience ?? null
+  let audience: Audience | null = declared
+  if (delivers(where.tool)) {
+    const destination = destinationToAsk(where.tool, where.destination)
+    let derived: Audience = 'outside'
+    if (destination !== null) {
+      const answered = await db
+        .execute(
+          `select app.destination_audience(${office}, ${lit(JSON.stringify(destination))}::jsonb) as a`,
+        )
+        .catch(() => ({ rows: [] as Record<string, unknown>[] }))
+      derived = readDerived((answered.rows[0] as { a?: unknown } | undefined)?.a)
+    }
+    audience = reachOf(declared, derived)
+  }
   const { rows } = await db.execute(
     `select app.authorize_effect(
        p_office => ${office},
@@ -205,7 +246,7 @@ export const mayAct = async (
        p_tool => ${lit(where.tool)},
        p_asked_job => ${uuidOrNull(where.jobAskedFor)},
        p_staff => ${where.staff === null || where.staff === undefined ? 'null' : lit(where.staff)},
-       p_audience => ${where.audience === null || where.audience === undefined ? 'null' : lit(where.audience)},
+       p_audience => ${audience === null ? 'null' : lit(audience)},
        p_fingerprint => ${where.fingerprint === null || where.fingerprint === undefined ? 'null' : lit(where.fingerprint)},
        p_job => ${uuidOrNull(where.job)},
        p_legacy_fingerprint => ${where.legacyFingerprint === null || where.legacyFingerprint === undefined ? 'null' : lit(where.legacyFingerprint)},
@@ -431,6 +472,8 @@ export const governOutward = async (
     readonly agent: string
     /** Answering this grants a standing authorization for the tool. */
     readonly standingOption?: string
+    /** Where the plan's effects go, for a capability that delivers (#514): absent reads as outside. */
+    readonly destination?: Destination | undefined
   },
   raise: typeof raiseBlocker = raiseBlocker,
 ): Promise<Governed> => {
@@ -450,6 +493,7 @@ export const governOutward = async (
     // The specialist doing it. A tool Grant takes away from them on the Team page
     // stops the duty, standing authorization or not.
     staff: what.agent,
+    destination: what.destination,
   })
 
   if (what.empty || decision.verdict === 'proceed') {

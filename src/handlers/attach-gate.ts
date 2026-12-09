@@ -19,6 +19,7 @@
  * which pauses for the answer the way every plan step does). A person's own turn proceeds, as for any write below level 3;
  * a turn nobody asked for asks, and a No stands.
  */
+import { type Destination, to } from '../agents/destination.ts'
 import { fingerprint } from '../jobs/checkpoint.ts'
 import type { EffectAsk, EffectDecision } from './approval-gate.ts'
 
@@ -65,6 +66,14 @@ export const attachScope = (target: AttachTarget): string | undefined =>
   target.connector === 'notion' ? `notion:${target.ref.trim()}` : undefined
 
 /**
+ * Where an attach goes (#514, ADR-0093): into the office's own record of the project, and nowhere else. Attaching writes
+ * nothing to the notebook or the database; every later write there is asked about with THAT destination, which is
+ * inside because a person of this office attached it.
+ */
+export const attachDestination = (target: AttachTarget): Destination =>
+  to.attach(target.connector, target.ref.trim())
+
+/**
  * The effect, as the boundary is asked about it. `governEffect` makes its fingerprint from exactly
  * `{ tool, project, material }`, and `attachAction` below is that same object for a door that asks `mayAct` itself.
  *
@@ -74,11 +83,15 @@ export const attachScope = (target: AttachTarget): string | undefined =>
 export const attachEffect = (
   target: AttachTarget,
   tool: string,
-): Pick<EffectAsk, 'tool' | 'projectId' | 'material' | 'scope' | 'summary' | 'detail'> => ({
+): Pick<
+  EffectAsk,
+  'tool' | 'projectId' | 'material' | 'scope' | 'summary' | 'detail' | 'destination'
+> => ({
   tool,
   projectId: target.projectId,
   material: materialOf(target),
   scope: attachScope(target),
+  destination: attachDestination(target),
   summary: `Attach ${target.label} to “${target.projectName}”?`,
   detail:
     'Attaching it is what lets the office write there later, so I asked first rather than take the link as a ' +

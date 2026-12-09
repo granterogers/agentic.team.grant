@@ -55,6 +55,7 @@
  */
 
 import { governOutward } from '../agents/approval.ts'
+import { to } from '../agents/destination.ts'
 import type { SqlExecutor } from '../db/executor.ts'
 import { officeOfJob } from '../db/office.ts'
 import {
@@ -491,6 +492,8 @@ export function calendarEventsHandler(db: SqlExecutor, deps: CalendarEventsDeps 
           empty: planned.steps.length === 0,
           agent: 'operations-director',
           standingOption: 'Yes, keep Google in step with project calendars without asking me',
+          // Where these events go (#514): the calendar the office reads and writes. A project event invites nobody.
+          destination: to.calendar(calendarId),
         })
         if (gate.go) go = [...mine, ...proposed]
         else {
