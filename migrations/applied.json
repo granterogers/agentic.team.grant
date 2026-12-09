@@ -911,5 +911,6 @@
   "1162_a_harness_blocker_files_a_harness_task.sql": "650394fd19f8054efd904cd1070aff9e8dbdd7f2189338e6364398dc9993dbd8",
   "1163_the_dial_offers_only_the_settings_that_differ.sql": "449f211db21c93f00dfa647bae4e0afcd3af0458afdbdef724a75bb1ba2beb58",
   "1164_a_thumbs_down_on_slack_asks_too.sql": "8409d8acfb9af1f42d7a08cd8aafde18ae89017233be15d59d2ff860967d1d30",
-  "1165_an_unresolved_incident_reminds_less_often.sql": "f57ca9dfba06478af875a884446310f241dd9296e28798efe2a5a76bc9087411"
+  "1165_an_unresolved_incident_reminds_less_often.sql": "f57ca9dfba06478af875a884446310f241dd9296e28798efe2a5a76bc9087411",
+  "1166_what_one_office_reads_is_its_own.sql": "088359b577bd1dd8b4f0b5dcc3ef3c1efb7fd0bf49e4e5b0d7378f24048778f3"
 }

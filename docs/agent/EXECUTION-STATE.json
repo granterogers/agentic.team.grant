@@ -235,8 +235,8 @@
       {
         "id": "I513",
         "title": "#513 Office filters on needs_me, project_connections' health read, the responsibilities dispatcher",
-        "status": "in_progress",
-        "evidence": null
+        "status": "done",
+        "evidence": "migration 1166 applied 9 Dec from 91a8386b3 (0.217.0); office-filters-513 15/15 (6/15 before), verify:critical 75/75, p3-app-attack 1434/1434; suites scoped, purge helper for TEST-office teardown"
       },
       {
         "id": "I511",
