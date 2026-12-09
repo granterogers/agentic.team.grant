@@ -142,9 +142,12 @@ console.log(
   }\n`,
 )
 
-// Teardown: the decoy is the only row worth removing; the jobs are fixtures.
-await db.execute(`select app.my_task_forget(${lit(decoy)}::uuid)`).catch(async () => {
-  await db.execute(`delete from public.tasks where task_id = ${lit(decoy)}::uuid`).catch(() => {})
-})
+// Teardown: the decoy is the only row worth removing; the jobs are fixtures. Through the product's own remover for the
+// TEST office (app.my_task_forget never existed, so the old call always fell through to the raw delete: #513).
+await db
+  .execute(`select app.my_task_delete(app.test_office(), ${lit(decoy)}, 'call-it-x teardown')`)
+  .catch(async () => {
+    await db.execute(`delete from public.tasks where task_id = ${lit(decoy)}::uuid`).catch(() => {})
+  })
 // An exit either way: a replica session stays open and would hold the process (#403).
 process.exit(process.exitCode ?? 0)

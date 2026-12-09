@@ -17,15 +17,17 @@
  *
  * ## The hazard this suite is built around
  *
- * `app.dispatch_due_responsibilities()` fires EVERY due duty. There is no
- * argument to scope it, and there should not be: the office runs it on a tick
- * and it is supposed to be global. So a suite that calls it also fires Grant's
- * real duties — the same shape as #184's unscoped dequeue, which claimed a real
- * `drive.watch` job and killed the suite four sections early.
+ * `app.dispatch_due_responsibilities()` fires EVERY due duty: the scheduler
+ * runs it on a tick and it is supposed to be global. A suite that called it
+ * also fired Grant's real duties — the same shape as #184's unscoped dequeue,
+ * which claimed a real `drive.watch` job and killed the suite four sections
+ * early.
  *
- * The answer is not a scoping parameter added for the test's convenience (that
- * would be testing a path nobody runs). It is that **every call to the
- * dispatcher happens inside one statement that ends in `rollback`**. Real
+ * Since 1166 (#513) this suite calls `app.dispatch_due_responsibilities_in(office)`
+ * for the TEST office only. It is not a test-only path: both forms run one body
+ * (`app.dispatch_responsibilities_where`), and the no-argument form passes
+ * every office. And still **every call to the dispatcher happens inside one
+ * statement that ends in `rollback`**, so nothing it fires survives. Real
  * duties that were genuinely due are fired and un-fired; they stay due and the
  * next real tick takes them, which is exactly the state they were in before.
  * `verify:disconnect` learned this the expensive way in #210, and its lesson is
@@ -248,7 +250,7 @@ console.log('\ndispatch')
 const fired = await inRollback(
   `${makeDuty({ periodMinutes: 60 })}
    create temp table _fire as
-     select * from app.dispatch_due_responsibilities();`,
+     select * from app.dispatch_due_responsibilities_in(app.test_office());`,
   `select (select outcome from _fire where duty_slug = ${lit(slug)}) as outcome,
           (select count(*)::int from public.jobs
             where requested_by = ${lit(`duty:${slug}`)}) as jobs,
@@ -286,9 +288,9 @@ ok(
 */
 const twice = await inRollback(
   `${makeDuty({ periodMinutes: 60 })}
-   create temp table _a as select * from app.dispatch_due_responsibilities();
+   create temp table _a as select * from app.dispatch_due_responsibilities_in(app.test_office());
    update public.responsibilities set last_run_at = null where slug = ${lit(slug)};
-   create temp table _b as select * from app.dispatch_due_responsibilities();`,
+   create temp table _b as select * from app.dispatch_due_responsibilities_in(app.test_office());`,
   `select (select outcome from _b where duty_slug = ${lit(slug)}) as second,
           (select count(*)::int from public.jobs
             where requested_by = ${lit(`duty:${slug}`)}) as jobs`,
@@ -314,7 +316,7 @@ ok(
 */
 const disabledDispatch = await inRollback(
   `${makeDuty({ periodMinutes: 60, enabled: false })}
-   create temp table _d as select * from app.dispatch_due_responsibilities();`,
+   create temp table _d as select * from app.dispatch_due_responsibilities_in(app.test_office());`,
   `select (select count(*)::int from _d where duty_slug = ${lit(slug)}) as fired,
           (select count(*)::int from public.jobs
             where requested_by = ${lit(`duty:${slug}`)}) as jobs`,

@@ -26,6 +26,7 @@
 import { NotionApiError, NotionClient } from '../../src/notion/api.ts'
 import { CONNECTOR, listShared, pageText, syncNotion } from '../../src/notion/sync.ts'
 import { officeOfProject } from '../test-office.ts'
+import { purgeTestProjects } from './lib/purge-test-project.ts'
 import { suiteDb } from './suite-db.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
@@ -338,8 +339,8 @@ console.log(
 )
 await db.execute(`
   delete from public.documents where project_id = ${lit(projectId)}::uuid;
-  delete from public.projects where project_id = ${lit(projectId)}::uuid;
 `)
+await purgeTestProjects(db, `p.project_id = ${lit(projectId)}::uuid`)
 console.log('fixtures removed.')
 
 // An exit either way: a replica session stays open and would hold the process (#403).

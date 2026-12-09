@@ -279,6 +279,11 @@ export const EXTENDED: readonly Proof[] = [
     'a new project’s Activity says once that you created it, a studio rename is credited to you, a project older than its creation event still says it once, a specialist keeps their name; 0920’s reader is shown saying it twice (sabotage control) (#508)',
   ),
   p(
+    'office-filters-513',
+    12,
+    "what one office reads is its own: a project's connector health is its office's (another office's dead credential never shows), public.needs_me holds only the operator office's questions and the app role cannot read it, studio_waiting reads the project's office, and the dispatcher fires one office when asked (the scheduler's form still fires all); red on the pre-1166 definitions (#513)",
+  ),
+  p(
     'removed-todo-375',
     10,
     'a to-do removed through the real writer is not in the project’s list, a finished one still is as done and an open one still is, putting it back lists it again and the row is never deleted; 1097’s reader is shown listing it again (sabotage control) (#375 item 6)',

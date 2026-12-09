@@ -1,7 +1,9 @@
 # Current mission
 
-**Mission `BACKLOG-CLOSE-2026-12-09` is complete (9 December 2026, 15:00 UTC): 33 of 33 Issues closed; what waits on
-Grant is in `docs/HANDOFF.md`. No autonomous mission is active; work is directed by Grant in conversation.** Its machine state is `docs/agent/EXECUTION-STATE.json`. If this page and the
+**Mission `BACKLOG-CLOSE-2026-12-09` is active again (9 December 2026, 15:20 UTC).** The original 33 Issues closed at
+15:00 UTC. Grant then asked *"why did yo stop?"*: the eight follow-ups opened during the run (#511 to #518) are backlog
+too, so they joined the scope under the same authorisation and the same 22:45 UTC deadline. What waits on Grant is in
+`docs/HANDOFF.md`. Its machine state is `docs/agent/EXECUTION-STATE.json`. If this page and the
 JSON disagree, the JSON is what the stop gate reads, and this page is corrected to match it.
 
 | Field | Value |

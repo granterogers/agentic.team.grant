@@ -39,6 +39,7 @@ import { signedUrl } from '../../src/files/store.ts'
 import type { Job } from '../../src/jobs/worker.ts'
 import { dequeue, runJob } from '../../src/jobs/worker.ts'
 import { buildPass } from '../../src/office/pass.ts'
+import { purgeTestProjects } from './lib/purge-test-project.ts'
 
 const token = process.env.SUPABASE_ACCESS_TOKEN
 if (token === undefined || token === '') {
@@ -405,15 +406,14 @@ await db.execute(`
   delete from public.project_attachments
    where project_id in (${lit(projectId)}::uuid, ${lit(emptyId)}::uuid);
 `)
-await db
-  .execute(`
-    delete from public.projects
-     where project_id in (${lit(projectId)}::uuid, ${lit(emptyId)}::uuid)`)
-  .catch(async () => {
-    await db.execute(`
+await purgeTestProjects(
+  db,
+  `p.project_id in (${lit(projectId)}::uuid, ${lit(emptyId)}::uuid)`,
+).catch(async () => {
+  await db.execute(`
       update public.projects set status = 'archived'
        where project_id in (${lit(projectId)}::uuid, ${lit(emptyId)}::uuid)`)
-  })
+})
 const left = await one(`
   select count(*)::int as n from public.projects
    where project_id in (${lit(projectId)}::uuid, ${lit(emptyId)}::uuid) and status <> 'archived'`)

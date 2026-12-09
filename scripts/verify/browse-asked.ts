@@ -43,6 +43,7 @@
 import type { Job } from '../../src/jobs/worker.ts'
 import { dequeue, runJob } from '../../src/jobs/worker.ts'
 import { buildPass } from '../../src/office/pass.ts'
+import { purgeTestProjects } from './lib/purge-test-project.ts'
 import { suiteDb } from './suite-db.ts'
 
 const projectRef = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
@@ -303,12 +304,10 @@ await db.execute(`
   table is append-only, and they are invisible to every reader because the
   project they belong to is gone from the tab.
 */
-await db
-  .execute(`delete from public.projects where project_id = ${lit(projectId)}::uuid`)
-  .catch(async () => {
-    await db.execute(`
+await purgeTestProjects(db, `p.project_id = ${lit(projectId)}::uuid`).catch(async () => {
+  await db.execute(`
       update public.projects set status = 'archived' where project_id = ${lit(projectId)}::uuid`)
-  })
+})
 const left = await one(`
   select count(*)::int as n from public.projects
    where project_id = ${lit(projectId)}::uuid and status <> 'archived'`)

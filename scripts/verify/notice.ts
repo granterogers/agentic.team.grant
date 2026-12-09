@@ -24,6 +24,7 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
+import { purgeTestProjects } from './lib/purge-test-project.ts'
 import { suiteDb } from './suite-db.ts'
 
 const db: SqlExecutor = await suiteDb()
@@ -366,9 +367,13 @@ await db.execute(`delete from public.project_attachments where project_id = ${li
   #403: a refused delete is reported as this check's failure, with its reason, rather than ending the run before the
   failure-signature controls below.
 */
-const leftWhy = await db
-  .execute(`delete from public.projects where project_id = ${lit(pid)}::uuid`)
-  .then(() => '')
+const leftWhy = await purgeTestProjects(db, `p.project_id = ${lit(pid)}::uuid`)
+  .then((said) =>
+    said
+      .map((s) => String(s.error ?? ''))
+      .join(' ')
+      .trim(),
+  )
   .catch((e: unknown) => String((e as Error).message).slice(0, 170))
 {
   const left = await all(`select 1 from public.projects where slug = ${lit(`noticeproof-${run}`)}`)

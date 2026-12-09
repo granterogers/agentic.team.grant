@@ -294,7 +294,7 @@ await db.execute(`
 
 const fired = (
   await db.execute(
-    `select * from app.dispatch_due_responsibilities() where duty_slug = ${lit(dutySlug)}`,
+    `select * from app.dispatch_due_responsibilities_in(${OFFICE}) where duty_slug = ${lit(dutySlug)}`,
   )
 ).rows as { outcome?: string; fired_job_id?: string }[]
 record(
@@ -342,7 +342,7 @@ await db.execute(
 )
 const again = (
   await db.execute(
-    `select * from app.dispatch_due_responsibilities() where duty_slug = ${lit(dutySlug)}`,
+    `select * from app.dispatch_due_responsibilities_in(${OFFICE}) where duty_slug = ${lit(dutySlug)}`,
   )
 ).rows as { outcome?: string }[]
 record(
@@ -367,7 +367,7 @@ record(
 // fired everything unconditionally: a duty just stamped must NOT come back.
 const notFired = (
   await db.execute(
-    `select * from app.dispatch_due_responsibilities() where duty_slug = ${lit(dutySlug)}`,
+    `select * from app.dispatch_due_responsibilities_in(${OFFICE}) where duty_slug = ${lit(dutySlug)}`,
   )
 ).rows
 record(
@@ -436,7 +436,7 @@ await mkBlocker(2, false, false)
 await mkBlocker(3, true, true)
 
 const ordered = await db.execute(`
-  select requested_action, overdue, work_can_continue from public.needs_me
+  select requested_action, overdue, work_can_continue from app.needs_me_in(${OFFICE})
   where project_id = ${lit(projectId)}::uuid
 `)
 const order = ordered.rows.map((r) =>
@@ -468,7 +468,7 @@ record(
 // #403: the view spans every office and the pressure is one office's, so the view is counted for that office (through
 // its blockers), which keeps the two the same population this comment asks for.
 const viewCount = await one(`
-  select count(*)::int as n from public.needs_me n
+  select count(*)::int as n from app.needs_me_in(${OFFICE}) n
     join public.blockers b on b.blocker_id = n.blocker_id
    where b.office_id = ${OFFICE}`)
 record(
@@ -485,7 +485,7 @@ await db.execute(`
   where project_id = ${lit(projectId)}::uuid and state = 'open'
 `)
 const afterResolve = await one(`
-  select count(*)::int as n from public.needs_me where project_id = ${lit(projectId)}::uuid
+  select count(*)::int as n from app.needs_me_in(${OFFICE}) where project_id = ${lit(projectId)}::uuid
 `)
 record(
   'needs me',

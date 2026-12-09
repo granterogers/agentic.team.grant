@@ -29,6 +29,7 @@
 
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { harnessSession } from './lib/harness-session.ts'
+import { purgeTestProjects } from './lib/purge-test-project.ts'
 
 const supabase = process.env.SUPABASE_ACCESS_TOKEN
 if (supabase === undefined || supabase === '') {
@@ -353,8 +354,8 @@ for (const p of paths) {
   })
 }
 await db.execute(`
-  delete from public.documents where project_id = ${lit(projectId)}::uuid;
-  delete from public.projects where project_id = ${lit(projectId)}::uuid;`)
+  delete from public.documents where project_id = ${lit(projectId)}::uuid;`)
+await purgeTestProjects(db, `p.project_id = ${lit(projectId)}::uuid`)
 const left = await one(`
   select (select count(*)::int from public.projects where slug = ${lit(SLUG)}) as p,
          (select count(*)::int from public.documents where project_id = ${lit(projectId)}::uuid) as d`)

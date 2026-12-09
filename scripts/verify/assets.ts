@@ -14,6 +14,7 @@
  */
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
+import { purgeTestProjects } from './lib/purge-test-project.ts'
 import { suiteDb } from './suite-db.ts'
 
 const db: SqlExecutor = await suiteDb()
@@ -55,9 +56,7 @@ await db.execute(`
    where project_id in (select project_id from public.projects
                          where slug = 'verify-assets-fixture' and office_id = app.test_office())
 `)
-await db.execute(
-  `delete from public.projects where slug = 'verify-assets-fixture' and office_id = app.test_office()`,
-)
+await purgeTestProjects(db, `p.slug = 'verify-assets-fixture'`)
 
 // The fixture lives in the TEST office, named, so it can never reach a person's office and the delete above can never reach theirs.
 const proj = await one(`
@@ -271,9 +270,7 @@ ok('an asset is findable by tag', (tagged as unknown[]).length === 1)
   about Grant's data, not a tidy-up.
 */
 await db.execute(`delete from public.documents where project_id = '${pid}'::uuid`)
-await db.execute(
-  `delete from public.projects where slug = 'verify-assets-fixture' and office_id = app.test_office()`,
-)
+await purgeTestProjects(db, `p.slug = 'verify-assets-fixture'`)
 const left = await one(`
   select (select count(*) from public.documents where project_id = '${pid}'::uuid)
        + (select count(*) from public.relations where project_id = '${pid}'::uuid)

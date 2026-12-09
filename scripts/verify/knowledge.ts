@@ -22,6 +22,7 @@
 
 import type { SqlExecutor } from '../../src/db/executor.ts'
 import { ManagementApiExecutor, SqlExecutionError } from '../../src/db/executor.ts'
+import { purgeTestProjects } from './lib/purge-test-project.ts'
 
 const token = process.env.SUPABASE_ACCESS_TOKEN
 if (token === undefined || token === '') {
@@ -940,8 +941,8 @@ for (const c of checks) console.log(`| ${c.what} | ${c.outcome} | ${c.passed ? '
 await db.execute(`
   delete from public.documents where project_id in (${lit(projectId)}::uuid, ${lit(otherId)}::uuid);
   delete from public.knowledge_connectors where connector = ${lit(`fixture_${run}`)};
-  delete from public.projects where project_id in (${lit(projectId)}::uuid, ${lit(otherId)}::uuid);
 `)
+await purgeTestProjects(db, `p.project_id in (${lit(projectId)}::uuid, ${lit(otherId)}::uuid)`)
 
 /*
   And every OTHER run's connector, because a crashed run never reaches the line

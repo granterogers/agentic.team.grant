@@ -1,12 +1,14 @@
 {
   "schema": 1,
-  "revision": 1,
-  "updatedAt": "2026-12-09T12:45:00.000Z",
+  "revision": 2,
+  "updatedAt": "2026-12-09T15:20:00.000Z",
   "mission": {
     "id": "BACKLOG-CLOSE-2026-12-09",
-    "title": "Close the whole open backlog (33 GitHub Issues)",
-    "status": "complete",
-    "endedReason": "All 33 Issues open at 12:43 UTC closed by 15:00 UTC: done, decided, or waiting only on a physical act by Grant (docs/HANDOFF.md, Waiting on Grant). Follow-ups opened: #513 #515 #516 #517 #518.",
+    "title": "Close the whole open backlog (33 GitHub Issues, then the 8 follow-ups #511-#518)",
+    "status": "in_progress",
+    "endedReason": null,
+    "extendedAt": "2026-12-09T15:20:00.000Z",
+    "extension": "Grant, 15:20 UTC: 'why did yo stop?' The original 33 closed at 15:00; the follow-ups #511-#518 opened during the run are backlog too, so they joined the scope under the same authorisation and deadline.",
     "startedAt": "2026-12-09T12:45:00.000Z",
     "deadline": "2026-12-09T22:45:00.000Z",
     "authorisedHours": 10,
@@ -229,9 +231,52 @@
         "title": "#510 Backups survive losing the project: a weekly encrypted copy to the owner's Google Drive",
         "status": "done",
         "evidence": "chunked copy shipped 0.213.0; closed waiting only on Grant: publish the Google consent screen (7-day Testing expiry killed the sign-in 9 Dec) and Reconnect Google (comment 7554009998)"
+      },
+      {
+        "id": "I513",
+        "title": "#513 Office filters on needs_me, project_connections' health read, the responsibilities dispatcher",
+        "status": "in_progress",
+        "evidence": null
+      },
+      {
+        "id": "I511",
+        "title": "#511 MCP consent: sign in instead of pasting a session token",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I514",
+        "title": "#514 Derive the outside-audience floor from the destination",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I512",
+        "title": "#512 Machine key rotation procedure and holder register",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I518",
+        "title": "#518 npm run shots drives the unlinked /classic studio",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I517",
+        "title": "#517 Chief of Staff reliability re-score",
+        "status": "todo",
+        "evidence": null
+      },
+      { "id": "I516", "title": "#516 gmail.draft attachments", "status": "todo", "evidence": null },
+      {
+        "id": "I515",
+        "title": "#515 Plan steps that write: slack.post, notion.write, calendar.write, notebook.write, MCP tools/call",
+        "status": "todo",
+        "evidence": null
       }
     ],
-    "nextAction": "Triage every Issue (what remains, size, what needs Grant's physical act), then work them smallest-risk first, releasing as each is ready.",
+    "nextAction": "Work the follow-ups in risk order: #513 (cross-office reads) first, then #511, #514, #512, #518, #517, #516, #515; release each as it is ready.",
     "issues": [],
     "pullRequest": null,
     "lastCheckpoint": {

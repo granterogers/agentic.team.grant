@@ -4,7 +4,8 @@
 begin;
 do $t$
 declare
-  a uuid := (select office_id from public.offices where kind = 'person' limit 1);
+  -- The operator office: since 1166 (#513) public.needs_me is that office's own list.
+  a uuid := app.operator_office();
   pa uuid; pb uuid; ba uuid; bb uuid; bo uuid;
 begin
   insert into public.projects (office_id, slug, name) values (a, 'zz-arch-a', 'Archive me') returning project_id into pa;
