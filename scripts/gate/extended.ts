@@ -29,6 +29,11 @@ export const EXTENDED: readonly Proof[] = [
     'a failed specialist hand-off is reassigned to the Chief of Staff once; the Chief of Staff own failure is not',
   ),
   p(
+    'specialist-unavailable',
+    4,
+    'a hand-off to a specialist who left the active roster before any attempt is answered by the Chief of Staff, convenes nobody and is never put on Grant (REG-018)',
+  ),
+  p(
     'task-owner-writes',
     3,
     'a plan task is stored with its specialist or the Chief of Staff as owner, never unowned or refused silently',

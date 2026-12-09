@@ -82,7 +82,7 @@ import {
   notebookRequest,
   type RequestedKind,
 } from '../agents/actions.ts'
-import { addressedDirectly } from '../agents/addressing.ts'
+import { addressedDirectly, CHIEF_OF_STAFF } from '../agents/addressing.ts'
 import type { AnotherGo } from '../agents/again.ts'
 import { alreadyPursuing, alreadyWithSentence } from '../agents/already.ts'
 import { answeringNowLine } from '../agents/answering-now.ts'
@@ -1048,6 +1048,36 @@ export async function speaker(
         */
         handoff: null,
       }
+    }
+    /*
+      A HAND-OFF TO SOMEBODY WHO IS NOT THERE IS THE CHIEF'S, BEFORE ANY ATTEMPT (REG-018, COS-006, COS-098).
+
+      A child job was addressed to a specialist who is no longer on the active roster (switched off, or removed, between
+      the hand-off and the moment the worker took it). The lookup above finds nobody, and before this the child fell
+      through to the roster below: a hand-off child ROUTED again, so it could convene the team from inside a hand-off
+      (the chain that is meant to end at one by construction), and nothing said the specialist was unavailable.
+
+      `app.reassign_failed_specialist` (1080) covers a specialist whose attempt FAILED. This is the same rule one step
+      earlier, for one who cannot attempt at all: the Chief of Staff takes it herself, convenes nobody, and the reason
+      says who was unavailable. Never Grant (DEC-012). Only a hand-off child: a person who opened an unavailable
+      specialist's bot is routed by the chief as before, which convenes whoever can answer.
+    */
+    if (handedOff && byName !== CHIEF_OF_STAFF) {
+      const { rows: chiefRows } = await db.execute(`
+        select slug, name, title, communication_style, responsibilities
+          from public.staff where slug = 'chief-of-staff' and active
+      `)
+      const c = chiefRows[0] as
+        | Omit<Speaker, 'reason' | 'alsoConvened' | 'convened' | 'handoff'>
+        | undefined
+      if (c !== undefined)
+        return {
+          ...c,
+          reason: `${byName} is not available (not on the active roster), so the chief of staff takes this herself; nobody else is convened`,
+          alsoConvened: [],
+          convened: [],
+          handoff: null,
+        }
     }
   }
 
