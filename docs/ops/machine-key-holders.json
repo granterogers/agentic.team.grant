@@ -1,0 +1,150 @@
+{
+  "_comment": "Who holds the machine key (vault hq.api_token, function secret HQ_API_TOKEN), #512. Names only, never a value. Code holders are derived from the code and held against this file by src/ops/machine-key-register.ts (tests/gateway/machine-key-register.test.ts in npm test, and npm run check:machine-key): a file that reads the key and is not listed fails, and a listed file that no longer reads it fails. Rotate with npm run machine-key:rotate (docs/ops/machine-key-rotation.md). The kinds 'device', 'message' and 'store' are holders the code cannot see; keep them current by hand.",
+  "updated": "2026-12-09",
+  "holders": [
+    {
+      "id": "vault",
+      "holder": "Supabase Vault of the production project: hq.api_token, and during a rotation's window hq.api_token.previous and hq.api_token.previous_until",
+      "kind": "store",
+      "paths": [],
+      "reads": "the source every script reads; encrypted at rest by the platform (database backups carry it encrypted)",
+      "afterRotation": "nothing: the rotation writes the new key here in one statement and --finish removes the previous rows"
+    },
+    {
+      "id": "functions",
+      "holder": "The edge functions that accept the key: hq-api (the gateway), signin (link_for_operator), voice (/voice/turn) and voice-token (the call mint)",
+      "kind": "function",
+      "paths": [
+        "supabase/functions/hq-api/index.ts",
+        "supabase/functions/signin/index.ts",
+        "supabase/functions/voice/index.ts",
+        "supabase/functions/voice-token/index.ts"
+      ],
+      "reads": "the project-wide function secrets HQ_API_TOKEN, HQ_API_TOKEN_PREVIOUS and HQ_API_TOKEN_PREVIOUS_UNTIL, compared by src/auth/machine-key.ts (the previous key only inside its window). The other functions (mcp, worker, telegram-webhook, slack-*, google-oauth) are handed the same project-wide secrets by the platform and read none of them",
+      "afterRotation": "nothing to edit: the rotation sets all three secrets in one request. Redeploy them afterwards (deploy:hq-api, deploy:signin, deploy:voice) so no warm worker keeps the old values; the deploys find HQ_API_TOKEN already equal to the vault and leave the window secrets alone"
+    },
+    {
+      "id": "deploy-scripts",
+      "holder": "The deploy commands that set HQ_API_TOKEN from the vault: deploy:hq, deploy:hq-api, the staged hq-api upload, deploy:signin, deploy:voice, deploy:hq-basecamp, deploy:voice-basecamp; and hq:token, which reads it to send it",
+      "kind": "script",
+      "paths": [
+        "scripts/deploy/hq.ts",
+        "scripts/deploy/hq-function.ts",
+        "scripts/deploy/hq-function-staged.ts",
+        "scripts/deploy/signin.ts",
+        "scripts/deploy/voice.ts",
+        "scripts/deploy/hq-basecamp.ts",
+        "scripts/deploy/voice-basecamp.ts",
+        "scripts/deploy/hq-token.ts"
+      ],
+      "reads": "vault hq.api_token at start; the deploys write HQ_API_TOKEN only when its digest differs (scripts/deploy/lib/function-secrets.ts)",
+      "afterRotation": "nothing: each reads the new key from the vault on its next run"
+    },
+    {
+      "id": "rotation",
+      "holder": "npm run machine-key:rotate (scripts/ops/rotate-machine-key.ts), whose steps are this library",
+      "kind": "script",
+      "paths": ["src/ops/machine-key-rotation.ts"],
+      "reads": "vault hq.api_token (and the window rows) and the function-secret digests; writes both",
+      "afterRotation": "is the rotation; run --finish after the window"
+    },
+    {
+      "id": "verify-suites",
+      "holder": "Live verify suites and operator drivers that read the key to call the deployed gateway as the machine (the TEST office)",
+      "kind": "script",
+      "paths": [
+        "scripts/verify/basecamp-live.ts",
+        "scripts/verify/capability.ts",
+        "scripts/verify/chat-live.ts",
+        "scripts/verify/connectors.ts",
+        "scripts/verify/contacts-live.ts",
+        "scripts/verify/drive-live.ts",
+        "scripts/verify/equivalence.ts",
+        "scripts/verify/files.ts",
+        "scripts/verify/graph.ts",
+        "scripts/verify/history.ts",
+        "scripts/verify/hq.ts",
+        "scripts/verify/mytasks.ts",
+        "scripts/verify/oauth.ts",
+        "scripts/verify/organising.ts",
+        "scripts/verify/recovery.ts",
+        "scripts/verify/rules.ts",
+        "scripts/verify/scenario-a.ts",
+        "scripts/verify/search.ts",
+        "scripts/verify/security.ts",
+        "scripts/verify/settings.ts",
+        "scripts/verify/signin.ts",
+        "scripts/verify/stop.ts",
+        "scripts/verify/tasks-ui.ts",
+        "scripts/verify/upload.ts",
+        "scripts/verify/voice-note-live.ts",
+        "scripts/p4/attack.ts",
+        "scripts/sample/channel-link-ui.ts"
+      ],
+      "reads": "vault hq.api_token once, at start, held in memory for the run",
+      "afterRotation": "nothing: the next run reads the new key; a run already in flight finishes on the old key inside the window"
+    },
+    {
+      "id": "verify-sign-in-helper",
+      "holder": "The verify helpers that sign a TEST member in with the key (officeKey, signIn, harnessSession), and the suites that call officeKey() directly. Every suite that calls signIn() or harnessSession() uses the key through these for one request",
+      "kind": "script",
+      "paths": [
+        "scripts/verify/lib/sign-in.ts",
+        "scripts/verify/lib/harness-session.ts",
+        "scripts/verify/run1-live.ts",
+        "scripts/verify/run2-live.ts",
+        "scripts/verify/run3-live.ts",
+        "scripts/verify/final-audit-live.ts",
+        "scripts/verify/basecamp-running.ts"
+      ],
+      "reads": "vault hq.api_token through officeKey(), per call",
+      "afterRotation": "nothing: officeKey() reads the vault each time"
+    },
+    {
+      "id": "page-device-copy",
+      "holder": "The page's legacy device copy: a browser where the key was once pasted keeps it in localStorage hq.token (Team HQ and the voice page)",
+      "kind": "device",
+      "paths": [
+        "web/studio/office.js",
+        "web/studio/call.js",
+        "web/studio/chat.js",
+        "web/studio/data.js",
+        "web/voice/index.html"
+      ],
+      "reads": "localStorage hq.token on that device; the page presents a signed-in session first and the key only when there is none, and no longer offers to store one",
+      "afterRotation": "nothing to paste: when the window ends the copy is refused, the page clears it (chat.js, data.js) and asks the person to sign in with email and PIN"
+    },
+    {
+      "id": "grant-devices",
+      "holder": "Grant's own browsers and phone that ever had the key pasted. Which ones cannot be read from the server (docs/multi-user/P1-CLOSURE.md 4.7)",
+      "kind": "device",
+      "paths": [],
+      "reads": "the page's device copy above",
+      "afterRotation": "before rotating, sign in on each device with email and PIN (a session beats the key); after the window a device still on the key is asked to sign in"
+    },
+    {
+      "id": "telegram-pager-chat",
+      "holder": "Grant's chat with the pager bot: npm run hq:token sends the key there as a message, to be deleted once used",
+      "kind": "message",
+      "paths": [],
+      "reads": "a Telegram message",
+      "afterRotation": "delete the old message if it is still there (the key in it is dead after the window). Run npm run hq:token only if a device must be given the new key by hand; its dedupe key follows the key, so a rotated key does send"
+    },
+    {
+      "id": "vault-exports",
+      "holder": "Encrypted vault exports (npm run vault:export) sent as two Telegram messages, file and passphrase",
+      "kind": "message",
+      "paths": [],
+      "reads": "every vault secret as of the export's date",
+      "afterRotation": "nothing: an export older than the rotation holds a dead key; take a fresh export if a restore must carry the new one (a restore regenerates it otherwise, src/backup/portable.ts)"
+    },
+    {
+      "id": "staging",
+      "holder": "The staging project's own hq.api_token, in its own vault and function secrets; never the production key",
+      "kind": "store",
+      "paths": [],
+      "reads": "staging's vault and function secrets",
+      "afterRotation": "unaffected by a production rotation. Rehearse a rotation there with the same command in a shell npm run staging:preflight has attested"
+    }
+  ]
+}

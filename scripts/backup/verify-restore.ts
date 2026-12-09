@@ -207,7 +207,7 @@ console.log('Re-entered by hand after a real restore:\n')
 for (const name of [
   'slack.signing_secret, slack.config_token, slack.config_refresh_token — from api.slack.com',
   'telegram.webhook_secret — regenerate, then `npm run deploy:telegram`',
-  'hq.api_token — regenerate with `npm run deploy:hq -- --rotate-token`',
+  'hq.api_token — `npm run deploy:hq` generates one when the vault has none (to replace a live one: `npm run machine-key:rotate`)',
   'backup.s3_* — from the Backblaze dashboard',
   'supabase.db_password — reset on the new project',
 ]) {

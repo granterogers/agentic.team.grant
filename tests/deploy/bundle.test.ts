@@ -45,9 +45,11 @@ describe('deploy bundles', () => {
       'voice-token',
       'supabase/functions/voice-token/index.ts',
     )
-    expect(files).toBe(2)
+    // The entrypoint, the shared verifier, and the machine key's rule it imports (#512).
+    expect(files).toBe(3)
     const names = form.getAll('file').map((f) => (f as File).name)
     expect(names).toContain('src/auth/speaker.ts')
+    expect(names).toContain('src/auth/machine-key.ts')
     const meta = JSON.parse(String(form.get('metadata'))) as { entrypoint_path: string }
     expect(meta.entrypoint_path).toBe('supabase/functions/voice-token/index.ts')
   })

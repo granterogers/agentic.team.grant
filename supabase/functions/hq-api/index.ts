@@ -56,6 +56,8 @@ import { isStandardFormat, kindFor, renderStandardExport } from './export-route.
 import { fileText } from './file-text.ts'
 // Who may be given a signed link (#468): judged from the owner the database records, never from the path alone.
 import { type LinkLookup, mayLinkDocument, mayLinkPhoto, mayLinkProjectFile } from './links.ts'
+// The machine key's one rule (#512): uploaded beside the entrypoint by scripts/deploy/hq.ts, from src/auth/machine-key.ts.
+import { machineKeyMatches, readMachineKeys } from './machine-key.ts'
 import { authorizeUrl, revokeToken } from './oauth.ts'
 // The original files of archived documents (#471, migration 1072): uploaded beside the entrypoint by scripts/deploy/hq.ts.
 import { supabaseObjectStore } from './object-store.ts'
@@ -83,6 +85,8 @@ import {
 import { extensionFor } from './store.ts'
 
 const HQ_TOKEN = Deno.env.get('HQ_API_TOKEN') ?? ''
+// The machine key and, during a rotation's grace window, the one before it (#512).
+const MACHINE_KEYS = readMachineKeys((name) => Deno.env.get(name))
 const DB_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 
@@ -2142,15 +2146,10 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
  * raw strings of different lengths is itself a length oracle — the same
  * reasoning as `src/channels/telegram.ts`.
  */
-const tokenMatches = async (presented: string | null): Promise<boolean> => {
-  if (HQ_TOKEN === '' || presented === null || presented === '') return false
-  const digest = async (v: string): Promise<Uint8Array> =>
-    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)))
-  const [a, b] = await Promise.all([digest(presented), digest(HQ_TOKEN)])
-  let diff = 0
-  for (let i = 0; i < a.length; i += 1) diff |= (a[i] ?? 0) ^ (b[i] ?? 0)
-  return diff === 0
-}
+const tokenMatches = async (presented: string | null): Promise<boolean> =>
+  // The key now, or the one before the last rotation inside its grace window only (#512). The rule is machine-key.ts's,
+  // uploaded beside this file from src/auth/machine-key.ts and shared with signin, voice and voice-token.
+  await machineKeyMatches(presented, MACHINE_KEYS)
 
 /*
   WHO IS ALLOWED TO ASK, and the two very different answers.

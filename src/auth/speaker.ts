@@ -26,6 +26,7 @@
  *     defaulting;
  *   - cache a refusal. Only a positive answer is held, and only for a minute.
  */
+import { machineKeyMatches } from './machine-key.ts'
 
 export type Speaker = {
   readonly kind: 'person' | 'harness' | 'service'
@@ -41,6 +42,12 @@ export type Speaker = {
 export type SpeakerEnv = {
   /** The office's machine key (`HQ_API_TOKEN`). Empty means "no machine key configured". */
   readonly hqToken: string
+  /**
+   * The key before the last rotation (`HQ_API_TOKEN_PREVIOUS`) and when it stops being accepted
+   * (`HQ_API_TOKEN_PREVIOUS_UNTIL`), #512. Absent or empty means no grace window: only `hqToken` is accepted.
+   */
+  readonly hqTokenPrevious?: string
+  readonly hqTokenPreviousUntil?: string
   readonly supabaseUrl: string
   readonly anonKey: string
   readonly serviceKey: string
@@ -59,20 +66,18 @@ const sharedCache = new Map<string, { until: number; speaker: Speaker }>()
 /** The stand-in actor for the machine key. It is not a person and is never written as one. */
 export const SERVICE_ACTOR = 'verify-service'
 
-const digest = async (value: string): Promise<Uint8Array> =>
-  new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))
-
-/** Constant-time comparison of the presented bearer with the machine key. */
+/**
+ * Constant-time comparison of the presented bearer with the machine key, and, inside its grace window only, with the key
+ * before the last rotation (#512). The rule is `machine-key.ts`'s, shared with `hq-api` and `signin`.
+ */
 export const tokenMatches = async (
   presented: string | null,
   expected: string,
-): Promise<boolean> => {
-  if (expected === '' || presented === null || presented === '') return false
-  const [a, b] = await Promise.all([digest(presented), digest(expected)])
-  let diff = 0
-  for (let i = 0; i < a.length; i += 1) diff |= (a[i] ?? 0) ^ (b[i] ?? 0)
-  return diff === 0
-}
+  previous = '',
+  previousUntil = '',
+  now: number = Date.now(),
+): Promise<boolean> =>
+  await machineKeyMatches(presented, { current: expected, previous, previousUntil }, now)
 
 /** The bearer token on a request, or null. */
 export const bearerOf = (request: {
@@ -166,7 +171,15 @@ export const resolveSpeaker = async (
   deps: SpeakerDeps = {},
 ): Promise<Speaker | null> => {
   if (presented === null || presented === '') return null
-  if (await tokenMatches(presented, env.hqToken))
+  if (
+    await tokenMatches(
+      presented,
+      env.hqToken,
+      env.hqTokenPrevious ?? '',
+      env.hqTokenPreviousUntil ?? '',
+      (deps.now ?? Date.now)(),
+    )
+  )
     return { kind: 'service', actor: SERVICE_ACTOR, office: null }
   // A Supabase session is a three-part JWT of real length; anything else is not worth a network call.
   if (presented.split('.').length !== 3 || presented.length <= 60) return null

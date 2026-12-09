@@ -19,9 +19,21 @@
  *
  * Its own controls: an injected unpinned reach is refused, an injected stale pin is refused, and the scan finds
  * the pinned ones - so "clean" cannot mean "found nothing".
+ *
+ * And, first, who HOLDS the key (#512): every file that reads it must be in docs/ops/machine-key-holders.json and every
+ * file there must still read it (src/ops/machine-key-register.ts, with its own controls). That part reads only the
+ * checkout, so `--replica` runs it too.
  */
 import '../src/safety/require-production-unless-replica.ts'
 import { readFileSync } from 'node:fs'
+import {
+  findHolders,
+  REGISTER_FILE,
+  readRegister,
+  readTree,
+  registerControls,
+  registerProblems,
+} from '../src/ops/machine-key-register.ts'
 import { needsToken, openCatalogue } from './lib/catalogue-db.ts'
 
 export type Reach = { action: string; fn: string; param: string; default: string }
@@ -128,6 +140,24 @@ export const controls = (): { name: string; ok: boolean; detail: string }[] => {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
+  // ---- who holds the key (#512): the register against the code, before anything is asked of a database ---------------
+  const regControls = registerControls()
+  for (const c of regControls) console.log(`control: ${c.name} -> ${c.ok ? 'ok' : 'WRONG'}`)
+  const holders = findHolders(readTree('.'))
+  const register = readRegister('.')
+  const registerBad = registerProblems(holders, register)
+  console.log(
+    `register: ${String(holders.size)} file(s) hold the machine key; ${REGISTER_FILE} names ${String(register.holders.length)} holder(s)`,
+  )
+  if (regControls.some((c) => !c.ok) || holders.size < 20 || registerBad.length > 0) {
+    console.log(`FAIL the register of holders is not complete and current:`)
+    for (const p of registerBad) console.log(`  ${p}`)
+    process.exit(1)
+  }
+  console.log(
+    'ok   every file that holds the machine key is in the register, and nothing in it is stale',
+  )
+
   const token = process.env.SUPABASE_ACCESS_TOKEN ?? ''
   if (needsToken() && token === '') {
     console.error('SUPABASE_ACCESS_TOKEN is required')

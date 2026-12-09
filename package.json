@@ -1,6 +1,6 @@
 {
   "name": "ai-team-hq",
-  "version": "0.221.0",
+  "version": "0.222.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -165,6 +165,7 @@
     "slack:tidy": "tsx scripts/slack/tidy-channels.ts",
     "slack:backfill": "tsx scripts/slack/backfill.ts",
     "hq:token": "tsx scripts/deploy/hq-token.ts",
+    "machine-key:rotate": "tsx scripts/ops/rotate-machine-key.ts",
     "deploy:signin": "tsx scripts/deploy/signin.ts",
     "deploy:signin-origin": "tsx scripts/deploy/signin-origin.ts",
     "deploy:hq-basecamp": "tsx scripts/deploy/hq-basecamp.ts",

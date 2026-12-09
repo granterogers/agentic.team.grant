@@ -166,6 +166,27 @@ describe('tokenMatches / bearerOf', () => {
     expect(await tokenMatches(null, 'abc')).toBe(false)
     expect(await tokenMatches('abc', '')).toBe(false)
   })
+  it('R512: accepts the key before a rotation only inside its window, as the machine key and nothing more', async () => {
+    const until = new Date(Date.now() + 60_000).toISOString()
+    const rotated: SpeakerEnv = {
+      ...env,
+      hqToken: 'the-new-machine-key',
+      hqTokenPrevious: 'machine-key-for-tests',
+      hqTokenPreviousUntil: until,
+    }
+    expect(await resolveSpeaker('machine-key-for-tests', rotated, {})).toEqual({
+      kind: 'service',
+      actor: 'verify-service',
+      office: null,
+    })
+    expect(await resolveSpeaker('the-new-machine-key', rotated, {})).not.toBeNull()
+    const later = {
+      now: () => Date.now() + 120_000,
+      fetch: (async () => new Response('{}', { status: 401 })) as typeof fetch,
+    }
+    expect(await resolveSpeaker('machine-key-for-tests', rotated, later)).toBeNull()
+    expect(await resolveSpeaker('the-new-machine-key', rotated, later)).not.toBeNull()
+  })
   it('reads only a Bearer header', () => {
     const h = (v: string | null) => ({ headers: { get: () => v } })
     expect(bearerOf(h('Bearer tok'))).toBe('tok')

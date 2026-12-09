@@ -54,6 +54,11 @@ export const EXTENDED: readonly Proof[] = [
     'an uploaded NotebookLM master token is checked (empty, not JSON, a storage_state and a wrong prefix are refused with nothing stored) and a real one is stored, answered by account only (issue #502)',
   ),
   p(
+    'machine-key-rotation',
+    16,
+    'a machine key rotation keeps the old key working at hq-api, signin and voice-token only inside its window, refuses it after, finishes and rolls back, puts the functions back on a failed vault write, and prints no key (issue #512)',
+  ),
+  p(
     'duplicate-while-stalled',
     2,
     'a repeat of work whose first attempt has stalled (lease lapsed) starts nothing; a repeat the matcher calls different work starts a new piece (the control)',
