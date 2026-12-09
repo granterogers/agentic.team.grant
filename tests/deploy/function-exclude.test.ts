@@ -2,8 +2,7 @@
  * #427: the excludeFiles pattern keeps the static site out of the Python function bundles, never matches a runtime file,
  * fits Vercel's length limit, covers what deploy:hq uploads, and is the one vercel.json carries.
  */
-import { readdirSync, readFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   EXCLUDE_GLOB,
@@ -12,25 +11,10 @@ import {
   RUNTIME_FILES,
   uncovered,
 } from '../../scripts/deploy/lib/function-exclude.ts'
+import { collectPageFiles } from '../../scripts/deploy/lib/page-files.ts'
 
-/** The paths deploy:hq uploads, named as scripts/deploy/hq.ts names them: each studio file under studio/ and at the root. */
-const uploadedByDeployHq = (): string[] => {
-  const out = ['index.html', ...RUNTIME_FILES]
-  const walk = (dir: string): void => {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, e.name)
-      if (e.isDirectory()) {
-        if (e.name !== 'raw') walk(full)
-        continue
-      }
-      const rel = relative('web/studio', full).split('\\').join('/')
-      out.push(`studio/${rel}`)
-      if (rel !== 'index.html') out.push(rel)
-    }
-  }
-  walk('web/studio')
-  return out
-}
+/** The paths deploy:hq and deploy:hq-page upload: the one shared file set (scripts/deploy/lib/page-files.ts). */
+const uploadedByDeployHq = async (): Promise<string[]> => [...(await collectPageFiles()).keys()]
 
 describe('excludeFiles pattern (#427)', () => {
   it('fits the 256-character limit Vercel enforces', () => {
@@ -67,10 +51,12 @@ describe('excludeFiles pattern (#427)', () => {
       expect(excludes(EXCLUDE_GLOB, p)).toBe(true)
   })
 
-  it('covers every file deploy:hq uploads, except the runtime files', () => {
+  it('covers every file deploy:hq uploads, except the runtime files', async () => {
     // If this fails, a studio file type or directory was added that the pattern does not name. The bundle is then larger,
     // not broken: extend EXCLUDE_GLOB (under 256 characters).
-    expect(uncovered(EXCLUDE_GLOB, uploadedByDeployHq())).toEqual([])
+    const uploaded = await uploadedByDeployHq()
+    expect(uploaded).toEqual(expect.arrayContaining(['index.html', ...RUNTIME_FILES]))
+    expect(uncovered(EXCLUDE_GLOB, uploaded)).toEqual([])
   })
 
   it('vercel.json carries exactly this pattern on both functions, and the reader keeps its settings', () => {

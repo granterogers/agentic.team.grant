@@ -12,11 +12,15 @@
  *
  * It refuses to deploy when its file NAMES differ from the live deployment's, because a
  * different set is a different page. The previous deployment is printed as the rollback point.
+ *
+ * It does not deploy at all when the page's fingerprint matches the one the live deployment recorded (#427, see
+ * `lib/page-fingerprint.ts`): a byte-identical redeploy costs two function bundles of storage for nothing.
+ * `--force` deploys anyway. The file set is `lib/page-files.ts`, shared with `deploy:hq`.
  */
 import '../../src/safety/require-production-writes.ts'
-import { createHash } from 'node:crypto'
-import { readdir, readFile } from 'node:fs/promises'
-import { join, relative } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { collectPageFiles, configIsCurrent, toUploadList } from './lib/page-files.ts'
+import { checkPageSkip, deploymentMeta, vercelGet } from './lib/page-fingerprint.ts'
 
 const token = process.env.VERCEL_TOKEN ?? ''
 if (token === '') {
@@ -24,38 +28,14 @@ if (token === '') {
   process.exit(2)
 }
 const go = process.argv.includes('--go')
+const force = process.argv.includes('--force')
 // The studio folder to send. The default is the working tree; a staged tree (live bytes plus one change) is named here.
 const ROOT =
   process.argv.find((a) => a.startsWith('--root='))?.slice('--root='.length) ?? 'web/studio'
 const auth = { Authorization: `Bearer ${token}` }
-const BINARY = new Set(['.woff2', '.pdf', '.png', '.jpg', '.jpeg', '.ico', '.webp'])
-const SKIP_DIRS = new Set(['raw'])
 
-const files = new Map<string, Buffer>()
-const add = async (name: string, path: string) => files.set(name, await readFile(path))
-await add('index.html', join(ROOT, 'index.html'))
-await add('api/notebook.py', 'api/notebook.py')
-await add('api/notebook-act.py', 'api/notebook-act.py')
-await add('scripts/notebook/act.py', 'scripts/notebook/act.py')
-await add('requirements.txt', 'requirements.txt')
-await add('vercel.json', 'vercel.json')
-const walk = async (dir: string): Promise<void> => {
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name)
-    if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) await walk(full)
-      continue
-    }
-    const ext = entry.name.slice(entry.name.lastIndexOf('.')).toLowerCase()
-    void BINARY.has(ext) // bytes are read raw either way; the set documents which are not text
-    const rel = relative(ROOT, full).split('\\').join('/')
-    await add(`studio/${rel}`, full)
-    if (rel !== 'index.html') await add(rel, full)
-  }
-}
-await walk(ROOT)
-const sha = (b: Buffer) => createHash('sha1').update(b).digest('hex')
-const list = [...files].map(([file, body]) => ({ file, sha: sha(body), size: body.length }))
+const files = await collectPageFiles({ studioRoot: ROOT })
+const list = toUploadList(files)
 console.log(
   `${String(list.length)} files, ${(list.reduce((n, f) => n + f.size, 0) / 1e6).toFixed(1)} MB`,
 )
@@ -70,6 +50,37 @@ const project = (
 if (project === undefined) throw new Error('no ai-team-hq project')
 const liveId = project.targets?.production?.id ?? ''
 console.log(`live deployment (the rollback point): ${liveId}`)
+
+// Skip a byte-identical redeploy (#427). Read-only until here; the comparison is with what the LIVE deployment recorded.
+const deploymentFields = {
+  name: 'ai-team-hq',
+  target: 'production',
+  projectSettings: { framework: null },
+}
+const check = await checkPageSkip({
+  get: vercelGet(token),
+  projectId: project.id,
+  liveId,
+  files: list,
+  deployment: deploymentFields,
+  // This command sets no environment value (deploy:hq sets the reader secret), so it supplies no digest.
+  envDigests: {},
+  configCurrent: configIsCurrent(
+    files,
+    String(JSON.parse(await readFile('package.json', 'utf8')).version ?? ''),
+  ),
+  force,
+})
+console.log(
+  `fingerprint: ${check.fingerprint === null ? 'not computed' : `${check.fingerprint.slice(0, 12)}…`}; ` +
+    `${check.decision.skip ? 'SKIP' : 'deploy'} — ${check.decision.reason}`,
+)
+if (check.decision.skip) {
+  console.log(
+    `not redeployed: ${liveId} already serves exactly these inputs (add --force to deploy anyway)`,
+  )
+  process.exit(0)
+}
 
 type Node = { name: string; type: string; children?: Node[] }
 const flat = (nodes: Node[], prefix = ''): string[] =>
@@ -114,15 +125,14 @@ const create = async () =>
     method: 'POST',
     headers: { ...auth, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      name: 'ai-team-hq',
-      target: 'production',
+      name: deploymentFields.name,
+      target: deploymentFields.target,
       files: list,
-      projectSettings: { framework: null },
+      projectSettings: deploymentFields.projectSettings,
       // Which commit this page was built from (set by the provenance check in require-production-writes.ts), so a
-      // deployment can be traced to source. Absent only when the provenance bypass was used on a tree with no commit.
-      ...(process.env.DEPLOY_SOURCE_SHA === undefined
-        ? {}
-        : { meta: { gitCommitSha: process.env.DEPLOY_SOURCE_SHA, deployedBy: 'deploy:hq-page' } }),
+      // deployment can be traced to source, and the fingerprint the next run compares with (#427). The commit is absent
+      // only when the provenance bypass was used on a tree with no commit.
+      meta: deploymentMeta(check.fingerprint, 'deploy:hq-page', process.env.DEPLOY_SOURCE_SHA),
     }),
   })
 let response = await create()

@@ -2,6 +2,10 @@
  * Deploy Team HQ: the read endpoint to Supabase, the page to Vercel.
  *
  *   npm run deploy:hq
+ *   npm run deploy:hq -- --force   # redeploy the page even if it is byte-identical to the live one
+ *
+ * The page is not redeployed when every input matches what the live deployment recorded (#427, see
+ * `lib/page-fingerprint.ts`); the probes then run against the live deployment. The endpoint is always deployed.
  *
  * Two hosts for one feature, and not by choice: **Supabase forces
  * `content-type: text/plain` on everything it serves**, with `nosniff`, so it
@@ -13,11 +17,18 @@
  * to rotate would silently lock Grant's phone out of the dashboard.
  */
 import '../../src/safety/require-production-writes.ts'
-import { createHash, randomBytes } from 'node:crypto'
-import { readdir, readFile } from 'node:fs/promises'
-import { join, relative } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { ManagementApiExecutor } from '../../src/db/executor.ts'
 import { describeSecrets, setFunctionSecrets } from './lib/function-secrets.ts'
+import { collectPageFiles, configIsCurrent, toUploadList } from './lib/page-files.ts'
+import {
+  checkPageSkip,
+  deploymentMeta,
+  envDigest,
+  unpinnedRequirements,
+  vercelGet,
+} from './lib/page-fingerprint.ts'
 
 const supabaseToken = process.env.SUPABASE_ACCESS_TOKEN
 const vercelToken = process.env.VERCEL_TOKEN
@@ -30,6 +41,8 @@ const ref = process.env.SUPABASE_PROJECT_REF ?? 'baujwlzcziasnfhhkchg'
 const api = `https://api.supabase.com/v1/projects/${ref}`
 const db = new ManagementApiExecutor(ref, supabaseToken)
 const rotate = process.argv.includes('--rotate-token')
+// Deploy the page even when its fingerprint matches the live deployment's (#427). The function deploy above it never skips.
+const force = process.argv.includes('--force')
 
 // --- the token -------------------------------------------------------------
 const existing = (
@@ -221,7 +234,14 @@ const projects = (await (
   await fetch('https://api.vercel.com/v9/projects?limit=100', {
     headers: { Authorization: `Bearer ${vercelToken}` },
   })
-).json()) as { projects?: { id: string; name: string; ssoProtection: unknown }[] }
+).json()) as {
+  projects?: {
+    id: string
+    name: string
+    ssoProtection: unknown
+    targets?: { production?: { id?: string } }
+  }[]
+}
 const project = projects.projects?.find((p) => p.name === 'ai-team-hq')
 if (project !== undefined && project.ssoProtection !== null) {
   const off = await fetch(`https://api.vercel.com/v9/projects/${project.id}`, {
@@ -304,138 +324,91 @@ if (project === undefined) {
   Grant's bookmark is the root, so the studio serves there. `/studio/` keeps
   working, because a URL that has been handed out is a URL somebody has open.
 */
-const html = await readFile('web/studio/index.html', 'utf8')
-
 /*
-  The studio prototype, at /studio/.
+  The studio prototype also serves at /studio/, beside the root.
 
   Grant, looking at the deployed dashboard: *"excuse me but where all the nice
   graphics that we spent so long trying to perfect?"* — and the honest answer
-  was that they had never been deployed. `web/studio` is the designed frontend,
-  it has had days of visual iteration, and it existed only on disk and as PNGs
-  in `.out/`. Every critique of it was made from a screenshot, which is exactly
-  the thing §14A says not to do.
+  was that they had never been deployed. Every studio file goes up twice (at the
+  root and under `studio/`): a static deployment has no routing layer,
+  `index.html` asks for `./app.js`, and a relative path from `/` and from
+  `/studio/` are different files as far as the host is concerned.
 
-  It ships alongside rather than instead of. They are different things: the HQ
-  page is live and wired to the office, the studio is the M0 prototype and its
-  data is invented. Two URLs says that more clearly than one page trying to be
-  both.
+  The file set is `lib/page-files.ts`, shared with `deploy:hq-page` so the two can
+  no longer drift, and read as BYTES: the old UTF-8 read with a list of binary
+  extensions corrupted every type the list forgot (`.webp`, `.zip`, `.wav` each
+  did once). `textures/raw/` (14 MB of source photographs) is never uploaded.
 
-  Fonts and PDFs go up base64: Vercel's file API takes a string, and a woff2
-  read as utf8 is a corrupted woff2 that fails silently as a fallback face —
-  which is the exact failure the sandbox already has, and shipping it to
-  production would make the one thing we cannot check locally also wrong live.
+  Uploaded by digest, as scripts/deploy/gallery-preview.ts does. The inline body
+  carried every studio file twice, which passed Vercel's 10 MB request limit; a
+  digest upload sends each distinct content once.
 */
+const pageBytes = await collectPageFiles()
+const entries = toUploadList(pageBytes)
+console.log(`  page: ${String(entries.length)} paths`)
+for (const line of unpinnedRequirements(String(pageBytes.get('requirements.txt') ?? '')))
+  console.log(
+    `  note: requirements.txt line '${line}' is not pinned exactly, so an identical page can rebuild differently`,
+  )
+
 /*
-  Read as bytes rather than as text. A file missing from this set is uploaded
-  as UTF-8 and arrives corrupted — which is a 404's quieter cousin, because the
-  request succeeds and the browser simply cannot decode what it gets.
+  Skip a byte-identical redeploy (#427, item 2).
 
-  `.webp` was missing, and #206's six materials were the first WebP this
-  project has ever served.
-
-  `.zip` and `.wav` were missing too: the Windows token maker arrived as a
-  "Compressed Folder is invalid" error, because its bytes were read as UTF-8
-  and every non-text byte became U+FFFD. The list now covers the other common
-  binary types as well, so the next one does not fail the same way.
+  Every `deploy:hq` used to make a new page deployment, carrying two Python
+  function bundles of ~17-21 MiB each, even when only hq-api had changed: 31 of
+  203 production deployments on 5 October were byte-identical to an earlier one,
+  against a 10 GB Hobby allowance that can block deploying once exceeded. The
+  fingerprint covers every uploaded file (including the generated config.js,
+  which carries the version: `npm run deploy:hq` runs config:site first), the
+  request fields, the project's build settings and env names, and a digest of the
+  reader secret set above. It is compared with what the LIVE deployment recorded
+  in `meta.pageFingerprint`; anything unknown deploys. `--force` always deploys.
+  The endpoint above was deployed regardless: this decides the page only.
 */
-const BINARY = new Set([
-  '.woff2',
-  '.woff',
-  '.ttf',
-  '.otf',
-  '.pdf',
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.gif',
-  '.ico',
-  '.webp',
-  '.zip',
-  '.wav',
-  '.mp3',
-  '.mp4',
-])
-/*
-  Not everything under `web/studio` belongs on the internet.
-
-  `textures/raw/` is 14 MB of source photographs that exist only to be
-  re-tuned — gitignored, and it would otherwise be uploaded twice (once at the
-  root and once under `studio/`) on every deploy, for nothing.
-*/
-const SKIP_DIRS = new Set(['raw'])
-const studioFiles: { file: string; data: string; encoding?: 'base64' }[] = []
-const walk = async (dir: string): Promise<void> => {
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name)
-    if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) await walk(full)
-      continue
-    }
-    const ext = entry.name.slice(entry.name.lastIndexOf('.')).toLowerCase()
-    const rel = relative('web/studio', full).split('\\').join('/')
-    const at = `studio/${rel}`
-    studioFiles.push(
-      BINARY.has(ext)
-        ? { file: at, data: (await readFile(full)).toString('base64'), encoding: 'base64' }
-        : { file: at, data: await readFile(full, 'utf8') },
-    )
-    /*
-      And at the root, because the page is served there now.
-
-      Two copies of each asset rather than a rewrite rule: this is a static
-      deployment with no routing layer, `index.html` asks for `./app.js`, and a
-      relative path from `/` and from `/studio/` are different files as far as
-      the host is concerned. Thirty-one small files twice is cheaper than a
-      config that only one person understands.
-    */
-    if (rel !== 'index.html') {
-      studioFiles.push(
-        BINARY.has(ext)
-          ? { file: rel, data: (await readFile(full)).toString('base64'), encoding: 'base64' }
-          : { file: rel, data: await readFile(full, 'utf8') },
-      )
-    }
-  }
+const deploymentFields = {
+  name: 'ai-team-hq',
+  target: 'production',
+  projectSettings: { framework: null },
 }
-await walk('web/studio')
-console.log(`  studio: ${String(studioFiles.length)} files`)
-const reader = await readFile('api/notebook.py', 'utf8')
-// The write side, and the script it spawns. `act.py` ships as a plain file
-// rather than being reimplemented in the function: fourteen actions with a
-// docstring per mistake already made, and two copies would drift on the first
-// library update.
-const writer = await readFile('api/notebook-act.py', 'utf8')
-const actScript = await readFile('scripts/notebook/act.py', 'utf8')
-const requirements = await readFile('requirements.txt', 'utf8')
-const vercelConfig = await readFile('vercel.json', 'utf8')
-/*
-  Uploaded by digest, as scripts/deploy/gallery-preview.ts does. The inline body carried every studio file twice (the root
-  copy and the studio/ copy), which passed Vercel's 10 MB request limit on the first deploy with the full studio. A digest
-  upload sends each distinct content once, so the second copy costs nothing; the deployment then names every path by hash.
-*/
-const pageFiles: { file: string; data: string; encoding?: 'base64' }[] = [
-  { file: 'index.html', data: html },
-  { file: 'api/notebook.py', data: reader },
-  { file: 'api/notebook-act.py', data: writer },
-  { file: 'scripts/notebook/act.py', data: actScript },
-  { file: 'requirements.txt', data: requirements },
-  { file: 'vercel.json', data: vercelConfig },
-  ...studioFiles,
-]
-const uploaded = new Set<string>()
-const entries: { file: string; sha: string; size: number }[] = []
-for (const f of pageFiles) {
-  const bytes =
-    f.encoding === 'base64' ? Buffer.from(f.data, 'base64') : Buffer.from(f.data, 'utf8')
-  const sha = createHash('sha1').update(bytes).digest('hex')
-  if (!uploaded.has(sha)) {
+const check =
+  project === undefined
+    ? null
+    : await checkPageSkip({
+        get: vercelGet(vercelToken),
+        projectId: project.id,
+        liveId: project.targets?.production?.id ?? '',
+        files: entries,
+        deployment: deploymentFields,
+        envDigests: { NOTEBOOK_READER_SECRET: envDigest(readerSecret) },
+        configCurrent: configIsCurrent(
+          pageBytes,
+          String(JSON.parse(await readFile('package.json', 'utf8')).version ?? ''),
+        ),
+        force,
+      })
+const fingerprint = check?.fingerprint ?? null
+console.log(
+  `  fingerprint: ${fingerprint === null ? 'not computed' : `${fingerprint.slice(0, 12)}…`}; ` +
+    `${check?.decision.skip === true ? 'SKIP' : 'deploy'} — ${check?.decision.reason ?? 'first deploy of the project'}`,
+)
+
+let pageUrl = ''
+if (check?.decision.skip === true && check.live !== null) {
+  pageUrl = check.live.url
+  console.log(
+    `  page: not redeployed; ${check.live.id} already serves exactly these inputs (npm run deploy:hq -- --force deploys anyway)`,
+  )
+} else {
+  const uploaded = new Set<string>()
+  for (const f of entries) {
+    if (uploaded.has(f.sha)) continue
+    const bytes = pageBytes.get(f.file) as Buffer
     const up = await fetch('https://api.vercel.com/v2/files', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${vercelToken}`,
         'Content-Type': 'application/octet-stream',
-        'x-vercel-digest': sha,
+        'x-vercel-digest': f.sha,
         'Content-Length': String(bytes.length),
       },
       body: new Uint8Array(bytes),
@@ -444,66 +417,69 @@ for (const f of pageFiles) {
       console.error(`page upload failed for ${f.file}: http ${String(up.status)}`)
       process.exit(1)
     }
-    uploaded.add(sha)
+    uploaded.add(f.sha)
   }
-  entries.push({ file: f.file, sha, size: bytes.length })
-}
-console.log(
-  `  page: ${String(entries.length)} paths, ${String(uploaded.size)} distinct contents uploaded`,
-)
-const deployment = await fetch('https://api.vercel.com/v13/deployments', {
-  method: 'POST',
-  headers: { Authorization: `Bearer ${vercelToken}`, 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    name: 'ai-team-hq',
-    target: 'production',
-    files: entries,
-    projectSettings: { framework: null },
-  }),
-})
-const page = (await deployment.json()) as {
-  id?: string
-  url?: string
-  error?: { message?: string }
-}
-if (!deployment.ok) {
-  console.error(`page deploy failed: ${JSON.stringify(page.error ?? page).slice(0, 200)}`)
-  process.exit(1)
-}
-// Wait for it to be READY before asking what it serves.
-//
-// This deployment has a build step now — the Python functions in `api/` — so
-// the URL answers before the build finishes, with a 19KB "deploying" page that
-// is a perfectly good 200. Two deploys in a row reported "NOT THE PAGE" and
-// exited 1 while the deployment was in fact fine, which is a check that cries
-// wolf: run it twice and you learn to ignore it.
-const deploymentId = String(page.id ?? '')
-if (deploymentId !== '') {
-  const started = Date.now()
-  let state = 'BUILDING'
-  while (state !== 'READY' && state !== 'ERROR' && Date.now() - started < 240_000) {
-    await new Promise((r) => setTimeout(r, 5_000))
-    const poll = await fetch(`https://api.vercel.com/v13/deployments/${deploymentId}`, {
-      headers: { Authorization: `Bearer ${vercelToken}` },
-    })
-    state = String(((await poll.json()) as { readyState?: string }).readyState ?? 'UNKNOWN')
+  console.log(`  page: ${String(uploaded.size)} distinct contents uploaded`)
+  const deployment = await fetch('https://api.vercel.com/v13/deployments', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${vercelToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: deploymentFields.name,
+      target: deploymentFields.target,
+      files: entries,
+      projectSettings: deploymentFields.projectSettings,
+      // The fingerprint the next run compares with, and the commit this was built from (set by the provenance check in
+      // require-production-writes.ts).
+      meta: deploymentMeta(fingerprint, 'deploy:hq', process.env.DEPLOY_SOURCE_SHA),
+    }),
+  })
+  const page = (await deployment.json()) as {
+    id?: string
+    url?: string
+    error?: { message?: string }
   }
-  console.log(`  build:  ${state} after ${String(Math.round((Date.now() - started) / 1000))}s`)
-  if (state === 'ERROR') {
-    console.error('the deployment failed to build')
+  if (!deployment.ok) {
+    console.error(`page deploy failed: ${JSON.stringify(page.error ?? page).slice(0, 200)}`)
     process.exit(1)
+  }
+  pageUrl = String(page.url)
+  // Wait for it to be READY before asking what it serves.
+  //
+  // This deployment has a build step now — the Python functions in `api/` — so
+  // the URL answers before the build finishes, with a 19KB "deploying" page that
+  // is a perfectly good 200. Two deploys in a row reported "NOT THE PAGE" and
+  // exited 1 while the deployment was in fact fine, which is a check that cries
+  // wolf: run it twice and you learn to ignore it.
+  const deploymentId = String(page.id ?? '')
+  if (deploymentId !== '') {
+    const started = Date.now()
+    let state = 'BUILDING'
+    while (state !== 'READY' && state !== 'ERROR' && Date.now() - started < 240_000) {
+      await new Promise((r) => setTimeout(r, 5_000))
+      const poll = await fetch(`https://api.vercel.com/v13/deployments/${deploymentId}`, {
+        headers: { Authorization: `Bearer ${vercelToken}` },
+      })
+      state = String(((await poll.json()) as { readyState?: string }).readyState ?? 'UNKNOWN')
+    }
+    console.log(`  build:  ${state} after ${String(Math.round((Date.now() - started) / 1000))}s`)
+    if (state === 'ERROR') {
+      console.error('the deployment failed to build')
+      process.exit(1)
+    }
   }
 }
 
 // The page, checked by what it serves rather than by its status. A 302 to an
 // auth wall is a 200 as far as `deployment.ok` is concerned.
-const served = await fetch(`https://${String(page.url)}`, { redirect: 'follow' })
+const served = await fetch(`https://${pageUrl}`, { redirect: 'follow' })
 const servedBody = await served.text()
 const looksRight =
   served.status === 200 &&
   (served.headers.get('content-type') ?? '').includes('text/html') &&
   servedBody.includes('Team HQ')
-console.log(`\npage: https://ai-team-hq.vercel.app  (this deploy: https://${String(page.url)})`)
+console.log(
+  `\npage: https://ai-team-hq.vercel.app  (${check?.decision.skip === true ? 'unchanged, live' : 'this deploy'}: https://${pageUrl})`,
+)
 console.log(
   `  served: http ${String(served.status)} ${String(served.headers.get('content-type'))} ${String(servedBody.length)} bytes — ${looksRight ? 'ok' : 'NOT THE PAGE'}`,
 )
@@ -526,7 +502,7 @@ if (!looksRight) {
   on the portfolio, so the assertion is that the HOST served the application
   rather than looked for a file.
 */
-const deep = await fetch(`https://${String(page.url)}/p/any-project/tasks`)
+const deep = await fetch(`https://${pageUrl}/p/any-project/tasks`)
 const deepBody = await deep.text()
 const deepOk = deep.status === 200 && deepBody.includes('Team HQ')
 console.log(
@@ -541,7 +517,7 @@ if (!deepOk) {
 // By behaviour, not by status. A Python function that failed to install its
 // dependency still serves a 200 for the liveness route and fails only on the
 // one call that matters.
-const readerBase = `https://${String(page.url)}/api/notebook`
+const readerBase = `https://${pageUrl}/api/notebook`
 const readerLive = await fetch(readerBase)
 const readerLiveBody = (await readerLive.json().catch(() => ({}))) as {
   ok?: boolean
@@ -619,7 +595,7 @@ if (credential === null) {
 // relay as `add_text` does — so it proves the transport without putting a
 // deployment probe's leavings in Grant's notebook. A write is exercised when
 // he asks for one, not by a deploy script.
-const writerBase = `https://${String(page.url)}/api/notebook-act`
+const writerBase = `https://${pageUrl}/api/notebook-act`
 const writerLive = await fetch(writerBase)
 const writerLiveBody = (await writerLive.json().catch(() => ({}))) as { configured?: boolean }
 console.log(

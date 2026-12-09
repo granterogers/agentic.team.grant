@@ -273,6 +273,8 @@ a `verify:*`/`poc:*`/`e2e`/`gate` verification suite, checks by the choke points
 | `verify:sync` | suite | Management API (SQL, vault); Management API (admin); deployed gateway/functions | executor / fetch guard (checks) + `suite-guard` (heavy needs writes) |
 | `brief` | read | Management API (SQL, vault); Management API (admin); deployed gateway/functions | entry `require-production-checks` + executor + fetch guard |
 | `purge:fixtures` | WRITES | Management API (SQL, vault); Management API (admin); deployed gateway/functions | entry `require-production-writes` (both flags) + executor + fetch guard |
+| `purge:vercel-deployments` | WRITES | Vercel API (deployment inventory; DELETE of reviewed deployments only with `--delete --confirm=<digest>`) | entry `require-production-writes` (both flags) + `assertSafe` + plan digest (#427) |
+| `check:vercel-storage` | read | Vercel API (GET only: deployments, aliases, builds) | entry `require-production-checks` (#427) |
 | `verify:agents` | suite | Management API (SQL, vault); Management API (admin); deployed gateway/functions | executor / fetch guard (checks) + `suite-guard` (heavy needs writes) |
 | `verify:approval` | suite | Management API (SQL, vault); Management API (admin); deployed gateway/functions | executor / fetch guard (checks) + `suite-guard` (heavy needs writes) |
 | `avatars` | WRITES | Management API (SQL, vault); Management API (admin); deployed gateway/functions | entry `require-production-writes` (both flags) + executor + fetch guard |
