@@ -257,7 +257,8 @@ describe('R386: the handler consumes the boundary before anything reaches the no
   const block = source.slice(start, source.indexOf("kind: 'notebook.add_source'"))
 
   it('R386_generate_wired: the decision is mayGenerate, consumed, before the claim and the generation', () => {
-    const decided = block.search(/const gate = await mayGenerate\(db, job, fp\)/)
+    // The notebook is named as the generation's destination (#514), so its audience is read from where it goes.
+    const decided = block.search(/const gate = await mayGenerate\(db, job, fp, notebook\.id\)/)
     const consumed = block.search(/if \(!gate\.go/)
     const claimed = block.search(/claimExternal\(/)
     const generated = block.search(/actions\.generate\(/)

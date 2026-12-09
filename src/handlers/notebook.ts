@@ -38,6 +38,7 @@
  * silently picking the first notebook it finds.
  */
 
+import { to } from '../agents/destination.ts'
 import type { SqlExecutor } from '../db/executor.ts'
 import { claimExternal, failedCleanly, fingerprint, finishStep } from '../jobs/checkpoint.ts'
 import { callerArgs } from '../jobs/fence.ts'
@@ -484,7 +485,13 @@ export function notebookHandlers(db: SqlExecutor): readonly Handler[] {
         let askingJob: string
         let question: string | null
         if (approval.state === 'approved_legacy') {
-          const start = await mayStart(db, job, approval, 'notebook.write')
+          const start = await mayStart(
+            db,
+            job,
+            approval,
+            'notebook.write',
+            to.notebook(notebook.id),
+          )
           if (!start.ok) {
             return await refusedApproval(db, job, `make the ${LABEL[kind] ?? kind}`, start.why)
           }
@@ -492,7 +499,7 @@ export function notebookHandlers(db: SqlExecutor): readonly Handler[] {
           question = approval.blocker
         } else {
           const fp = await generationFingerprint(db, job, notebook.id)
-          const gate = await mayGenerate(db, job, fp)
+          const gate = await mayGenerate(db, job, fp, notebook.id)
           if (!gate.go && (!gate.ask || approval.state === 'approved')) {
             // A job that already carries an approval never raises a second question of its own:
             // answering it could start nothing (`hq_answer_blocker` reads `approval_next` only on a
@@ -738,6 +745,7 @@ export function notebookHandlers(db: SqlExecutor): readonly Handler[] {
         const mayAdd = await governEffect(db, job, {
           tool: 'notebook.write',
           material: { what: 'add_source', notebook: notebook.id, url },
+          destination: to.notebook(notebook.id),
           summary: `Add ${url} to the notebook “${notebook.name}”?`,
           detail:
             'Adding a source writes into your NotebookLM notebook and spends a little of its allowance, and nobody ' +
@@ -896,6 +904,7 @@ export function notebookHandlers(db: SqlExecutor): readonly Handler[] {
         const mayPush = await governEffect(db, job, {
           tool: 'notebook.write',
           material: { what: 'push_document', notebook: notebook.id, document: documentId },
+          destination: to.notebook(notebook.id),
           summary: `Push the document “${String(doc.title ?? documentId)}” into the notebook “${notebook.name}”?`,
           detail:
             'Pushing it copies the whole document into your NotebookLM notebook, and nobody asked for it on this ' +

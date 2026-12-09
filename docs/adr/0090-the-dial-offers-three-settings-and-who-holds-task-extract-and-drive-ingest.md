@@ -82,6 +82,9 @@ capability whose destination is outside the office is protected today by its lev
 destination (the recipient, channel or connected system the step names) would make the floor independent of what the
 model says about itself. This is recorded as a follow-up Issue and is not decided here.
 
+Settled by ADR-0093 (#514, migration 1167): for a delivery, the boundary is now given the larger of the declared
+audience and the one the destination proves, and an unknown destination is outside.
+
 ## What would reverse this
 
 A decision by Grant to make "Act, then show me" mean something the policy table can express differently from `suggest`.

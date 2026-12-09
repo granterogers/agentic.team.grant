@@ -37,6 +37,7 @@
  * updated, because a rerun must not overwrite an edit he made in between.
  */
 
+import { to } from '../agents/destination.ts'
 import { howComposed } from '../agents/provenance.ts'
 import { credentialSql } from '../credentials/deployment.ts'
 import type { SqlExecutor } from '../db/executor.ts'
@@ -342,6 +343,7 @@ export function notionImportHandler(deps: NotionImportDeps): Handler {
           tool: 'notion.write',
           material: { op: 'import', destination: id },
           scope: `notion:${id}`,
+          destination: to.notion(id),
           summary: `Import into the Notion database ${id}`,
           agent: 'operations-director',
         })

@@ -23,6 +23,7 @@
  * `hq_set_vikunja` is what starts it. A handler that raised here would fill
  * the impediment ledger with a decision Grant made on purpose.
  */
+import { to } from '../agents/destination.ts'
 import { readCredential } from '../credentials/deployment.ts'
 import type { SqlExecutor } from '../db/executor.ts'
 import type { Handler, HandlerOutput, Job } from '../jobs/worker.ts'
@@ -130,6 +131,7 @@ export function tasksSyncHandler(db: SqlExecutor, deps: TasksSyncDeps = {}): Han
               tool: 'task.board.write',
               material: { board },
               scope: board,
+              destination: to.board(board),
               summary: 'Keep your tasks in step with the connected Vikunja board',
               agent: 'operations-director',
             })

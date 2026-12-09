@@ -41,7 +41,9 @@ describe('the registries are sound', () => {
     // guards a live path that no other critical proof covers. The ceiling still bounds the tier; it is not a count to hit.
     // Raised 75 to 76 for mcp-consent-signin (#511): the only proof that an MCP consent binds the signed-in office and
     // refuses a pasted token, on the door through which an outside AI application is connected to an office.
-    expect(CRITICAL.length).toBeLessThanOrEqual(76)
+    // Raised 76 to 77 for outside-floor-from-destination (#514, ADR-0093): the only proof that a delivery mislabelled as
+    // internal still asks, which is the tier's own question ("could the office act outward unasked").
+    expect(CRITICAL.length).toBeLessThanOrEqual(77)
     for (const p of CRITICAL) {
       expect(p.why.length, p.name).toBeGreaterThanOrEqual(20)
       expect(p.min, `${p.name} needs an assertion floor`).toBeGreaterThanOrEqual(1)

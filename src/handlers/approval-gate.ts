@@ -15,6 +15,7 @@
  *     into `failed` and Grant is told, in words, that nothing was done and why.
  */
 import { mayAct, recordRefusal } from '../agents/approval.ts'
+import type { Destination } from '../agents/destination.ts'
 import type { SqlExecutor } from '../db/executor.ts'
 import { raiseBlocker } from '../inference/record.ts'
 import { fingerprint } from '../jobs/checkpoint.ts'
@@ -69,6 +70,8 @@ export const mayStart = async (
   job: Job,
   check: ApprovalCheck,
   tool: string,
+  /** Where it goes, for a delivery (#514). Only a refusal stops a start, so this can add no refusal of its own. */
+  destination?: Destination,
 ): Promise<Start> => {
   if (check.state === 'forged' || check.state === 'mismatch') {
     return { ok: false, why: check.why }
@@ -81,6 +84,7 @@ export const mayStart = async (
     audience: 'office',
     fingerprint: check.fingerprint,
     job: check.askingJob,
+    destination,
   })
   // A recorded yes exists (that was the verdict above), so the only thing that stops it here is the
   // policy saying no - a dial set to observe, a switched-off tool, or a No that stands.
@@ -160,6 +164,11 @@ export interface EffectAsk {
   readonly material: unknown
   /** The destination, for a tool authorised per destination. */
   readonly scope?: string | undefined
+  /**
+   * Where the effect goes, for a capability that delivers (#514, ADR-0093). Who it reaches is derived from this, and a
+   * delivery that names none is treated as reaching somebody outside the office.
+   */
+  readonly destination?: Destination | undefined
   /** The question, in words. */
   readonly summary: string
   readonly detail?: string | undefined
@@ -204,6 +213,7 @@ export const governEffect = async (
     audience: 'office' as const,
     fingerprint: fp,
     scope: e.scope,
+    destination: e.destination,
   }
   const own = await mayAct(db, { ...base, jobAskedFor: job.jobId, job: job.jobId })
   if (own.verdict === 'proceed') {
