@@ -192,6 +192,10 @@
       "version": "v793",
       "note": "2 December 2026, deploy:slack from ef5782ce (0.135.0, main; provenance clean), on the owner's instruction: v793 ACTIVE; signed handshake 200 with the challenge echoed, unsigned 401, signed button press 200. It ships the worker kick pinned to the database's region. Not checked with a real Slack message."
     },
+    "slack-oauth": {
+      "version": "v1",
+      "note": "9 December 2026, first deploy: deploy:slack-oauth from 8e4955f10 (0.214.0, main; provenance clean, commit pushed), under the owner's backlog approval (#410, ADR-0065). v1 ACTIVE; function secret SLACK_CLIENT_SECRET set from the vault (http 201); probe: GET with no code or state redirects to /?settings=channels&slack=refused, POST 405. No real install has run: it waits on the Slack console steps in #410 and system_config slack.client_id."
+    },
     "voice": {
       "version": "v817",
       "note08DecV817": "Correction, read back on 8 December 2026 at 22:55 with scripts/release/r1b-inventory.ts: voice is v817 ACTIVE, deployed 21:27:06 UTC, one minute after commit 1b04bbba2 (0.204.0). It is the deploy recorded below as v816; that read-back was one version early. No voice deploy has happened since.",

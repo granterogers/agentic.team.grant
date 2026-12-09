@@ -1,6 +1,6 @@
 {
   "name": "ai-team-hq",
-  "version": "0.214.0",
+  "version": "0.215.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -374,6 +374,7 @@
     "check:tokens": "tsx scripts/check-tokens.ts",
     "verify:lately": "tsx scripts/verify/lately.ts",
     "slack:add-scope": "tsx scripts/slack/add-scope.ts",
+    "slack:add-redirect": "tsx scripts/slack/add-redirect.ts",
     "verify:upload": "tsx scripts/verify/upload.ts",
     "slack:archive-identity-probes": "tsx scripts/slack/archive-identity-probes.ts",
     "fontmetrics": "python3 scripts/fonts/base14-metrics.py",
