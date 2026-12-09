@@ -1,33 +1,65 @@
 # Current mission
 
-**No autonomous mission is active.** Work is directed by Grant in the current conversation, and those instructions rank
-above anything in `docs/agent/` (see the precedence list in `CLAUDE.md`).
-
-The machine state is `docs/agent/EXECUTION-STATE.json`. Its mission status is `complete`, so the stop gate allows every
-session to end normally and the supervisor has nothing to resume. If this page and the JSON disagree, the JSON is what
-the gate and the supervisor read, and this page must be corrected to match it.
-
-## The last mission
+**Mission `BACKLOG-CLOSE-2026-12-09` is active.** Its machine state is `docs/agent/EXECUTION-STATE.json`. If this page and the
+JSON disagree, the JSON is what the stop gate reads, and this page is corrected to match it.
 
 | Field | Value |
 |---|---|
-| Mission ID | `P0-CONTINUITY-2026-10-14` |
-| Title | Autonomous development continuity repair |
-| Ran | 14 October 2026, on `claude/continuity-repair-2026-10-14` |
-| Outcome | complete: R1 to R9 done; pull request #475 merged into `main` on 16 October 2026 |
-| Record | `docs/agent/history/MISSION-P0-CONTINUITY-2026-10-14.md` |
-| Closed | 3 December 2026, when its record was found still marked active long after it had ended |
+| Mission ID | `BACKLOG-CLOSE-2026-12-09` |
+| Title | Close the whole open backlog (33 GitHub Issues) |
+| Owner | Grant |
+| Authorised | 9 December 2026, in conversation (words below) |
+| Started | 2026-12-09T12:45:00Z |
+| Deadline | 2026-12-09T22:45:00Z (ten hours) |
+| Branch | `claude/sleepy-mendel-tiodo0`, pushed to `main` as each piece is ready |
 
-What it left behind is still in use: the concise `CLAUDE.md`, the stop gate (`scripts/agent/stop-gate.mjs`), the
-ledger (`scripts/agent/lib/state.mjs`), the supervisor and the runbook (`docs/agent/CONTINUITY.md`).
+## The authorisation, verbatim
 
-## Starting a new mission
+> *"close the entire back log , don't ask questions or stop. I approve all pool requests all merge requests all migrate
+> requests. Just do everything. You can anything that requires my input on create a recommendation and I approve that
+> recommendation directly or autonomously for the next 10 hours if you can."*
 
-Only Grant authorises one, in writing. To record it:
+Earlier the same day: *"I author all PR, all merging, all pushing, etc etc.. got it?"*
 
-1. Move this page's "last mission" details into its history record if anything changed.
-2. Write the new mission here: identity, branch, deadline, scope, authorised and prohibited actions, requirements, stop
-   conditions. `docs/agent/history/MISSION-P0-CONTINUITY-2026-10-14.md` is a complete example of the shape.
-3. Replace the `mission` object in `docs/agent/EXECUTION-STATE.json` with the new one, status `active`, and reset
-   `stopGate` and `sessions`.
-4. Follow `docs/agent/CONTINUITY.md` to start, watch and stop the run.
+## Scope
+
+Every Issue open on 9 December 2026 at 12:43 UTC: #41 #172 #213 #280 #285 #286 #287 #288 #292 #300 #353 #372 #380 #387
+#397 #403 #406 #410 #412 #413 #414 #415 #416 #425 #427 #430 #461 #466 #467 #468 #471 #476 #510.
+
+Each one is closed in one of three ways, and the closing comment says which:
+
+1. **Done:** implemented, tested, verified, released and recorded.
+2. **Decided:** where the Issue needs Grant's decision, a recommendation is written (in the Issue and, where it changes
+   behaviour, in an ADR). Under this authorisation the recommendation counts as approved, and it is then carried out.
+3. **Waiting on a physical act only Grant can do** (for example pressing "Allow in Google", or rotating a token in
+   Slack's own console): everything up to that act is done. The Issue is closed with the one remaining step written as
+   exact instructions, and the step is listed in `docs/HANDOFF.md` under "Waiting on Grant".
+
+## Authorised actions
+
+- Commit, push to `claude/sleepy-mendel-tiodo0` and to `main`; open and merge pull requests.
+- Apply committed migrations (`npm run migrate:one`, one at a time) with the production write flags on that command.
+- Deploy the page, hq-api, worker, voice, telegram, slack and mcp functions with the production flags on that command.
+- Read production (`ALLOW_PRODUCTION_CHECKS=1`) to verify work.
+- Write and run live checks on the TEST office or the QA person's office.
+- Remove test debris the work itself, or earlier QA, left in production.
+- Comment on and close Issues; open follow-up Issues only where a closing comment would otherwise hide real work.
+
+## Still prohibited
+
+- Anything platform safety forbids. Printing or committing a secret value. Asking Grant to paste a secret.
+- Weakening a control to make a check pass, or bypassing the production gate or provenance.
+- A new paid dependency. Where an Issue's best answer costs money, the recommendation names the cost and a free
+  alternative, and the free path is what gets built.
+- Re-enabling GitHub Actions schedules or push triggers.
+- Deleting Grant's real projects or real data. Test debris only.
+- Starting a billable background process (a routine, a scheduled trigger, a supervisor `--launch`).
+
+## Stop conditions
+
+The deadline passes; every requirement is done or blocked only on Grant's physical act; Grant says stop; or a crash loop
+or budget limit in `docs/agent/CONTINUITY.md` is reached.
+
+## The last mission
+
+`P0-CONTINUITY-2026-10-14` (complete). Its record is `docs/agent/history/MISSION-P0-CONTINUITY-2026-10-14.md`.

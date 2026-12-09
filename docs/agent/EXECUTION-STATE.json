@@ -1,105 +1,252 @@
 {
   "schema": 1,
   "revision": 1,
-  "updatedAt": "2026-12-03T00:00:00.000Z",
+  "updatedAt": "2026-12-09T12:45:00.000Z",
   "mission": {
-    "id": "P0-CONTINUITY-2026-10-14",
-    "title": "Autonomous development continuity repair",
-    "status": "complete",
-    "endedReason": "Every requirement done; pull request #475 merged into main on 2026-10-16. Closed on 2026-12-03: no mission is active, and current work is directed by the owner in conversation.",
-    "startedAt": "2026-10-14T08:14:00.000Z",
-    "deadline": "2026-10-14T16:14:00.000Z",
-    "authorisedHours": 8,
-    "branch": "claude/continuity-repair-2026-10-14",
-    "baseline": "origin/main 65bc7b0",
+    "id": "BACKLOG-CLOSE-2026-12-09",
+    "title": "Close the whole open backlog (33 GitHub Issues)",
+    "status": "active",
+    "endedReason": null,
+    "startedAt": "2026-12-09T12:45:00.000Z",
+    "deadline": "2026-12-09T22:45:00.000Z",
+    "authorisedHours": 10,
+    "branch": "claude/sleepy-mendel-tiodo0",
+    "baseline": "origin/main 6d4a4a53a",
     "commit": null,
     "owner": "Grant",
-    "scope": "Stop premature session endings. Repository instructions, execution ledger, stop gate, supervisor, tests. Nothing else.",
+    "scope": "Every Issue open at 2026-12-09T12:43Z. Each is closed as done, decided (recommendation approved under this authorisation and carried out), or waiting only on a physical act by Grant (everything before that act done, the act written as exact steps). See docs/agent/CURRENT-MISSION.md.",
     "authorised": [
-      "Create and push claude/continuity-repair-2026-10-14 and open or update a DRAFT pull request for it",
-      "Edit repository instruction files, scripts, tests and docs on that branch",
-      "Create one GitHub issue for this repair"
+      "Commit and push to claude/sleepy-mendel-tiodo0 and to main; open and merge pull requests",
+      "Apply committed migrations one at a time with the production write flags on that command",
+      "Deploy the page and the edge functions with the production flags on that command",
+      "Read production to verify work; live checks on the TEST office or the QA person's office",
+      "Remove test debris left by this work or by earlier QA",
+      "Comment on and close Issues; open follow-up Issues only where a closing comment would hide real work"
     ],
     "prohibited": [
-      "Merge to main, or any branch other than claude/continuity-repair-2026-10-14",
-      "Deploy, migrate or touch production data",
-      "Start a model-consuming session (claude -p, routines, scheduled triggers) without Grant's explicit approval",
-      "Create or enable a scheduled trigger or routine",
-      "Modify feature/auth-storage-portability-ui or PR #465",
-      "Read or print secret values"
+      "Print, commit or ask for a secret value",
+      "Weaken a control to make a check pass, or bypass the production gate or provenance",
+      "Add a paid dependency",
+      "Re-enable GitHub Actions schedules or push triggers",
+      "Delete Grant's real projects or real data",
+      "Start a billable background process (routine, scheduled trigger, supervisor --launch)"
     ],
     "requirements": [
       {
-        "id": "R1",
-        "title": "Establish termination evidence from transcripts, hooks and configuration",
-        "status": "done",
-        "evidence": "docs/agent/history/TERMINATION-EVIDENCE-2026-10-14.md"
+        "id": "I41",
+        "title": "#41 Deep end-to-end systems test — bulletproof the whole stack",
+        "status": "todo",
+        "evidence": null
       },
       {
-        "id": "R2",
-        "title": "Precedence model, concise CLAUDE.md, current mission and history archive",
-        "status": "done",
-        "evidence": "CLAUDE.md (496 lines, was 4,929); docs/agent/history/; docs/AUTONOMOUS-RUN.md is a pointer"
+        "id": "I172",
+        "title": "#172 Gmail project intelligence — the correspondence is part of the project record",
+        "status": "todo",
+        "evidence": null
       },
       {
-        "id": "R3",
-        "title": "Durable execution ledger with atomic writes, compare-and-swap and stale-lock recovery",
-        "status": "done",
-        "evidence": "scripts/agent/lib/state.mjs; tests/agent/ledger.test.ts (15, including a six-process race)"
+        "id": "I213",
+        "title": "#213 Rotate the Slack bot token and signing secret — both were pasted into chat",
+        "status": "todo",
+        "evidence": null
       },
       {
-        "id": "R4",
-        "title": "Stop gate registered as a project Stop hook, scoped to its own branch",
-        "status": "done",
-        "evidence": ".claude/settings.json; scripts/agent/stop-gate.mjs; tests/agent/gate.test.ts (26)"
+        "id": "I280",
+        "title": "#280 The coherence gates are blind to the passive voice — two still are, deliberately",
+        "status": "todo",
+        "evidence": null
       },
       {
-        "id": "R5",
-        "title": "Supervisor: restart, backoff, crash-loop detection, budgets, duplicate prevention, graceful stop",
-        "status": "done",
-        "evidence": "scripts/agent/supervise.mjs; tests/agent/supervisor.test.ts (real child process)"
+        "id": "I285",
+        "title": "#285 Nine granted capabilities have no executor, so the planner can only refuse them",
+        "status": "todo",
+        "evidence": null
       },
       {
-        "id": "R6",
-        "title": "Regression tests for gate rules, ledger races and the real supervisor against a stub launcher",
-        "status": "done",
-        "evidence": "tests/agent/*.test.ts; sabotage of the gate block rule (8 red), of the lock (cross-process race red); both restored"
+        "id": "I286",
+        "title": "#286 The planner's crossing rate is not pinned — the instrument is noisier than the thing it measures",
+        "status": "todo",
+        "evidence": null
       },
       {
-        "id": "R7",
-        "title": "Live continuity trial across real session restarts",
-        "status": "done",
-        "evidence": "docs/agent/history/LIVE-RESTART-TRIAL-2026-10-14.md: one controlled trial, two sessions, one restart, PASS for that trial only"
+        "id": "I287",
+        "title": "#287 The planning path has never run through Telegram or Slack themselves, only through the door they write to",
+        "status": "todo",
+        "evidence": null
       },
       {
-        "id": "R8",
-        "title": "Operator runbook: start, monitor, stop and resume an eight-hour run",
-        "status": "done",
-        "evidence": "docs/agent/CONTINUITY.md; scripts/agent/mission.mjs (8 tests)"
+        "id": "I288",
+        "title": "#288 ContextPack — assemble a plan's context once, with provenance attached, rather than per executor",
+        "status": "todo",
+        "evidence": null
       },
       {
-        "id": "R9",
-        "title": "Push branch, open or update draft PR, record verification in the ledger",
-        "status": "done",
-        "evidence": "draft pull request #475; verification in its body"
+        "id": "I292",
+        "title": "#292 An obligation stated as a fact, and work stated as prose, are both read as idle thoughts",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I300",
+        "title": "#300 Which of the office's questions are actually waiting on you: 5 per 30 days, not 49",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I353",
+        "title": "#353 The feedback loop terminates: a thumbs up is recorded and nothing ever reads it (#59)",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I372",
+        "title": "#372 verify:collaborates and verify:sequence leave their pursuits' approval questions open on Grant's task table",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I380",
+        "title": "#380 Containment: dormant and partial paths left by the #378 audit",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I387",
+        "title": "#387 Decide what act_with_review adds now that suggest lets internal work proceed; grant task.extract/drive.ingest",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I397",
+        "title": "#397 Forwarded and quoted text still carries his authority outside the typed yes; voice and dashboard yes have no delivery binding",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I403",
+        "title": "#403 P3 follow-up: ~70 verification suites still insert into carrier tables with no office (fail closed since 0860)",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I406",
+        "title": "#406 Multi-user polish from P4: empty-chat sample banner, Slack-provision job noise, gateway latency under concurrency",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I410",
+        "title": "#410 A second person cannot connect their own Telegram or Slack: both are deployment channels, operator-only",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I412",
+        "title": "#412 Reasoning written into the answer field: only a heuristic guard exists, no structural separation",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I413",
+        "title": "#413 Telegram notification quality - deduplicate incidents, actionable recovery, readable messages",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I414",
+        "title": "#414 Test infrastructure: verify:hq, verify:talk and npm run gate use Grant's office as the fixture",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I415",
+        "title": "#415 Product principle: Grant only ever speaks to the chief of staff; review and hide direct-to-specialist surfaces",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I416",
+        "title": "#416 Project context contract - the loaded project is authoritative; Telegram shows the project name",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I425",
+        "title": "#425 Worker: sample-aware identity for the public Sample's team (held release)",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I427",
+        "title": "#427 Vercel Functions Storage: shrink ai-team-hq function bundles and cut repeat deployments",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I430",
+        "title": "#430 Sample showcase: finish the final-build walkthroughs and the remaining visitor checks",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I461",
+        "title": "#461 Hermes Agent as a manually selectable alternative execution engine",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I466",
+        "title": "#466 Auth A1: email and password sign-in with optional username (feature branch, flag-gated)",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I467",
+        "title": "#467 Auth A2: Google account sign-in with safe identity linking",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I468",
+        "title": "#468 Storage B1: storage audit, provider comparison with dated official sources, and recommendation",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I471",
+        "title": "#471 Export C2: restore a project package into a new project, with a round-trip test and a ZIP with manifest and checksums",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I476",
+        "title": "#476 EPIC: Chief of Staff Reliability — persistent requirements and traffic-light tracking",
+        "status": "todo",
+        "evidence": null
+      },
+      {
+        "id": "I510",
+        "title": "#510 Backups survive losing the project: a weekly encrypted copy to the owner's Google Drive",
+        "status": "todo",
+        "evidence": null
       }
     ],
-    "nextAction": "None. The mission is complete and archived at docs/agent/history/MISSION-P0-CONTINUITY-2026-10-14.md.",
-    "issues": ["#474"],
-    "pullRequest": "#475 (merged 2026-10-16)",
+    "nextAction": "Triage every Issue (what remains, size, what needs Grant's physical act), then work them smallest-risk first, releasing as each is ready.",
+    "issues": [],
+    "pullRequest": null,
     "lastCheckpoint": {
-      "at": "2026-10-14T09:20:00.000Z",
+      "at": "2026-12-09T12:45:00.000Z",
       "commit": null,
-      "summary": "R1 to R6 and R8 done with tests; each suite shown able to fail by sabotage; R2 archive and concise CLAUDE.md in place. Not yet committed."
+      "summary": "Mission recorded. 33 requirements open."
     }
   },
   "sessions": [
     {
-      "id": "owner-session-1",
+      "id": "owner-session-2026-12-09",
       "parent": null,
-      "startedAt": "2026-10-14T08:14:02.000Z",
+      "startedAt": "2026-12-09T12:45:00.000Z",
       "endedAt": null,
-      "lastActivityAt": "2026-10-14T09:20:00.000Z",
+      "lastActivityAt": "2026-12-09T12:45:00.000Z",
       "terminationReason": null,
       "resumeEligible": true
     }
