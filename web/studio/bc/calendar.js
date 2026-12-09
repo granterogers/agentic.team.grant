@@ -703,6 +703,9 @@ export const block = (p, { full = false } = {}) => {
 const sizeOf = (w, h) => (w >= 560 && h >= 380 ? 'large' : w >= 300 && h >= 380 ? 'medium' : 'small')
 
 const observers = new WeakMap()
+/* QA F19: the last size change per project (to see a flip straight back), or the size a flip-flop settled on and the width it settled at. */
+const flips = new Map()
+const SIZE_ORDER = { small: 0, medium: 1, large: 2 }
 /** The size class each project's module was last measured at. Only the matching variant is drawn, so no hidden duplicate controls sit in the page. */
 const sizes = new Map()
 
@@ -948,9 +951,30 @@ export const wire = (root) => {
         const r = host.getBoundingClientRect()
         const z = Number.parseFloat(globalThis.getComputedStyle(el.closest('.bcstage') ?? document.body).getPropertyValue('--bc-zoom')) || 1
         const now = sizeOf(r.width / z, r.height / z)
-        if (r.width < 8 || now === (sizes.get(slug) ?? 'small')) return
+        const had = sizes.get(slug) ?? 'small'
+        if (r.width < 8 || now === had) return
         /* Never redraw in the middle of a drag: the redraw would take the pointer's capture with it. The drag's end asks again. */
         if (document.documentElement.classList.contains('bc-dragging')) return
+        /*
+          QA F19 (7 December 2026): the page redrew itself 36 times a second on a project with a Schedule. The large drawing
+          made the dashboard give the module a narrow, tall box (385x627: medium), the medium drawing got a wide one (968x397:
+          large), and each measurement asked for the other drawing, for ever: focus was lost and every control was replaced
+          within a second. A size that flips straight back to the one it just left is a loop, not a resize: it settles on the
+          smaller drawing, which fits both boxes, and holds it until the window's width changes or a drag ends (recheck).
+        */
+        const f = flips.get(slug)
+        if (f?.lock !== undefined && f.vw === globalThis.innerWidth) return
+        if (f?.prev === now && Date.now() - f.at < 1500) {
+          const settle = SIZE_ORDER[now] < SIZE_ORDER[had] ? now : had
+          flips.set(slug, { lock: settle, vw: globalThis.innerWidth })
+          if (settle === had) return
+          sizes.set(slug, settle)
+          queueMicrotask(() => {
+            ctx?.render?.()
+          })
+          return
+        }
+        flips.set(slug, { prev: had, at: Date.now() })
         /* A different size is a different drawing: remember it and draw again, once. */
         sizes.set(slug, now)
         /*
@@ -1050,6 +1074,8 @@ export const wire = (root) => {
 
 /** Ask every calendar module whether its size class has changed (after a drag or resize ends). */
 export const recheck = () => {
+  // A drag or resize that ended is a real change of box: a size settled after a flip-flop is measured afresh (QA F19).
+  flips.clear()
   for (const el of document.querySelectorAll('.bcstage [data-bc-cal]')) {
     const host = el.closest('.bcmodbody') ?? el.parentElement
     const slug = el.dataset.bcCal

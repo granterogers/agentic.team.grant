@@ -537,6 +537,16 @@ export const EXTENDED: readonly Proof[] = [
       okRe: 'PASS 19-a-reminder-says-which-clock-it-keeps',
     },
   ),
+  via(
+    'sql',
+    'ux-a-reconnect-chore-names-the-service-in-words',
+    1,
+    'migration 1159: a reconnect chore reads "Reconnect Google Calendar", not the slug and the credential name, found again by its key (QA F05)',
+    {
+      file: 'ux-be/20-a-reconnect-chore-names-the-service-in-words',
+      okRe: 'PASS 20-a-reconnect-chore-names-the-service-in-words',
+    },
+  ),
   p(
     'qa-1207-f39-earlier',
     7,

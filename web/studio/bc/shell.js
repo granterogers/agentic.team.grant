@@ -457,14 +457,22 @@ const askWho = () => {
   void session.whoami().then((email) => {
     const el = document.querySelector('[data-bc-who]')
     if (el !== null && email !== '') {
-      el.textContent = email
-      el.title = email
+      el.textContent = `Your office · ${email}`
+      el.title = `Your office, signed in as ${email}`
     }
     const menuEl = document.querySelector('[data-bc-menuwho]')
     if (menuEl !== null && email !== '') menuEl.textContent = email
   })
 }
-const whoLabel = () => (session.isSample() ? 'Sample office · read only' : session.knownEmail())
+/*
+  QA F01 (7 December 2026): nothing named the office; the only clue was the address. The corner says whose office this is
+  in words, beside the address it is signed in with.
+*/
+const whoLabel = () => {
+  if (session.isSample()) return 'Sample office · read only'
+  const email = session.knownEmail()
+  return email === '' ? 'Your office' : `Your office · ${email}`
+}
 
 const topRow = () => {
   askWho()
@@ -3578,10 +3586,10 @@ const clockOf = (rows) => {
   const zones = [...new Set(rows.map((t) => validZone(t.zone)).filter(Boolean))]
   return zones.length === 1 ? zones[0] : ''
 }
-// "Europe/Athens" is said as "Athens time"; a zone with no city part is said as written.
+// "Europe/Athens" is said as "Athens time"; a zone with no city part ("UTC") is said as written, without "time" after it.
 const zoneWords = (z) => {
   const city = String(z).split('/').pop()?.replace(/_/g, ' ') ?? ''
-  return city === '' || city === z ? `${z} time` : `${city} time`
+  return city === '' || city === z ? String(z) : `${city} time`
 }
 
 const myTasks = () => {
@@ -3626,8 +3634,25 @@ const myTasks = () => {
           'aria-label': `Stop repeating: ${t.title}`,
         })
       : /* nothing, not an empty cell: an extra child in the three-column row pushed Remove onto a second line (QA F57). */ ''
+  /*
+    QA F05 (7 December 2026): the office's own health chores (a dead credential, a backup that did not finish, storage
+    filling up) sat in the person's list unmarked, and Done held six copies of one backup check. They say where they came
+    from ("From the office"), and repeats of one finished chore are folded into a single line that says how many times.
+  */
+  const OFFICE_LABELS = new Set(['credential', 'backup', 'capacity'])
+  const fromOffice = (t) => Array.isArray(t.labels) && t.labels.some((l) => OFFICE_LABELS.has(String(l?.name ?? l)))
   const myMeta = (t) =>
-    esc([bcMini.dueWords(t), typeof t.project === 'string' ? t.project : (t.project?.name ?? ''), t.repeats?.series === true ? 'repeats' : ''].filter(Boolean).join(' · '))
+    esc(
+      [
+        fromOffice(t) ? 'From the office' : '',
+        Number(t.times) > 1 ? `${String(t.times)} times` : '',
+        bcMini.dueWords(t),
+        typeof t.project === 'string' ? t.project : (t.project?.name ?? ''),
+        t.repeats?.series === true ? 'repeats' : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    )
   /*
     QA F57: the chat confirmed "09:00 (Europe/Athens)" and this list said 07:00, because it printed the time in the browser's
     zone. A reminder fires on the office's clock (migration 1157 sends it as `zone`), so it is written on that clock, and the
@@ -3662,7 +3687,23 @@ const myTasks = () => {
     const finished = ctx.myDone?.()
     if (!Array.isArray(finished)) return []
     const shown = new Set((Array.isArray(mine) ? mine : []).map((t) => String(t.id ?? '')))
-    return finished.filter((t) => !shown.has(String(t.id ?? '')))
+    // QA F05: one line per finished office chore, the newest, with how many times it came up.
+    const folded = new Map()
+    const out = []
+    for (const t of finished.filter((x) => !shown.has(String(x.id ?? '')))) {
+      if (!fromOffice(t)) {
+        out.push(t)
+        continue
+      }
+      const key = String(t.title ?? '')
+      const had = folded.get(key)
+      if (had === undefined) {
+        const one = { ...t, times: 1 }
+        folded.set(key, one)
+        out.push(one)
+      } else had.times += 1
+    }
+    return out
   })()
   /*
     COMING UP (stress test of 23 November 2026). The Today bucket is what the list above shows, so a task due later, or with no date,
@@ -3786,7 +3827,7 @@ const myTasks = () => {
         ? ''
         : `<h2 class="bcsubhead">Repeating reminders</h2>
           <p class="bcpmeta bcprose bcgap-l">These come back on their own. Stop one here without waiting for it to fall due.${
-            clockOf(seriesBelow) === '' ? '' : ` Times are ${esc(zoneWords(clockOf(seriesBelow)))}, the clock they fire on.`
+            clockOf(seriesBelow) === '' ? '' : ` Times are shown in ${esc(zoneWords(clockOf(seriesBelow)))}, the clock they fire on.`
           }</p>
           <div class="bclist" data-bc-series-list>${seriesBelow
             .map(
@@ -3978,7 +4019,7 @@ const search = () => {
       <div class="bcinline-list" role="group" aria-label="Filter by type">
         ${KINDS.map(
           (k) =>
-            `<button type="button" data-bc-kind="${esc(k)}" aria-pressed="${k === kind ? 'true' : 'false'}">${esc(k)}</button>`,
+            `<button type="button" data-bc-kind="${esc(k)}" aria-pressed="${k === kind ? 'true' : 'false'}"${k === 'People' ? ' title="Contacts and the team"' : ''}>${esc(k)}</button>`,
         ).join('')}
       </div>
       <div class="bcinline-list" role="group" aria-label="Filter by project">
@@ -4079,7 +4120,7 @@ const EXPANDED_NAME = {
   documents: 'Docs & Files',
   schedule: 'Schedule',
   team: 'The team',
-  contacts: 'People',
+  contacts: 'Contacts', // QA F10: the module heading says Contacts, so the expanded tool does too
   sources: 'Where the material comes from',
   activity: 'Latest activity',
 }

@@ -41,7 +41,7 @@ const studio = () => ({
 })
 
 const browser = await chromium.launch({ args: ['--lang=en-GB'] })
-const open = async (width: number, withZone: boolean) => {
+const open = async (width: number, officeZone: string | null) => {
   const ctx = await browser.newContext({
     viewport: { width, height: 860 },
     timezoneId: 'Atlantic/Cape_Verde',
@@ -50,7 +50,7 @@ const open = async (width: number, withZone: boolean) => {
   await ctx.addInitScript(
     "try { localStorage.setItem('hq.token', 'not-a-credential-local-test-only'); localStorage.setItem('studio.dock', 'shut') } catch {}",
   )
-  const zone = withZone ? { zone: 'Europe/Athens' } : {}
+  const zone = officeZone === null ? {} : { zone: officeZone }
   // The office's state: a series is listed until it is stopped and again once it is put back; a removed to-do is gone.
   const office = { seriesOpen: true, removed: false }
   const rows = () => [
@@ -138,7 +138,7 @@ const open = async (width: number, withZone: boolean) => {
 
 // Desktop, with the office's zone.
 {
-  const { page, thrown, acts, close } = await open(1440, true)
+  const { page, thrown, acts, close } = await open(1440, 'Europe/Athens')
   const blurb = (
     await page
       .locator('[data-bc-series-list]')
@@ -146,7 +146,7 @@ const open = async (width: number, withZone: boolean) => {
   ).replace(/\s+/g, ' ')
   check(
     'the zone is named once, above the reminders',
-    /Times are Athens time, the clock they fire on\./.test(blurb),
+    /Times are shown in Athens time, the clock they fire on\./.test(blurb),
     blurb,
   )
   const meta = (await page.locator('[data-bc-series-list] .bcitemmeta').first().textContent()) ?? ''
@@ -253,9 +253,28 @@ const open = async (width: number, withZone: boolean) => {
   await close()
 }
 
+// An office on UTC: the zone has no city, so it is said as written ("UTC", not "UTC time"), and 07:00Z is 07:00.
+{
+  const { page, thrown, close } = await open(1440, 'UTC')
+  const blurb = (
+    await page
+      .locator('[data-bc-series-list]')
+      .evaluate((el) => el.previousElementSibling?.textContent ?? '')
+  ).replace(/\s+/g, ' ')
+  check(
+    'UTC office: the zone is said as "UTC"',
+    /Times are shown in UTC, the clock they fire on\./.test(blurb),
+    blurb,
+  )
+  const meta = (await page.locator('[data-bc-series-list] .bcitemmeta').first().textContent()) ?? ''
+  check('UTC office: the time is 07:00', /07:00/.test(meta), meta)
+  check('UTC office: no script error', thrown.length === 0, thrown.join(' | '))
+  await close()
+}
+
 // Control: an office that sends no zone.
 {
-  const { page, thrown, close } = await open(1440, false)
+  const { page, thrown, close } = await open(1440, null)
   const blurb = (
     await page
       .locator('[data-bc-series-list]')
@@ -270,7 +289,7 @@ const open = async (width: number, withZone: boolean) => {
 
 // Phone.
 {
-  const { page, thrown, close } = await open(390, true)
+  const { page, thrown, close } = await open(390, 'Europe/Athens')
   await page.locator('[data-bc-mystopseries]').first().click()
   await page.waitForSelector('.bcundotoast', { timeout: 5000 })
   const r = await page.locator('.bcundotoast').evaluate((el) => {
@@ -293,6 +312,16 @@ const open = async (width: number, withZone: boolean) => {
     .locator('.bcundotoast button')
     .evaluate((el) => el.getBoundingClientRect().height)
   check('phone: Undo is a 44px target', h >= 44, String(h))
+  const tray = await page
+    .locator('.bctray')
+    .first()
+    .evaluate((el) => el.getBoundingClientRect().top)
+    .catch(() => null)
+  check(
+    'phone: the toast sits above the tab bar, not over it',
+    tray !== null && r.bottom <= tray,
+    JSON.stringify({ toastBottom: r.bottom, trayTop: tray }),
+  )
   await page.screenshot({ path: '.out/qa-1207-f57-phone.png' })
   check('phone: no script error', thrown.length === 0, thrown.join(' | '))
   await close()

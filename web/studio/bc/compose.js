@@ -588,7 +588,7 @@ export const NAMES = {
   board: 'Card Table',
   documents: 'Docs & Files',
   schedule: 'Schedule',
-  contacts: 'People',
+  contacts: 'Contacts', // QA F10: one name everywhere; the module heading, the Contacts page and Back to Contacts say Contacts
   activity: 'Latest Activity',
 }
 
@@ -707,7 +707,7 @@ export const compositionA = (p) => `<div class="bchome bccomp bccomp--a">
     })}
     ${mod(p, { id: 'documents', name: toolName('documents', 'Documents'), body: docsMini(p, { items: 4 }), wide: true })}
     <div class="bcpair">
-      ${mod(p, { id: 'contacts', name: toolName('contacts', 'People'), body: contactsMini(p, { items: 3 }) })}
+      ${mod(p, { id: 'contacts', name: toolName('contacts', 'Contacts'), body: contactsMini(p, { items: 3 }) })}
       ${mod(p, { id: 'sources', name: 'Where the material comes from', body: sourcesMini(p, { items: 3 }) })}
     </div>
     ${mod(p, { id: 'activity', name: 'What has happened', body: timelineMini(p, { items: 6 }), wide: true })}
@@ -729,7 +729,7 @@ export const compositionB = (p) => `<div class="bchome bccomp bccomp--b">
       <aside class="bcrail" aria-label="Who is here and what has happened">
         ${mod(p, { id: 'team', slot: 'crew', name: 'The team', body: crewMini(p, { people: 5 }) })}
         ${mod(p, { id: 'team', slot: 'chat', name: 'Chat', body: chatMini(p, { lines: 3 }) })}
-        ${mod(p, { id: 'contacts', name: toolName('contacts', 'People'), body: contactsMini(p, { items: 4 }) })}
+        ${mod(p, { id: 'contacts', name: toolName('contacts', 'Contacts'), body: contactsMini(p, { items: 4 }) })}
         ${mod(p, { id: 'sources', slot: 'sources', name: 'Where the material comes from', body: sourcesMini(p, { items: 4 }) })}
         ${mod(p, { id: 'activity', name: toolName('activity', 'Activity'), body: timelineMini(p, { items: 5 }) })}
       </aside>
@@ -804,7 +804,7 @@ const boardMods = (p) => [
     which is what keeps them REACHABLE while off the board - the distinction
     the preservation check exists to hold.
   */
-  { id: 'contacts', name: toolName('contacts', 'People'), body: contactsMini(p, { items: 8 }) },
+  { id: 'contacts', name: toolName('contacts', 'Contacts'), body: contactsMini(p, { items: 8 }) },
   /*
     Latest Activity is a module like any other now, rather than a full-width
     band welded under the board. Grant asked not to redesign it and this does

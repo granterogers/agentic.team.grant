@@ -117,13 +117,18 @@ export const labelsFor = (contact) => {
   if (contact?.labelsSet === true) return labelsOn(contact)
   const own = labelsOn(contact)
   if (own.length > 0) return own
-  const said = `${contact?.role ?? ''} ${contact?.kind ?? ''}`.toLowerCase()
-  if (said.trim() === '') return []
-  // Whole words only: "Client" must not match inside another word, and a label
-  // someone renames to something unrelated simply stops matching.
-  return LABELS.filter((l) =>
-    new RegExp(`\\b${l.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`).test(said),
-  )
+  /*
+    THE WHOLE ROLE, NOT A WORD IN IT (QA F23, 7 December 2026). A contact whose role was "Barista lead" showed a "Lead"
+    badge, as in a sales lead: a word inside a free-text job title was read as a category. A label is shown for a role
+    only when the role IS that label ("Client", "Past client", "Leads"), so a job title is never turned into a tag.
+  */
+  const norm = (x) => String(x ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
+  const said = [norm(contact?.role), norm(contact?.kind)].filter((x) => x !== '')
+  if (said.length === 0) return []
+  return LABELS.filter((l) => {
+    const name = norm(l.name)
+    return name !== '' && said.some((s) => s === name || s === `${name}s`)
+  })
 }
 
 export const fieldsOn = (contact) => contact?.fields ?? []

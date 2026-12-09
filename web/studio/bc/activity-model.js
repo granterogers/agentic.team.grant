@@ -278,6 +278,14 @@ export const fromFeedRow = (row, i, { crew = [], projects = [] } = {}) => {
   }
   const projectName = str(row.project)
   const more = Number.isInteger(row.times) && row.times > 0 ? row.times : 0
+  /*
+    QA F68 (7 December 2026): the older feed showed "Claire · +178 similar · Recorded a finding". That line is the worker's
+    receipt for an output it committed (finding.committed, 1126 made it diagnostic in the ledger); the output itself is
+    already in the feed. It is the office's own bookkeeping, so it is marked here and kept behind the System toggle.
+  */
+  const type = str(row.type)
+  const system =
+    type === 'finding.committed' || type === 'job.committed' || (str(row.verb) === 'recorded' && str(row.what) === 'a finding')
   return {
     id: str(row.id) !== '' ? str(row.id) : `feed-${String(i)}-${at}-${sentence}`,
     at,
@@ -295,6 +303,7 @@ export const fromFeedRow = (row, i, { crew = [], projects = [] } = {}) => {
     reversible: row.reversible === true,
     more,
     feed: true,
+    system,
   }
 }
 
@@ -309,11 +318,13 @@ export const sortFeed = (events) =>
  * The filters, applied to the rows already held (the older feed has no server-side filter). A project page narrows to its own project
  * first; the person's choices narrow further. Never throws.
  */
-export const filterFeed = (events, { agent = '', project = '', range = '' } = {}, { scopeProject = '', now = new Date() } = {}) => {
+export const filterFeed = (events, { agent = '', project = '', range = '', system = false } = {}, { scopeProject = '', now = new Date() } = {}) => {
   const since = sinceFor(range, now)
   const sinceMs = since === '' ? Number.NEGATIVE_INFINITY : Date.parse(since)
   const p = scopeProject !== '' ? scopeProject : project
   return events.filter((e) => {
+    // QA F68: the office's own bookkeeping is shown only when the person asks for it (the System toggle).
+    if (e.system === true && system !== true) return false
     if (agent !== '' && e.actor !== agent) return false
     if (p !== '' && e.project_id !== p) return false
     if (since !== '' && !(Date.parse(e.at) >= sinceMs)) return false

@@ -57,6 +57,7 @@ export const createActivity = (deps) => {
     agent: '',
     project: '',
     range: '',
+    system: false,
     panel: false,
     events: [],
     next: null,
@@ -430,14 +431,26 @@ export const createActivity = (deps) => {
   // The ledger-off screen: the same timeline over the office's existing activity rows. The last day's counts are the office's own tallies.
   const legacyTimeline = () => {
     if (S.view === 'attention') return attentionPanel()
-    const all = feed() ?? []
-    if (all.length === 0) return '<div class="bcempty"><b>Nothing yet</b><span>What you and your team do is listed here, newest first.</span></div>'
+    const held = feed() ?? []
+    // QA F68: the office's own bookkeeping (commit receipts) is counted, and shown only behind the System toggle.
+    const bookkeeping = held.filter((e) => e.system === true)
+    const all = S.system ? held : held.filter((e) => e.system !== true)
+    const systemToggle =
+      bookkeeping.length === 0
+        ? ''
+        : `<p class="bcact-note bcact-note--quiet">${
+            S.system
+              ? `Showing the office's own bookkeeping too (${String(bookkeeping.length)} lines).`
+              : `${String(bookkeeping.length)} of the office's own bookkeeping lines are hidden.`
+          } <button type="button" class="bcbtn bcbtn--outline" data-act-system aria-pressed="${S.system ? 'true' : 'false'}">${S.system ? 'Hide system lines' : 'Show system lines'}</button></p>`
+    if (all.length === 0)
+      return `<div class="bcempty"><b>Nothing yet</b><span>What you and your team do is listed here, newest first.</span></div>${systemToggle}`
     const shown = feedShown(all)
     const narrowed = activeFilters(S, { scopeProject: scopeProject() }).length > 0
     if (shown.length === 0)
-      return '<div class="bcempty"><b>Nothing matches</b><span>None of the most recent activity fits these filters.</span><button type="button" class="bcbtn bcbtn--outline" data-act-clear="all" data-act-focus="x:all">Clear the filters</button></div>'
+      return `<div class="bcempty"><b>Nothing matches</b><span>None of the most recent activity fits these filters.</span><button type="button" class="bcbtn bcbtn--outline" data-act-clear="all" data-act-focus="x:all">Clear the filters</button></div>${systemToggle}`
     const count = narrowed ? `${String(shown.length)} of the ${String(all.length)} most recent` : `the ${String(all.length)} most recent`
-    return `${groups(shown)}<p class="bcact-end">Showing ${count} things the office has recorded. Open any line for who, when, where and why.</p>`
+    return `${groups(shown)}<p class="bcact-end">Showing ${count} things the office has recorded. Open any line for who, when, where and why.</p>${systemToggle}`
   }
   const legacyBody = () => {
     const t = feedToday()
@@ -556,6 +569,10 @@ export const createActivity = (deps) => {
         } else if ((b = hit('[data-act-panel]'))) {
           S.panel = !S.panel
           paint()
+        } else if ((b = hit('[data-act-system]'))) {
+          S.system = !S.system
+          paint()
+          document.querySelector('[data-act-system]')?.focus({ preventScroll: true })
         } else if ((b = hit('[data-act-clear]'))) {
           const k = b.getAttribute('data-act-clear')
           if (k === 'all' || k === 'view') S.view = 'all'

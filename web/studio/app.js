@@ -754,6 +754,12 @@ const sheet = (el, open) => {
       // (and its redraw) has finished, so focus lands on the live opener.
       queueMicrotask(restoreSettingsFocus)
     }
+    /*
+      QA F09 (7 December 2026): the address stayed /settings/team on every tab and after Esc. Team HQ switches a tab and
+      closes the sheet without a full render, and the address was written only by render. The sheet writes it itself now,
+      so each tab has its own address and closing puts back the one the person came from.
+    */
+    keepUrl()
   }
   syncBehind()
 
@@ -6261,6 +6267,19 @@ const becauseFacts = (because) =>
     .slice(0, 4)
     .map(([k, v]) => (v === true ? k.replace(/_/g, ' ') : `${v} ${k.replace(/_/g, ' ')}`))
 
+/*
+  QA F08 (7 December 2026): a drafted rule showed the classifier's own signals ("3 words · is short · followed an answer ·
+  opens with a rejection") as if they were the reason. The card says why in one plain sentence (KIND_WORD); the signals
+  are kept, closed, behind Details for whoever wants to see how it was judged.
+*/
+const whyDetails = (because) => {
+  const f = becauseFacts(because)
+  if (f.length === 0) return ''
+  return settingsUi.html(
+    `<details class="st-why"><summary>Details</summary><span>${f.map((x) => esc(x)).join(' · ')}</span></details>`,
+  )
+}
+
 const refusalDay = (iso) => {
   const at = Date.parse(iso)
   return Number.isNaN(at) ? '' : new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
@@ -6328,9 +6347,9 @@ function requestsTab() {
       meta: ui.facts([
         s.project,
         KIND_WORD[s.kind] ?? String(s.kind).replace(/_/g, ' '),
-        ...becauseFacts(s.because),
         s.dismissed > 0 ? `Dismissed ${s.dismissed} time${s.dismissed === 1 ? '' : 's'}` : '',
         ui.html(when.stamp(s.at)),
+        whyDetails(s.because),
       ]),
       actions:
         btn('Decline', 'quiet', { 'data-suggest': `${s.id}:no` }) + btn('Accept', 'primary', { 'data-suggest': `${s.id}:yes` }),
@@ -6501,8 +6520,8 @@ function memoryTab() {
       meta: ui.facts([
         s.project,
         KIND_WORD[s.kind] ?? String(s.kind).replace(/_/g, ' '),
-        ...becauseFacts(s.because),
         ui.html(when.stamp(s.at)),
+        whyDetails(s.because),
       ]),
     })
 
@@ -6820,8 +6839,8 @@ const OFFER_WORD = {
   all.
 */
 const KIND_WORD = {
-  standing_rule: 'a rule it drafted',
-  standing_procedure: 'a procedure it drafted',
+  standing_rule: 'Drafted from something you said',
+  standing_procedure: 'A procedure drafted from your work',
   attach: 'attach',
   routine: 'routine',
 }
@@ -10159,7 +10178,9 @@ function keepUrl() {
       history.state?.from === undefined
     // Settings opened by a click has already added its own entry; its address replaces that entry rather than adding another,
     // so Back still returns to where the person was.
-    const settingsReplace = path.startsWith(`${state.experience === 'basecamp' ? '' : '/classic'}/settings/`)
+    // Closing Settings (QA F09) replaces its entry too: the address goes back to where the person was without a new entry.
+    const settingsPrefix = `${state.experience === 'basecamp' ? '' : '/classic'}/settings/`
+    const settingsReplace = path.startsWith(settingsPrefix) || (before?.startsWith(settingsPrefix) ?? false)
     if (first || deepLinkClosing || settingsReplace) history.replaceState({ path }, '', to)
     else history.pushState({ path, from: before }, '', to)
   } catch {

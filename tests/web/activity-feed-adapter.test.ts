@@ -93,6 +93,15 @@ describe('sortFeed and filterFeed', () => {
     expect(filterFeed(all, {}, { now })).toHaveLength(4)
     expect(filterFeed(all, { agent: 'nobody' }, { now })).toHaveLength(0)
   })
+  it('QA F68: a commit receipt ("Recorded a finding") is bookkeeping, hidden unless the System toggle is on', () => {
+    const receipt = fromFeedRow(row({ verb: 'recorded', what: 'a finding', who: 'chief-of-staff', times: 178 }), 4, ctx)
+    const typed = fromFeedRow(row({ verb: 'committed', what: 'a job', type: 'job.committed' }), 5, ctx)
+    expect(receipt.system).toBe(true)
+    expect(typed.system).toBe(true)
+    expect(b.system).toBe(false)
+    expect(filterFeed([...all, receipt, typed], {}, { now })).toHaveLength(4)
+    expect(filterFeed([...all, receipt, typed], { system: true }, { now })).toHaveLength(6)
+  })
 })
 
 describe('the screen is wired to the existing feed and not to the ledger', () => {

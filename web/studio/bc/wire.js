@@ -30,7 +30,7 @@ import * as session from '../session.js'
 import { signOut } from '../signout.js'
 import { button, esc } from './parts.js'
 import * as bcDrive from './drive.js'
-import { source } from '../data.js'
+import { PROJECTS, source } from '../data.js'
 import { driveFolder, loadDriveFolder } from './drivefolder.js'
 import { canPickFolder, compareFiles, exactFolders, folderAddress, localSummary, pickLocalFolder } from './drivepick.js'
 import { connectorFor } from '../source-kind.js'
@@ -135,6 +135,7 @@ export const mount = (c) => {
     const somethingInFront =
       e.key === 'Escape' &&
       (jump.isOpen() ||
+        compose.plus.open ||
         menu.isSwitching() ||
         menu.isOpen() ||
         document.querySelector('[data-bc-expanded], dialog[open]') !== null ||
@@ -148,6 +149,15 @@ export const mount = (c) => {
         [...document.querySelectorAll('[data-bc-dock]')].find((b) => b instanceof HTMLElement && b.offsetParent !== null) ??
         document.getElementById('bcmain')
       opener?.focus({ preventScroll: true })
+    }
+    // QA F11 (7 December 2026): Esc left "Arrange this page" open. It is the top layer when it is open: close it, and
+    // give the focus back to the + that opened it.
+    if (e.key === 'Escape' && compose.plus.open) {
+      e.preventDefault()
+      compose.plus.open = false
+      c.render()
+      document.querySelector('[data-bc-plus]')?.focus({ preventScroll: true })
+      return
     }
     if (e.key === 'Escape' && menu.isSwitching()) {
       menu.setSwitching(false)
@@ -1480,6 +1490,7 @@ const wireExpanded = (root) => {
   }
   for (const b of root.querySelectorAll('[data-bc-expclose]')) {
     b.addEventListener('click', () => {
+      noteOpenTool()
       ctx.closeExpanded?.()
       /*
         Back to the control that opened it. `render()` has replaced every node,
@@ -1503,6 +1514,16 @@ let lastOpener = ''
   A module opened from the project menu has no header of its own showing, and its menu item is gone once the menu closes, so
   without the fallback focus fell to the body on every module close.
 */
+/*
+  QA F60 (7 December 2026): a tool opened from the keyboard (Enter on the module's title, which the header's own key
+  handler opens) never set `lastOpener`, so Esc sent focus to "Projects and navigation" instead of "Open To-dos". The open
+  tool names itself (`data-bc-expanded`), so it is read from the page just before it closes, whichever way it was opened.
+*/
+const noteOpenTool = () => {
+  const id = document.querySelector('[data-bc-expanded]')?.getAttribute('data-bc-expanded') ?? ''
+  if (id !== '') lastOpener = id
+}
+
 const expandOpenerNow = () => {
   // A menu item that has closed is still in the page, hidden; only a control a person can see can take focus.
   const shown = [...document.querySelectorAll(`[data-bc-expand="${lastOpener}"]`)].find(
@@ -1579,6 +1600,7 @@ document.addEventListener(
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return
   if (document.querySelector('[data-bc-expanded]') === null) return
+  noteOpenTool()
   ctx?.closeExpanded?.()
   const back = expandOpenerNow()
   ;(back?.querySelector?.('.bcmodopen') ?? back)?.focus()
@@ -3092,6 +3114,35 @@ const wireTasks = (root) => {
         b.isConnected
           ? b
           : (root.querySelector(`[data-bc-taskform="${CSS.escape(key)}"] [data-bc-tasksave]`) ?? b)
+      /*
+        ON THE LIST AT ONCE (QA F20, 7 December 2026). The form closed straight away and the task appeared three to four
+        seconds later, when the office's copy came back. It is drawn now as it is sent, without an id (so nothing can
+        write to it); the office's copy replaces it on the refresh below, and a save that fails takes it away again.
+      */
+      const here = PROJECTS.find((x) => x.slug === ctx.state.project)
+      const ghost = {
+        id: '',
+        title,
+        state: 'todo',
+        state_raw: 'todo',
+        parent: key === 'loose' || key === '' ? null : key,
+        due_on: due === '' ? null : due,
+        due: due === '' ? '' : due,
+        who: who === '' ? null : who,
+        milestone: false,
+        pending: true,
+      }
+      if (Array.isArray(here?.tasks)) {
+        here.tasks.push(ghost)
+        ctx.render()
+      }
+      const dropGhost = () => {
+        const i = Array.isArray(here?.tasks) ? here.tasks.indexOf(ghost) : -1
+        if (i >= 0) {
+          here.tasks.splice(i, 1)
+          ctx.render()
+        }
+      }
       try {
         await (async () => {
           const made = await act('task_add', {
@@ -3121,6 +3172,7 @@ const wireTasks = (root) => {
         say(findButton(), `Added “${title}”.`)
         undoBar.note(`Added “${title}”.`)
       } catch (error) {
+        dropGhost()
         const why = error instanceof Error ? error.message : String(error)
         // The form now on screen (a redraw may have replaced the one pressed). Its text is put back only when it is empty.
         const now = root.querySelector(`[data-bc-taskform="${CSS.escape(key)}"]`) ?? f
@@ -3932,6 +3984,21 @@ export const undoToast = (words, undo, ms = 8000) => {
   btn.textContent = 'Undo'
   bar.append(say, btn)
   document.body.append(bar)
+  /*
+    Above whatever is pinned to the foot of the screen (the phone's tab bar, and the chat tray that can sit on it), never over
+    it: a toast that hides a control for eight seconds takes a press meant for that control.
+  */
+  const pinned = [...document.querySelectorAll('body *')].filter((e) => {
+    if (e === bar || bar.contains(e)) return false
+    const s = getComputedStyle(e)
+    if (s.position !== 'fixed' && s.position !== 'sticky') return false
+    const r = e.getBoundingClientRect()
+    return r.height > 0 && r.height < innerHeight / 2 && r.bottom > innerHeight - 240 && r.top > innerHeight / 3
+  })
+  if (pinned.length > 0) {
+    const top = Math.min(...pinned.map((e) => e.getBoundingClientRect().top))
+    bar.style.bottom = `${Math.max(16, Math.round(innerHeight - top + 12))}px`
+  }
   const gone = globalThis.setTimeout(() => bar.remove(), ms)
   btn.addEventListener('click', async () => {
     globalThis.clearTimeout(gone)

@@ -475,7 +475,8 @@ export const cardsMini = (p) => {
                     data-bc-card="${esc(todos.keyOf(t))}"
                     data-bc-task-open="${esc(todos.keyOf(t))}"
                     draggable="true"
-                    aria-label="${esc(`${t.title} — ${st.name}`)}">${esc(t.title)}</button>`,
+                    title="${esc(`The to-do “${t.title}”, shown by stage`)}"
+                    aria-label="${esc(`To-do: ${t.title} — ${st.name}`)}">${esc(t.title)}</button>`,
                 )
                 .join('')
         }

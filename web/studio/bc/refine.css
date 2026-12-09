@@ -1279,7 +1279,7 @@ html[data-experience='basecamp'] { scroll-padding-top: 96px; }
 [data-experience='basecamp'] .bcwho {
   font-size: 12px;
   color: var(--ink-3);
-  max-width: 240px;
+  max-width: 300px; /* "Your office · " and an address (QA F01) */
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

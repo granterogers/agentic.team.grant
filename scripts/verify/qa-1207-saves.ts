@@ -211,6 +211,50 @@ const firstProject = async (_page: Page): Promise<string> => `/p/${SLUG}`
     text.slice(0, 300),
   )
   await page.screenshot({ path: '.out/qa-1207-f28-refused.png' })
+  // F20: the refused task drawn on the list while it was sent is taken away again.
+  const listed = await page.locator('.bcitemtitle', { hasText: 'Call the landlord' }).count()
+  check('F20 a refused task does not stay on the list', listed === 0, `${listed} rows`)
+  await close()
+}
+
+/* --- F20: a new task is on the list before the office answers ----------- */
+{
+  const { page, calls, thrown, close } = await open(
+    (c, n) =>
+      c.action === 'task_add'
+        ? { status: 200, body: { result: { id: `t${n}` } } }
+        : { status: 200, body: { result: {} } },
+    3000,
+  )
+  const slug = await firstProject(page)
+  await page.goto(url(`${slug}/tasks`), { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector('.bcmain')
+  await page.waitForTimeout(400)
+  await page.locator('.bcrecordhead [data-bc-addtask]').first().click()
+  await page.waitForTimeout(300)
+  const f = page.locator('[data-bc-taskform]:not([hidden])').first()
+  await f.locator('input[name="title"]').fill('Measure the hallway')
+  const before = await page.locator('.bcitemtitle', { hasText: 'Measure the hallway' }).count()
+  const t0 = Date.now()
+  await f.locator('[data-bc-tasksave]').click()
+  await page
+    .locator('.bcitemtitle', { hasText: 'Measure the hallway' })
+    .first()
+    .waitFor({ timeout: 2500 })
+    .catch(() => undefined)
+  const took = Date.now() - t0
+  const answered = calls.some(
+    (c) => c.action === 'task_add' && c.args.p_title === 'Measure the hallway',
+  )
+  check('F20 control: the task is not on the list before the press', before === 0, `${before}`)
+  check(
+    'F20 the new task is on the list well before the office answers (3 s)',
+    took < 1000,
+    `${took} ms`,
+  )
+  check('F20 the office was asked', answered)
+  check('F20 no page errors', thrown.length === 0, thrown.join(' | '))
+  await page.screenshot({ path: '.out/qa-1207-f20-at-once.png' })
   await close()
 }
 

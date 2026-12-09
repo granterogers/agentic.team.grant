@@ -1571,6 +1571,10 @@
   margin-right: 14px;
   color: var(--st-line-3);
 }
+/* QA F08: how a drafted rule was judged, closed under Details. */
+#settings .st-why { display: inline; }
+#settings .st-why summary { display: inline; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+#settings .st-why[open] > span { display: block; margin-top: 4px; }
 #settings .st-caseact {
   display: flex;
   flex-wrap: wrap;

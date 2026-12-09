@@ -77,9 +77,17 @@ const candidates = () => {
     out.push({ group, name, to, kind })
   }
 
+  /*
+    QA F12 (7 December 2026): Home lists Conversations (the chat that belongs to no project) once anything is filed under
+    it, and the palette left it out, so the one place that promises "every project" had one fewer than Home. The palette
+    lists it on the same condition as Home (shell.js `listed`), under its own name.
+  */
+  const filed = (p) =>
+    (p.tasks ?? []).length + (p.documents ?? []).length + (p.activity ?? []).length + (p.contacts ?? []).length + (p.waiting ?? []).length > 0
   for (const p of PROJECTS) {
-    if (p.slug === 'unnamed') continue
-    push('Projects', p.name, at(`/p/${p.slug}`), 'Project', `${p.name} ${p.purpose ?? ''}`)
+    if (p.slug === 'unnamed' && !filed(p)) continue
+    const name = p.slug === 'unnamed' ? (p.name || 'Conversations') : p.name
+    push('Projects', name, at(`/p/${p.slug}`), 'Project', `${name} ${p.slug === 'unnamed' ? 'conversation general ' : ''}${p.purpose ?? ''}`)
   }
 
   /*
