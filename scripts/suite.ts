@@ -3,6 +3,7 @@
  *
  *   npx tsx scripts/suite.ts <name>                 # e.g. wired, ui, settings-live
  *   npx tsx scripts/suite.ts <name> --production    # explicit intent, for production-heavy suites
+ *   npx tsx scripts/suite.ts <name> --production -- --runs 2   # words after -- go to the suite itself
  *   npx tsx scripts/suite.ts --list                 # every suite and its class
  *   npx tsx scripts/suite.ts --classify             # the counts
  *
@@ -80,8 +81,19 @@ const healthy = async (): Promise<boolean | null> => {
   }
 }
 
+/**
+ * The runner's own words, and the words after a literal `--` that belong to the suite (#286: `--runs 2` was dropped, so
+ * a five-pass measurement ran past the shell's ten-minute ceiling when two passes were asked for).
+ */
+export function splitSuiteArgs(argv: readonly string[]): { own: string[]; passed: string[] } {
+  const sep = argv.indexOf('--')
+  return sep < 0
+    ? { own: [...argv], passed: [] }
+    : { own: argv.slice(0, sep), passed: argv.slice(sep + 1) }
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const args = process.argv.slice(2)
+  const { own: args, passed } = splitSuiteArgs(process.argv.slice(2))
   const all = suites()
   if (args.includes('--list') || args.includes('--classify')) {
     const counts: Record<string, number> = {}
@@ -117,7 +129,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       process.exit(4)
     }
   }
-  const r = spawnSync('npm', ['run', suite.name], {
+  const r = spawnSync('npm', ['run', suite.name, ...(passed.length > 0 ? ['--', ...passed] : [])], {
     stdio: 'inherit',
     env: { ...process.env, HQ_PRODUCTION_INTENT: '1' },
   })
