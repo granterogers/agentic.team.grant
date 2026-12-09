@@ -1,12 +1,12 @@
 {
   "schema": 1,
   "revision": 2,
-  "updatedAt": "2026-12-09T15:20:00.000Z",
+  "updatedAt": "2026-12-09T17:10:00.000Z",
   "mission": {
     "id": "BACKLOG-CLOSE-2026-12-09",
     "title": "Close the whole open backlog (33 GitHub Issues, then the 8 follow-ups #511-#518)",
-    "status": "in_progress",
-    "endedReason": null,
+    "status": "complete",
+    "endedReason": "All 41 Issues in scope closed by 17:10 UTC (the 33 by 15:00, #511-#518 by 17:10), each with evidence. One follow-up, #519 (calendar.write and an MCP tools/call client), was split from #515 and waits on Google being reconnected and on a real MCP server being wanted; it is outside this mission's scope.",
     "extendedAt": "2026-12-09T15:20:00.000Z",
     "extension": "Grant, 15:20 UTC: 'why did yo stop?' The original 33 closed at 15:00; the follow-ups #511-#518 opened during the run are backlog too, so they joined the scope under the same authorisation and deadline.",
     "startedAt": "2026-12-09T12:45:00.000Z",
@@ -265,8 +265,8 @@
       {
         "id": "I517",
         "title": "#517 Chief of Staff reliability re-score",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "builder merged (fceb4d857, 0.223.0); register 11/145/0/74 to 76/123/0/31; REG-018 fixed (specialist-unavailable 4/4, red with the fix off) and F5 fixed (optional-details 12/12); worker v1208"
       },
       {
         "id": "I516",
@@ -277,8 +277,8 @@
       {
         "id": "I515",
         "title": "#515 Plan steps that write: slack.post, notion.write, calendar.write, notebook.write, MCP tools/call",
-        "status": "todo",
-        "evidence": null
+        "status": "done",
+        "evidence": "builder merged (9810a72d5, 0.224.0); migrations 1170-1172 applied, worker v1208; slack.post, notion.write, notebook.write are executors (plan-writes-515 27/27, extended 144/144); calendar.write and MCP tools/call moved to #519, waiting on Google reconnect and a wanted MCP server"
       }
     ],
     "nextAction": "Work the follow-ups in risk order: #513 (cross-office reads) first, then #511, #514, #512, #518, #517, #516, #515; release each as it is ready.",

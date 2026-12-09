@@ -29,7 +29,18 @@
 >   `docs/ops/machine-key-rotation.md`. The doors are deployed, so a rotation now keeps the old key for its window. **The
 >   production rotation has not been run**: Grant signs in with email and PIN on every device first, then authorises it.
 >   No staging rehearsal (no staging project is configured here).
-> - In progress with builders: #515, #517. Migration numbers reserved: 1170-1174 (#515), 1176-1178 (#517).
+> - **#517 (0.223.0, worker v1208):** the Chief of Staff reliability register re-scored under DEC-017 (green 11 to 76,
+>   red 0); a hand-off to a specialist off the active roster is the Chief of Staff's (REG-018); a plan with runnable
+>   steps no longer asks for a search term, a Notion destination or a task owner (F5).
+> - **#515 (0.224.0, migrations 1170-1172, worker v1208):** `slack.post`, `notion.write` and `notebook.write` are plan
+>   executors that always show the exact words and place and write only after his yes, only in the project's own place.
+>   They name no #514 destination yet, so each is read as outside (it asked anyway). `calendar.write` and an MCP
+>   `tools/call` client stay refused: **#519**, waiting on Google being reconnected and on a real MCP server.
+> - **Mission complete at 17:10 UTC.** All 41 Issues in scope are closed. Open: #519 only (waiting, above).
+> - **Waiting on Grant:** Google Publish app plus Reconnect (unblocks Gmail, Calendar, Drive, #519); the Slack console
+>   visit (#213, #410); a composed Slack request (#287); the production machine-key rotation (#512, steps in
+>   `docs/ops/machine-key-rotation.md`, sign in with email and PIN on every device first); `verify:oauth` needs a TEST
+>   login with a PIN (`MCP_CONSENT_EMAIL`, `MCP_CONSENT_PIN`).
 > - Not run: `verify:duties` against the TEST office (the session's safety classifier declined the production run);
 >   its office-scoped dispatcher is proven on the replica.
 >
