@@ -96,7 +96,7 @@ const planAgain = async (
   outcome: { readonly unmet: readonly string[] },
   seen: Readonly<Record<string, Observation>>,
 ): Promise<GoalPlan | null> => {
-  const granted = await planningCatalogue(db)
+  const granted = await planningCatalogue(db, job.jobId)
   const roster = (
     await db.execute(
       `select slug, coalesce(title, '') as title, coalesce(name, '') as name from public.staff where active order by slug`,
@@ -109,7 +109,10 @@ const planAgain = async (
       name: String(row.name ?? ''),
     }
   })
-  const canDo = new Set(performable())
+  const canDo = new Set([
+    ...performable(),
+    ...granted.filter((c) => c.mcp !== undefined).map((c) => c.tool),
+  ])
   const catalogue: readonly Capability[] = granted.map((c) => ({
     ...c,
     performable: canDo.has(c.tool),

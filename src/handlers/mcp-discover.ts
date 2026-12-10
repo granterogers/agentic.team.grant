@@ -19,12 +19,16 @@
 import type { SqlExecutor } from '../db/executor.ts'
 import type { Handler, HandlerOutput, Job } from '../jobs/worker.ts'
 import { discoverTools } from '../mcp/client.ts'
+import type { Resolver } from '../net/destination.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 const json = (v: unknown): string => lit(JSON.stringify(v ?? []))
 
 export interface McpDiscoverDeps {
   readonly db: SqlExecutor
+  /** The network, for a proof that runs its own server. Production passes neither. */
+  readonly fetchImpl?: typeof fetch
+  readonly resolve?: Resolver
 }
 
 export function mcpDiscoverHandler(deps: McpDiscoverDeps): Handler {
@@ -58,11 +62,18 @@ export function mcpDiscoverHandler(deps: McpDiscoverDeps): Handler {
         The credential is resolved HERE and passed in, so importing the client
         cannot give anybody the ability to authenticate. Same rule the file
         store states about the service key.
+
+        Through the ONE reader of a server credential (1186, #519): this
+        office's own, for this server, under the name that carries the server,
+        on the claimed job's authority. `app.resolve_secret` read whatever vault
+        row `credential_ref` pointed at, in any office; a credential stored any
+        other way is now no credential, and the owner stores it again
+        (`connector_credential_set`).
       */
       const row = (
         await db.execute(`
           select p.provider_id::text as id, p.endpoint, p.enabled, p.revoked_at is not null as gone,
-                 app.resolve_secret(p.credential_ref) as bearer
+                 app.mcp_provider_bearer(${lit(job.jobId)}::uuid, p.provider_id) as bearer
             from public.mcp_providers p
            where p.office_id = app.job_office(${lit(job.jobId)}::uuid)
              and p.name = ${lit(name)}`)
@@ -77,6 +88,8 @@ export function mcpDiscoverHandler(deps: McpDiscoverDeps): Handler {
 
       const found = await discoverTools(row.endpoint, {
         bearer: row.bearer ?? undefined,
+        ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
+        ...(deps.resolve === undefined ? {} : { resolve: deps.resolve }),
       })
 
       if (!found.ok) {

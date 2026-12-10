@@ -384,9 +384,9 @@ export const planAndPursue = async (
   */
   deliberately: AnotherGo | null,
 ): Promise<string | null> => {
-  const canDo = new Set(performable())
   const [granted, roster] = await Promise.all([
-    planningCatalogue(db),
+    // This job's office's switched-on MCP tools join it (#519); no other office's ever do.
+    planningCatalogue(db, job.jobId),
     db
       .execute(
         `select slug, coalesce(title, '') as title, coalesce(name, '') as name
@@ -409,6 +409,11 @@ export const planAndPursue = async (
     either half — `goal.ts` must not import the executors and `perform.ts`
     must not build the catalogue, or the two gates become one.
   */
+  // An MCP tool in the catalogue has the one MCP executor behind it (`executorFor`), and only for this office.
+  const canDo = new Set([
+    ...performable(),
+    ...granted.filter((c) => c.mcp !== undefined).map((c) => c.tool),
+  ])
   const catalogue: readonly Capability[] = granted.map((c) => ({
     ...c,
     performable: canDo.has(c.tool),

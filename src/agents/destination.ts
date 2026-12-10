@@ -44,6 +44,11 @@ export type Destination =
   | { readonly kind: 'notion'; readonly database: string }
   | { readonly kind: 'task_board'; readonly board: string }
   | { readonly kind: 'attach'; readonly connector: string; readonly ref: string }
+  /**
+   * A tool of an MCP server the office registered (#519, ADR-0101), named by its capability: inside only when that
+   * server is the deployment's own MCP endpoint and the office's credential for it is its own client's (1186).
+   */
+  | { readonly kind: 'mcp'; readonly capability: string }
 
 type Kind = Destination['kind']
 
@@ -66,6 +71,7 @@ export const to = {
   notion: (database: string): Destination => ({ kind: 'notion', database }),
   board: (board: string): Destination => ({ kind: 'task_board', board }),
   attach: (connector: string, ref: string): Destination => ({ kind: 'attach', connector, ref }),
+  mcp: (capability: string): Destination => ({ kind: 'mcp', capability }),
 } as const
 
 /**
@@ -99,6 +105,12 @@ export const destinationToAsk = (
   tool: string,
   destination: Destination | null | undefined,
 ): Destination | null => {
+  /*
+    An MCP tool's capability is not a fixed name this file could list (each is one office's row for one server's tool),
+    so the destination names it, and it counts only for that same capability: an MCP destination named for any other
+    tool proves nothing, and the answer is outside without asking.
+  */
+  if (destination?.kind === 'mcp') return destination.capability === tool ? destination : null
   const kinds = deliversTo(tool)
   if (kinds === null || destination === null || destination === undefined) return null
   return kinds.includes(destination.kind) ? destination : null
