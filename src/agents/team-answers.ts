@@ -544,9 +544,12 @@ export function synthesisProblem(
 ): string | null {
   const text = plain(answer).trim()
   if (text === '') return 'the model wrote nothing'
-  for (const v of usable) {
-    if (!names(text, v.name)) return `it does not say what ${v.name} found`
-  }
+  /*
+    NOT required: that the answer names every colleague. "Together they find the deposit is the main exposure" is a good
+    drawn-together answer that names nobody, and refusing it sent the person every colleague's words unsummarised
+    (critical proof message-ordering, 10 December 2026). A missing name is not evidence a finding was dropped. Names ARE
+    required where it matters, for each side of a disagreement (dropsASide, below).
+  */
   for (const c of conflicts) {
     if (c.a.lead === true || c.b.lead === true) continue
     const why = dropsASide(text, c)

@@ -44,10 +44,13 @@ only for what a model can do: put several good answers into one.
    office's own evidence label: `verified` (rests on records read) beats `inferred` beats `speculative`. With equal
    labels nothing is picked and nothing is split, and the reply says it needs checking at the source. The output's
    `contradictions` column carries both positions (§16).
-4. **The drawn-together answer is checked** (`synthesisProblem`): every good colleague named; for each disagreement both
+4. **The drawn-together answer is checked** (`synthesisProblem`): for each disagreement both
    names, every figure each side gave and a word that says they disagree; no figure that no colleague gave; no working
    notes; no claim of an action no colleague reported. A model answer that fails, a provider error and a missing model all
    give the same result: each good answer verbatim and attributed, conflicts said first, the missing said last. No retry.
+   It does NOT require every colleague to be named: "Together they find …" is a good answer, and refusing it sent every
+   colleague's words unsummarised (found by the critical proof message-ordering at merge, 10 December 2026). Do not add
+   that rule back; names are required only for the two sides of a disagreement.
 5. The prompt (`BRIEF`) asks for the same, so a good model answer usually passes; it is a request, never the guarantee.
 
 ## Consequences

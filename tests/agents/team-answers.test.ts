@@ -282,7 +282,7 @@ describe('B. a drawn-together answer keeps both sides', () => {
     ).toBeNull()
   })
 
-  it('a synthesis that claims an action nobody reported, or drops a colleague, is not sent', () => {
+  it('a synthesis that claims an action nobody reported is not sent; one that names nobody may be', () => {
     expect(
       synthesisProblem(
         'Emma and Daniel disagree on the venue (£4,000 against £6,500). I have emailed the venue to confirm the price.',
@@ -291,9 +291,16 @@ describe('B. a drawn-together answer keeps both sides', () => {
         Q,
       ),
     ).toMatch(/claims something nobody reported doing/)
-    expect(synthesisProblem('Emma found the venue costs £4,000.', [emma, dan], [], Q)).toMatch(
-      /does not say what Daniel found/,
-    )
+    // A drawn-together answer need not name each colleague (message-ordering, 10 December 2026): with no disagreement,
+    // "Together they find ..." is a good answer, not a dropped finding.
+    expect(
+      synthesisProblem(
+        'Together they find the deposit is the main exposure. Recommendation: negotiate a cap before paying.',
+        [emma, dan],
+        [],
+        'what do you make of the venue contract',
+      ),
+    ).toBeNull()
   })
 
   it('figures are read as people write them', () => {
