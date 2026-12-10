@@ -26,6 +26,16 @@ export const LOG_SETS: Record<string, LogQuery> = {
     sql: 'select source, any(log_attributes) as attrs, any(event_message) as sample from logs group by source order by source',
   },
 
+  // ---- the Slack consent callback (ADR-0065, ADR-0096) -------------------------------------------------------------------
+  slack_oauth_requests: {
+    why: 'every call to slack-oauth: when, how it was asked, what it answered and how long it took (no query string: it carries the code and state)',
+    sql: `select timestamp, log_attributes['request.method'] as method, log_attributes['response.status_code'] as status, toFloat64OrZero(log_attributes['execution_time_ms']) as ms from logs where source = 'function_edge_logs' and splitByChar('/', log_attributes['request.pathname'])[4] = 'slack-oauth' order by timestamp asc limit 50`,
+  },
+  slack_oauth_console: {
+    why: "slack-oauth's own lines: Slack's refusal code from oauth.v2.access and the office's refusal code (it logs codes only, never a token)",
+    sql: `select timestamp, log_attributes['level'] as lvl, substring(event_message, 1, 200) as msg from logs where source = 'function_logs' and (event_message like 'slack-oauth%' or event_message like '%oauth.v2.access%') order by timestamp asc limit 50`,
+  },
+
   // ---- postgres_logs -------------------------------------------------------------------------------------------------------
   pg_severity_10min: {
     why: 'volume of postgres log lines by severity, so a quiet host and a noisy one are told apart',
