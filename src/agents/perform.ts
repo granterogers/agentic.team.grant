@@ -69,6 +69,21 @@ import { type ProjectChannel, postInProjectChannel, projectChannel } from '../sl
 import { mayAct, refusalSentence } from './approval.ts'
 import { type Destination, to } from './destination.ts'
 import { type GoalPlan, inGrantsTerms, type PlanStep } from './goal.ts'
+import { officeTimezone } from './office-time.ts'
+import {
+  CALENDAR_OPTIONS,
+  CALENDAR_UNDO,
+  CALENDAR_WAITS,
+  type CalendarEvent,
+  eventAsked,
+  eventBinds,
+  eventFromStep,
+  eventShown,
+  guestsOf,
+  PLAN_CALENDAR,
+  whenInWords,
+  writePlanEvent,
+} from './plan-event.ts'
 import { type ProjectNotebook, projectNotebook, writePlanNote } from './plan-note.ts'
 import {
   stepActionBinds,
@@ -235,9 +250,9 @@ export interface Consent {
  */
 export interface ConsentPlace {
   /** The connected system the place is in. */
-  readonly system: 'gmail' | 'slack' | 'notion' | 'notebooklm'
+  readonly system: 'gmail' | 'slack' | 'notion' | 'notebooklm' | 'google_calendar'
   /** Which kind of place in it. */
-  readonly kind: 'drafts' | 'channel' | 'database' | 'notebook'
+  readonly kind: 'drafts' | 'channel' | 'database' | 'notebook' | 'calendar'
   /** The system's own id for the place: a channel id, a data source id, a message replied to. */
   readonly ref: string
   /** The workspace or account the place belongs to, when the system has one (a Slack team id). */
@@ -250,9 +265,9 @@ export interface ConsentPlace {
    */
   readonly heldBy: 'office'
   /**
-   * Who can read what lands there. `owner`: only the person whose office it is (his Drafts). `members`: everybody
-   * with access to that channel or database, who may include people outside the office (Slack guests, a shared
-   * Notion page) whom the office cannot enumerate.
+   * Who can read what lands there. `owner`: only the person whose office it is (his Drafts, his calendar with nobody
+   * invited). `members`: everybody with access to that channel or database, or an event's guests, who may include
+   * people outside the office (Slack guests, a shared Notion page) whom the office cannot enumerate.
    */
   readonly readers: 'owner' | 'members'
 }
@@ -851,6 +866,27 @@ const notebookBinds = (plan: NotebookNotePlan): Consent['binds'] => ({
   title: plan.title,
   body: plan.body,
 })
+
+/*
+  ---------------------------------------------------------------------------------------------------------------------
+  THE CALENDAR WRITE (#519, ADR-0094).
+
+  gmail.draft's pattern once more, with one difference in where the content comes from: an event is not words a
+  `draft.create` step wrote, it is the step's own STRUCTURED fields (`PlanStep.event`), read by `eventFromStep` in the
+  office's zone and refused, with the reason, when they are not a real future event of at most 12 hours with plausible
+  guests. The place is always the connected account's own `primary` calendar.
+  ---------------------------------------------------------------------------------------------------------------------
+*/
+
+/** The event this step would add, from its own fields in the office's zone, or why it cannot. Asked again at `run`. */
+export const calendarEventToMake = async (
+  doing: Pick<Doing, 'db' | 'jobId' | 'step'>,
+  now: Date = new Date(),
+): Promise<CalendarEvent | Observation> => {
+  const zone = await officeTimezone(doing.db, doing.jobId)
+  const event = eventFromStep(doing.step.event, zone, now)
+  return 'why' in event ? nothing('calendar.write', `nothing was added: ${event.why}`) : event
+}
 
 /**
  * THE EXECUTORS.
@@ -1882,6 +1918,82 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
         saw: `${written.existed ? 'Already added' : 'Added'} the note “${plan.title}” to the notebook ${plan.notebook.name}.\n${plan.body}`,
         already: written.existed,
         undo: NOTEBOOK_UNDO,
+      }
+    },
+  },
+
+  /**
+   * One new event in the office's own Google Calendar, shown to him in words first (#519, ADR-0094).
+   *
+   * The event is the step's structured fields, never prose (`calendarEventToMake`). `compile` binds every field (the
+   * title, the start, the end, the zone, each guest, the calendar, and that no invitation is sent) into the approval's
+   * fingerprint and always waits for his yes (`alwaysAsk`), whatever the dial or the diary duty's standing yes would
+   * allow; `run` asks the database for that yes again before it writes. Always a NEW event, with no invitation email:
+   * a plan step never changes, moves or deletes one. Written at most once for the step (`writePlanEvent`).
+   */
+  'calendar.write': {
+    effect: 'external',
+    /*
+      WHO THE EVENT REACHES (#514). The office's own calendar, and every guest. `app.destination_audience` reads it as
+      the office only when every guest is provably the office's own (its person's sign-in, an account it connected);
+      any other guest makes it outside, which still asks (it always does) and records the true reason.
+    */
+    destination: (doing): Destination =>
+      to.calendar(PLAN_CALENDAR, guestsOf(doing.step.event?.attendees)),
+    consent: async (doing): Promise<Consent | Observation> => {
+      const now = new Date()
+      const event = await calendarEventToMake(doing, now)
+      if (isObservation(event)) return event
+      return {
+        binds: eventBinds(event),
+        asks: eventAsked(event),
+        shows: eventShown(event, now),
+        because: CALENDAR_WAITS,
+        options: CALENDAR_OPTIONS,
+        destination: {
+          system: 'google_calendar',
+          kind: 'calendar',
+          ref: event.calendar,
+          workspace: null,
+          name: 'your Google Calendar',
+          heldBy: 'office',
+          readers: event.attendees.length === 0 ? 'owner' : 'members',
+        },
+      }
+    },
+    run: async (doing): Promise<Observation | Later> => {
+      const event = await calendarEventToMake(doing)
+      if (isObservation(event)) return event
+      const fp = await saidYesTo(doing, eventBinds(event))
+      if (fp === null) {
+        return nothing(
+          'calendar.write',
+          'you have not said yes to exactly this event, so nothing was added to your calendar',
+        )
+      }
+      const written = await writePlanEvent(doing.db, {
+        jobId: doing.jobId,
+        ...(doing.held === undefined ? {} : { held: doing.held }),
+        event,
+        key: `plan-event:${doing.jobId}:${doing.step.id}:${fp.slice(0, 16)}`,
+      })
+      if (written.ok === 'paused') return { pause: written.pause }
+      if (!written.ok) return nothing('calendar.write', `nothing was added: ${written.note}`)
+      return {
+        capability: 'calendar.write',
+        found: true,
+        ids: written.eventId === null ? [] : [written.eventId],
+        saw:
+          `${written.existed ? 'Already added' : 'Added'} “${event.title}” to your Google Calendar: ` +
+          `${whenInWords(event, new Date())}${
+            event.attendees.length === 0
+              ? ''
+              : `, with ${event.attendees.join(', ')} as guests (no invitation email was sent)`
+          }.`,
+        event: eventBinds(event),
+        already: written.existed,
+        invitationsSent: false,
+        undo: CALENDAR_UNDO,
       }
     },
   },

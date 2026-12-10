@@ -145,12 +145,12 @@ describe('what a real turn lets the planner start', () => {
       /*
         Both granted by the registry and neither has an executor — 0298's row
         that claims a capability with nothing behind it. (`gmail.draft` was an
-        example until 1161 gave it one, and `slack.post`, `notion.write` and
-        `notebook.write` until #515 did; `calendar.write` and `drive.ingest`
-        still have none, ADR-0093.)
+        example until 1161 gave it one, `slack.post`, `notion.write` and
+        `notebook.write` until #515 did, and `calendar.write` until #519 did;
+        `web.read` and `drive.ingest` still have none, ADR-0094.)
       */
-      fakeDb(said, ['calendar.write', 'drive.ingest']),
-      fakeRouter([step('meet', 'calendar.write'), step('take', 'drive.ingest', ['meet'])]),
+      fakeDb(said, ['web.read', 'drive.ingest']),
+      fakeRouter([step('read', 'web.read'), step('take', 'drive.ingest', ['read'])]),
       job,
       SAID,
       null,

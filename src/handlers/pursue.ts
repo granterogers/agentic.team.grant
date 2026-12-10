@@ -37,6 +37,7 @@ import {
   planFor,
   planningCatalogue,
 } from '../agents/goal.ts'
+import { officeTimezone } from '../agents/office-time.ts'
 import { stoppedPartWay, stoppedToAsk } from '../agents/pause-words.ts'
 import type { Observation, ReadProjectFile } from '../agents/perform.ts'
 import { byStepId, compile, performable } from '../agents/perform.ts'
@@ -126,7 +127,11 @@ const planAgain = async (
     catalogue,
     roster,
     router,
-    { jobId: job.jobId, correlationId: job.correlationId },
+    {
+      jobId: job.jobId,
+      correlationId: job.correlationId,
+      zone: await officeTimezone(db, job.jobId),
+    },
     again,
   ).catch(() => null)
   if (next === null || next.how === 'fallback') return null

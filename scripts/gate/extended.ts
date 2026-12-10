@@ -309,6 +309,11 @@ export const EXTENDED: readonly Proof[] = [
     "a plan's Slack post, Notion page and NotebookLM note are written only after his yes to that exact content in that exact place, only in the dashboard project's own channel, Notion home or notebook in the job's office (another office's never), once through public.deliveries, the documents ledger or a job_steps claim (an unconfirmed note write parks, never repeats), and changed words re-ask; red on a clone without 1170, 1171 and 1172 (#515)",
   ),
   p(
+    'plan-calendar-519',
+    18,
+    "a plan's calendar event is added only after his yes to that exact event (title, start, end, zone, every guest), at the dial that lets work act and in spite of the diary duty's standing yes; only to the office's own primary calendar, with sendUpdates=none, once (claimed in job_steps, found again by its private tag; an unconfirmed write is never sent twice); a changed event re-asks; an outside guest reads outside and still asks, and his yes to that exact event lets it proceed; an invalid event asks and writes nothing; another office's job is never served this office's Google; red on a clone without 1177 (#519)",
+  ),
+  p(
     'removed-todo-375',
     10,
     'a to-do removed through the real writer is not in the project’s list, a finished one still is as done and an open one still is, putting it back lists it again and the row is never deleted; 1097’s reader is shown listing it again (sabotage control) (#375 item 6)',

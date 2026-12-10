@@ -296,6 +296,110 @@ export async function createEvent(
   return done('created', got.json.id, got.json)
 }
 
+/*
+  ---------------------------------------------------------------------------------------------------------------------
+  ONE NEW EVENT FROM A PLAN STEP (#519, ADR-0094).
+
+  A plan step adds exactly one timed event, after Grant's yes to exactly that event (src/agents/plan-event.ts decides
+  what it is and claims the write; this file only shapes and sends it). It never patches, moves or deletes, so there is
+  no "adopt and update" here as `createEvent` has: finding the event a step already made means writing nothing.
+
+  The event carries its own tag, `agenticPlanStep`, distinct from `agenticEventId`, so the project-calendar sync (which
+  adopts and deletes by its own tag) can never take a plan's event for one of its own.
+  ---------------------------------------------------------------------------------------------------------------------
+*/
+
+/** The private property a plan step's event carries: the job, the step and the content he said yes to. */
+export const PLAN_STEP_TAG = 'agenticPlanStep'
+
+/** One timed event a plan step adds. `start` and `end` are ISO 8601 with the office zone's offset. */
+export interface PlanEventBody {
+  readonly title: string
+  readonly start: string
+  readonly end: string
+  readonly timeZone: string
+  /** Bare email addresses. Added as guests without an invitation email (`sendUpdates=none`). */
+  readonly attendees: readonly string[]
+}
+
+export type FindOutcome =
+  | { readonly ok: true; readonly externalId: string | null }
+  | { readonly ok: false; readonly retryable: boolean; readonly message: string }
+
+/**
+ * The body Google is sent: exactly what he approved (title, start, end, zone, guests) and the tag, and nothing else. No
+ * description, so nothing reaches a guest that he was not shown; guests cannot invite others.
+ */
+export function toPlanEvent(event: PlanEventBody, key: string): Record<string, unknown> {
+  return {
+    summary: event.title,
+    start: { dateTime: event.start, timeZone: event.timeZone },
+    end: { dateTime: event.end, timeZone: event.timeZone },
+    ...(event.attendees.length === 0
+      ? {}
+      : { attendees: event.attendees.map((email) => ({ email })), guestsCanInviteOthers: false }),
+    extendedProperties: { private: { [PLAN_STEP_TAG]: key } },
+  }
+}
+
+/** Whether the calendar already holds the event a plan step made under `key`. A failed look is not "none". */
+export async function findPlanEvent(
+  token: string,
+  calendarId: string,
+  key: string,
+  options: WriteOptions = {},
+): Promise<FindOutcome> {
+  const got = await send(
+    'GET',
+    `${eventUrl(calendarId)}?privateExtendedProperty=${encodeURIComponent(`${PLAN_STEP_TAG}=${key}`)}&maxResults=1&showDeleted=false`,
+    token,
+    { fetchImpl: options.fetchImpl },
+  )
+  if ('out' in got) {
+    return got.out.ok
+      ? { ok: false, retryable: true, message: 'no answer' }
+      : { ok: false, retryable: got.out.retryable, message: got.out.message }
+  }
+  if (got.status < 200 || got.status >= 300) {
+    const r = refusal(got.status, got.json, 'could not look in the calendar', token)
+    return r.ok
+      ? { ok: false, retryable: true, message: 'no answer' }
+      : { ok: false, retryable: r.retryable, message: r.message }
+  }
+  const found = got.json.items?.find((e) => typeof e.id === 'string' && e.id !== '')
+  return { ok: true, externalId: found?.id ?? null }
+}
+
+/** Add the one event, with no invitation email to anybody. Only ever a POST: nothing existing is touched. */
+export async function insertPlanEvent(
+  token: string,
+  calendarId: string,
+  event: PlanEventBody,
+  key: string,
+  options: WriteOptions = {},
+): Promise<WriteOutcome> {
+  const got = await send(
+    'POST',
+    `${eventUrl(calendarId)}?sendUpdates=none`,
+    token,
+    { fetchImpl: options.fetchImpl },
+    toPlanEvent(event, key),
+  )
+  if ('out' in got) return got.out
+  if (got.status < 200 || got.status >= 300) {
+    return refusal(got.status, got.json, `could not add "${event.title}"`, token)
+  }
+  if (typeof got.json.id !== 'string' || got.json.id === '') {
+    return failure(
+      'rejected',
+      got.status,
+      `Google accepted "${event.title}" without returning an id`,
+      token,
+    )
+  }
+  return done('created', got.json.id, got.json)
+}
+
 /**
  * Delete an event we created. Gone already is the outcome we wanted. An event that does not carry OUR id is left
  * alone and reported as `not_ours`.

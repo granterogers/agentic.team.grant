@@ -1,6 +1,6 @@
 # ADR-0093: a plan can post, add a Notion page or add a note after his yes to the exact words; calendar writes and an MCP tools/call client still wait
 
-- Status: accepted, 9 December 2026
+- Status: accepted, 9 December 2026. The `calendar.write` deferral below is superseded by ADR-0094 (#519).
 - Issue: #515 (plan steps that write), following ADR-0087's deferral
 - Migrations: `1170_a_plan_can_post_in_its_projects_own_slack_channel_after_his_yes.sql`,
   `1171_a_plan_can_add_a_page_to_its_projects_own_notion_after_his_yes.sql`,

@@ -236,10 +236,27 @@ describe('no executor may ignore the dependency the plan declared', () => {
     'calendar.read',
     'web.search',
   ])
-  const actors = Object.keys(EXECUTORS).filter((k) => !gatherers.has(k))
+  /*
+    An actor whose content is its OWN structured fields, never what an earlier step found (#519, ADR-0094).
+    `calendar.write` adds the event the step carries (`PlanStep.event`), read strictly in the office's zone; taking a
+    title or a time out of an upstream's text is exactly what it must not do (that would be parsing prose). Named
+    here, deliberately, with its own check below: it never carries upstream text into what it writes.
+  */
+  const selfContained = new Set(['calendar.write'])
+  const actors = Object.keys(EXECUTORS).filter((k) => !gatherers.has(k) && !selfContained.has(k))
 
   it('there are actors to check, so this file is not vacuous', () => {
     expect(actors.length).toBeGreaterThan(0)
+  })
+
+  it('calendar.write takes nothing from what an earlier step found: with no event of its own it adds nothing', async () => {
+    const answered = (await EXECUTORS['calendar.write']?.run({
+      ...doing('calendar.write'),
+      from: { s1: upstreamFound },
+    })) as Observation
+    expect(answered.found).toBe(false)
+    expect(String(answered.impediment)).toContain('never reads one out of a sentence')
+    expect(JSON.stringify(answered)).not.toContain(DISTINCTIVE)
   })
 
   for (const capability of actors) {

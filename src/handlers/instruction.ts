@@ -416,6 +416,8 @@ export const planAndPursue = async (
   const plan = await planFor(request, catalogue, roster, router, {
     jobId: job.jobId,
     correlationId: job.correlationId,
+    // The office's zone, so a calendar step's event is written as a date in it (#519).
+    zone: await officeTimezone(db, job.jobId),
   })
 
   const doable = plan.steps.filter((s) => canDo.has(s.capability))

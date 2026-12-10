@@ -105,6 +105,24 @@ export interface PlanStep {
    * word — the approval policy still rules at execution.
    */
   readonly audience: 'office' | 'grant' | 'outside' | null
+  /**
+   * The event a `calendar.write` step adds, as the planner's STRUCTURED fields (#519, ADR-0094), never as a sentence.
+   * Only a `calendar.write` step keeps one, and only these four fields with their types; whether they make an event
+   * the office may add (the office's zone, a real time in the future, at most 12 hours, plausible guests) is decided by
+   * `eventFromStep` (src/agents/plan-event.ts), in code, when the step is performed.
+   */
+  readonly event?: PlanEvent
+}
+
+/**
+ * An event as the planner wrote it: wall-clock times in the office's zone ("2026-12-15T15:00") and guests' addresses.
+ * Shape only; nothing here is trusted until `eventFromStep` has read it.
+ */
+export interface PlanEvent {
+  readonly title: string
+  readonly start: string
+  readonly end: string
+  readonly attendees: readonly string[]
 }
 
 export interface GoalPlan {
@@ -279,8 +297,33 @@ interface RawPlan {
     needs?: unknown
     specialist?: unknown
     audience?: unknown
+    event?: unknown
   }[]
   unreachable?: unknown[]
+}
+
+/** The capability whose step carries an event (#519). */
+const CARRIES_AN_EVENT = 'calendar.write'
+
+/**
+ * The planner's event, kept to its four fields and their types (#519). Strings stay strings and are cut only far past
+ * every bound, so an over-long title or too many guests are still REFUSED by `eventFromStep` rather than trimmed into
+ * something he did not ask for. Anything that is not an object is no event at all.
+ */
+export const eventShape = (raw: unknown): PlanEvent | undefined => {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const e = raw as Record<string, unknown>
+  const text = (v: unknown, most: number): string => (typeof v === 'string' ? v.slice(0, most) : '')
+  return {
+    title: text(e.title, 1_000),
+    start: text(e.start, 64),
+    end: text(e.end, 64),
+    attendees: Array.isArray(e.attendees)
+      ? e.attendees.slice(0, 100).map((a) => (typeof a === 'string' ? a.slice(0, 320) : ''))
+      : e.attendees === undefined || e.attendees === null
+        ? []
+        : [''],
+  }
 }
 
 const fellBack = (why: string): GoalPlan => ({
@@ -397,7 +440,16 @@ export function validate(
         over it anyway, whereas WHAT the step does is the safety question.
       */
       refused.push(`${specialist} is not on the roster, so ${id} was left unassigned`)
-      steps.push({ id, capability, why, needs, specialist: null, audience })
+      const event = capability === CARRIES_AN_EVENT ? eventShape(s?.event) : undefined
+      steps.push({
+        id,
+        capability,
+        why,
+        needs,
+        specialist: null,
+        audience,
+        ...(event === undefined ? {} : { event }),
+      })
       seen.add(id)
       continue
     }
@@ -443,7 +495,17 @@ export function validate(
       )
       continue
     }
-    steps.push({ id, capability, why, needs, specialist, audience })
+    // Only a calendar step carries an event, and only its shape travels on (#519).
+    const event = capability === CARRIES_AN_EVENT ? eventShape(s?.event) : undefined
+    steps.push({
+      id,
+      capability,
+      why,
+      needs,
+      specialist,
+      audience,
+      ...(event === undefined ? {} : { event }),
+    })
     seen.add(id)
   }
 
@@ -486,7 +548,37 @@ export function validate(
   }
 }
 
-const SYSTEM = (sheet: string, roster: string): string => {
+/**
+ * The rule for a calendar step's event (#519), said only when the catalogue offers `calendar.write` and the office can
+ * perform it. The date is the office's today, in the office's zone, so "Tuesday" can be written as a date; the zone is
+ * never the model's to choose (`eventFromStep` reads every time in the office zone and refuses another).
+ */
+const eventRule = (catalogue: readonly Capability[], zone: string | undefined): string[] => {
+  const offered = catalogue.some((c) => c.tool === CARRIES_AN_EVENT && c.performable !== false)
+  if (!offered) return []
+  const when =
+    zone === undefined
+      ? 'Today’s date was not given, so a calendar step may only use a date written out in full in the request.'
+      : `Today is ${new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}, and the office keeps ${zone} time.`
+  return [
+    '9. A calendar.write step adds ONE new event to the office’s own calendar and must carry',
+    '   "event":{"title":"...","start":"YYYY-MM-DDTHH:MM","end":"YYYY-MM-DDTHH:MM","attendees":[]}',
+    '   with start and end as wall-clock times in the office’s time zone (no offset). attendees',
+    '   are email addresses written in the request, or [] - never guess one. If the day or the',
+    '   time is not said, do not guess it: put what is missing in unreachable instead. If only',
+    '   the length is missing, make it one hour. Its audience is "office" when nobody is invited',
+    '   and "outside" when somebody is; rule 6 does not stop a calendar step, which always waits',
+    `   for ${currentPerson().name}’s yes to the exact event.`,
+    `   ${when}`,
+  ]
+}
+
+const SYSTEM = (
+  sheet: string,
+  roster: string,
+  catalogue: readonly Capability[] = [],
+  zone?: string,
+): string => {
   const person = currentPerson().name
   return [
     'You are the chief of staff of a small office. You are given one clear request',
@@ -540,6 +632,7 @@ const SYSTEM = (sheet: string, roster: string): string => {
     '7. If the request is too vague to act on, or names something you cannot',
     '   identify, return no steps and say what you would need in unreachable.',
     `8. why is one short phrase for ${person}, not an explanation to yourself.`,
+    ...eventRule(catalogue, zone),
   ].join('\n')
 }
 
@@ -728,7 +821,12 @@ export async function planFor(
   catalogue: readonly Capability[],
   roster: readonly { readonly slug: string; readonly title: string; readonly name?: string }[],
   router: ProviderRouter | undefined,
-  trace: { readonly jobId?: string; readonly correlationId?: string } = {},
+  trace: {
+    readonly jobId?: string
+    readonly correlationId?: string
+    /** The office's time zone (`officeTimezone`), so a calendar step's event can be written as a date (#519). */
+    readonly zone?: string
+  } = {},
   again?: Again,
 ): Promise<GoalPlan> {
   const said = request.trim()
@@ -766,6 +864,8 @@ export async function planFor(
           content: SYSTEM(
             catalogueSheet(catalogue),
             roster.map((r) => `- ${r.slug} (${r.title})`).join('\n'),
+            catalogue,
+            trace.zone,
           ),
         },
         {
