@@ -58,3 +58,21 @@ this deployment already runs that flow for other offices' installs (`slack-oauth
 - `-webkit-text-security` is not honoured by every browser. In one that ignores it, the box shows its value. The value
   is still not saved, logged or sent anywhere other than the office.
 - Proof: `scripts/isolated/slack-reconnect-1179.ts` (28 assertions, extended gate).
+
+## Addendum, 10 December 2026: the Messaging row is judged by the credential messages ride on (0.231.0, migration 1180)
+
+The reconnect worked: the token was stored at 19:07:04 UTC, and the bot answered a test DM within seconds. But the Slack row
+in Settings > Messaging still read "Needs attention - the sign-in has expired".
+
+That row took the worst of Slack's `connection_health` rows. The 12-hour configuration token is dead (since 18 September)
+and is used only by scripts that edit the app's settings. 0590 had already marked it `purpose = 'maintains'` and taught the
+capability index to prefer an acting credential. The Messaging row asks the same question, "are messages carried?", so 1180
+gives the channels block of `app.hq_studio_settings` the same ordering:
+
+- An acting credential comes first, then the worst state.
+- A dead bot token still shows red.
+- A service whose only credential maintains still shows its worst row. This is an ORDER BY, not a WHERE.
+- The health list (`app.hq_connections`) still lists every credential, the dead configuration token included (#363).
+
+Do not change this back to worst-state-wins for channels. That is how a working Slack read as broken. Proof:
+`scripts/isolated/channel-acting-credential-1180.ts` (6 assertions; red with the splice undone).

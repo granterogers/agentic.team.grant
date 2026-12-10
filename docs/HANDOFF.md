@@ -104,8 +104,14 @@
 >    - Then https://ai-team-hq.vercel.app/settings/google → **Reconnect Google** → allow everything, including the Drive
 >      file permission.
 >    - This also unblocks the weekly off-project backup (#510).
-> 2. **Slack (#213, #410).** Done at Slack on 10 December: signing secret regenerated, redirect added, tokens revoked and
->    the app reinstalled, Client ID stored by 1178. Left for Grant:
+> 2. **Slack (#213, #410). RECONNECTED 10 December 2026.**
+>    - At 19:07 UTC, Add to Slack stored a new bot token (1179), and the new signing secret was saved from the page.
+>    - At 20:07 UTC, the bot answered a test DM in seconds.
+>    - 1180 makes the Messaging row judge Slack by the bot token. The 12-hour configuration token is still dead (scripts
+>      only) and is still listed under health.
+>    - Public distribution waits on Slack's "Remove hard-coded information" checklist item, which Grant ticks himself.
+>
+>    The steps as they were before the reconnect, kept for the record:
 >    - https://ai-team-hq.vercel.app/settings/channels → Slack row → Reconnect → **Add to Slack** → Allow. The callback
 >      stores the new bot token (0.229.0, migration 1179, ADR-0096); nothing is pasted. Then paste the signing secret once
 >      into the Signing secret box → Save signing secret. The old two-box paste is still there under "Paste a bot token
