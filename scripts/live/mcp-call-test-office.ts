@@ -288,9 +288,15 @@ try {
       `delete from vault.secrets where name = ${lit(`mcp.provider.${p}.bearer`)}`,
     )
   }
+  /*
+    DISABLED, not deleted (first live run, 10 December 2026): the office's own MCP server records each call in mcp_calls,
+    which references the client, so a delete is refused (23503) and the audit row must stay. Disabling it means its token,
+    never printed and never stored outside this run, can no longer be used.
+  */
   await tidy(
-    'deleted the client row',
-    `delete from public.mcp_clients where client_id = ${lit(CLIENT)} and office_id = ${lit(OFFICE)}::uuid`,
+    'disabled the client row (kept: mcp_calls records its call)',
+    `update public.mcp_clients set enabled = false, disabled_reason = 'live 519 run ended'
+      where client_id = ${lit(CLIENT)} and office_id = ${lit(OFFICE)}::uuid`,
   )
   await tidy(
     'deleted the offered capability row',
