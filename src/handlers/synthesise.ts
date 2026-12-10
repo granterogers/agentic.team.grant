@@ -37,6 +37,19 @@
  */
 
 import { howComposed } from '../agents/provenance.ts'
+import {
+  type Conflict,
+  conflictSentence,
+  conflictsAmong,
+  conflictsBetween,
+  type Missing,
+  missingSentence,
+  poorAnswer,
+  relay,
+  spoken,
+  synthesisProblem,
+  type Voice,
+} from '../agents/team-answers.ts'
 import type { SqlExecutor } from '../db/executor.ts'
 import { pauseJob } from '../jobs/checkpoint.ts'
 import type { Handler, HandlerOutput, Job } from '../jobs/worker.ts'
@@ -68,7 +81,7 @@ interface Readiness {
   readonly done: number
   readonly failed: number
   readonly running: number
-  readonly waiting_for: { agent: string; purpose: string; required: boolean }[]
+  readonly waiting_for: { agent: string; name?: string; purpose: string; required: boolean }[]
   readonly lost: {
     agent: string
     name?: string
@@ -126,17 +139,49 @@ export function namedWithoutEvidence(
   return named
 }
 
-const BRIEF =
+/*
+  The model is asked for what only a model can do: put several good answers into one. Everything that must be TRUE of
+  the result is checked in code afterwards (`synthesisProblem`, ADR-0100), and a result that fails is replaced by the
+  answers themselves, verbatim and attributed. So the wording below is a request, never the guarantee.
+*/
+export const BRIEF =
   'Several colleagues looked at different parts of one question at the same ' +
   'time. Write the answer.\n\n' +
-  'Use ONLY what they wrote below. Say who found what, by name. Where two of ' +
-  'them disagree, say so and say what the disagreement is about rather than ' +
-  'picking one silently. Where a part of the question has no answer below, ' +
-  'say that part is unanswered and name it.\n\n' +
+  'Use ONLY what they wrote below. Say who found what, by name, and name every ' +
+  'one of them. Where two of them disagree, say plainly that they disagree, ' +
+  'who said what, and what the disagreement is about. Never pick one side ' +
+  'silently, and never average two figures or dates into one that neither of ' +
+  'them gave: quote both, each with the name of who gave it.\n\n' +
   'Do NOT mention a colleague who is not quoted below, even to say they were ' +
-  'asked — anyone missing is listed separately and you will be told what to ' +
-  'say about them. Two or three short paragraphs, no headings, no bullet list ' +
-  'unless the content is genuinely a list.'
+  'asked: anyone missing is reported separately, by me. Two or three short ' +
+  'paragraphs, no headings, no bullet list unless the content is genuinely a list.'
+
+/**
+ * The project this synthesis was asked in, when it is a real one, and the office's other projects: what an answer about
+ * the wrong project is told apart by. Never fatal: an unreadable list judges nothing as about another project.
+ */
+const readProjects = async (
+  db: SqlExecutor,
+  jobId: string,
+): Promise<{ here: string | null; others: string[] }> =>
+  db
+    .execute(
+      `select p.name, (p.project_id = j.project_id and p.reserved_reason is null) as here
+         from public.jobs j
+         join public.projects p on p.office_id = j.office_id
+        where j.job_id = ${lit(jobId)}::uuid and j.office_id = app.job_office(${lit(jobId)}::uuid)
+          and not p.is_fixture and (p.status <> 'archived' or p.project_id = j.project_id)
+        order by p.name
+        limit 300`,
+    )
+    .then((r) => {
+      const rows = r.rows as { name?: string; here?: boolean }[]
+      return {
+        here: rows.find((x) => x.here === true)?.name ?? null,
+        others: rows.filter((x) => x.here !== true).map((x) => String(x.name ?? '')),
+      }
+    })
+    .catch(() => ({ here: null, others: [] }))
 
 export function synthesiseHandler(deps: SynthesiseDeps): Handler {
   const { db, router } = deps
@@ -221,11 +266,24 @@ export function synthesiseHandler(deps: SynthesiseDeps): Handler {
         three minutes after the team finished it goes anyway, and a lead reply that still arrives after that is suppressed
         by the database as superseded (migration 1035), so there is never a stale announcement after the answer.
       */
-      const lead = await readRow<{ settled: boolean; since_team_done_s: number } | null>(
+      /*
+        The same row also carries the lead's own first reply (its latest output), so a colleague who contradicts what the
+        person has already been told is said to, rather than arriving as a second message that quietly disagrees.
+      */
+      const lead = await readRow<{
+        settled: boolean
+        since_team_done_s: number
+        body?: string | null
+        evidence?: string | null
+      } | null>(
         `select jsonb_build_object(
                   'settled', (p.state::text in ('complete', 'failed', 'cancelled')
                               and not exists (select 1 from public.deliveries d
                                                where d.job_id = p.job_id and d.state::text = 'claimed')),
+                  'body', (select o.body from public.outputs o where o.job_id = p.job_id
+                            order by o.created_at desc limit 1),
+                  'evidence', (select o.evidence::text from public.outputs o where o.job_id = p.job_id
+                                order by o.created_at desc limit 1),
                   'since_team_done_s', coalesce((select extract(epoch from (app.now_utc() - max(b.finished_at)))::int
                                                    from public.job_branches jb join public.jobs b on b.job_id = jb.job_id
                                                   where jb.group_id = ${lit(group)}::uuid), 0)) as r
@@ -260,17 +318,125 @@ export function synthesiseHandler(deps: SynthesiseDeps): Handler {
         `select app.branch_outputs(app.job_office(${lit(job.jobId)}::uuid), ${lit(group)}::uuid) as r`,
         'r',
       )
-      if (outputs.length === 0) {
+
+      /*
+        POOR ANSWERS ARE NOT ANSWERS, AND WHAT IS MISSING IS SAID IN CODE (ADR-0100).
+
+        A branch that produced an output is not thereby a branch that answered: an empty body, "I can't help with that",
+        working notes, an answer about another project or about something else entirely all passed straight through to
+        the person as "<name> looked at this and came back with:". Each is judged here (`poorAnswer`), left out, and
+        named with the reason, beside the branches that failed or were cancelled. The model never sees a missing
+        colleague, so it has no name to misuse, and the sentence that names them is composed from rows.
+      */
+      const projects = await readProjects(db, job.jobId)
+      const judged = outputs.map((o) => ({
+        o,
+        poor: poorAnswer(o.body ?? '', objective, projects),
+      }))
+      const usable = judged.filter((x) => x.poor === null).map((x) => x.o)
+      const missing: Missing[] = [
+        ...judged.flatMap((x) =>
+          x.poor === null
+            ? []
+            : [
+                {
+                  name: spoken(x.o.name, x.o.agent),
+                  why: x.poor.kind,
+                  ...(x.poor.detail === undefined ? {} : { detail: x.poor.detail }),
+                },
+              ],
+        ),
+        ...ready.lost.map((l) => ({
+          name: spoken(l.name ?? l.agent, l.agent),
+          why: l.state === 'cancelled' ? ('cancelled' as const) : ('failed' as const),
+        })),
+        // Ready past the deadline with a branch still at work: that part is unanswered too, and is said to be.
+        ...ready.waiting_for.map((w) => ({
+          name: spoken(w.name ?? w.agent, w.agent),
+          why: 'unfinished' as const,
+        })),
+      ]
+      const gaps = missing.map(missingSentence).join(' ')
+
+      /*
+        DISAGREEMENT IS SAID, NOT SETTLED (ADR-0100).
+
+        Two colleagues who contradict each other (a yes and a no on whether it can go ahead, or two figures for the same
+        thing), or a colleague who contradicts the lead's own first reply, are found in code (`conflictsBetween`). The
+        reply then says who said what, in their words, and which to go on by the office's evidence labels, or that
+        neither is firmer. A drawn-together answer that drops a side or states a figure nobody gave is not sent.
+      */
+      const voices: Voice[] = usable.map((o) => ({
+        name: spoken(o.name, o.agent),
+        body: o.body,
+        evidence: o.evidence,
+      }))
+      const leadBody = typeof lead?.body === 'string' ? lead.body.trim() : ''
+      const leadConflicts: Conflict[] =
+        leadBody === ''
+          ? []
+          : voices.flatMap((v) =>
+              conflictsBetween(
+                {
+                  name: 'I',
+                  body: leadBody,
+                  evidence: String(lead?.evidence ?? 'inferred'),
+                  lead: true,
+                },
+                v,
+              ),
+            )
+      const teamConflicts = conflictsAmong(voices)
+      const conflicts = [...leadConflicts, ...teamConflicts]
+      const contradictions =
+        conflicts.length === 0 ? null : conflicts.map(conflictSentence).join(' ').slice(0, 2_000)
+      const parts = (...xs: readonly string[]): string =>
+        xs.filter((x) => x.trim() !== '').join('\n\n')
+
+      /*
+        ASKED, NOT ASSERTED, for every reply composed here. `enforce_deterministic_claim` refuses
+        `deterministic_retrieval` on any correlation that spent a model call — and the branches spent several on THIS
+        one, because a child inherits its parent's correlation. Claiming it would fail the job at the insert, which is
+        the shape CLAUDE.md records costing `office.notion_sync` twelve failures in a day. The branches' own confidence
+        and evidence are plain strings off a jsonb row, so they are not claimed either: `base` keeps the conservative
+        pair rather than asserting labels nothing validated.
+      */
+      const composed = async (
+        body: string,
+        model: string | null = null,
+      ): Promise<HandlerOutput> => ({
+        ...base,
+        body,
+        contradictions,
+        model,
+        /*
+          A relay that replaced a refused synthesis records the model that wrote the refused text, and an output that
+          names a model may never claim `deterministic_retrieval` (the replica proof found this: with the usage row not
+          yet written, `howComposed` said deterministic and the insert refused the whole answer).
+        */
+        path: model === null ? await howComposed(deps.db, job.jobId) : 'inference',
+      })
+      /** Every good answer verbatim and attributed, each conflict said first, and what is missing said last. */
+      const relayed = (model: string | null = null): Promise<HandlerOutput> =>
+        composed(
+          parts(
+            conflicts.map(conflictSentence).join('\n\n'),
+            relay(usable.map((o) => ({ name: spoken(o.name, o.agent), body: o.body }))),
+            gaps,
+          ),
+          model,
+        )
+
+      if (usable.length === 0) {
         /*
           Everybody was asked and nobody answered. Said plainly rather than
           answered from general knowledge: an invented synthesis of four
           branches that produced nothing is the worst output this handler could
           make, because it looks like the most work.
         */
-        return say(
-          `Nobody got anywhere with "${objective}". ${String(ready.failed)} of ` +
-            `${String(ready.total)} branches failed and none produced an answer, so there is ` +
-            'nothing for me to draw together. Nothing here is my own guess.',
+        return composed(
+          `Nobody on the team got anywhere with "${objective}". ${gaps === '' ? '' : `${gaps} `}` +
+            'There is nothing for me to draw together, and nothing here is my own guess.',
         )
       }
       /*
@@ -295,95 +461,78 @@ export function synthesiseHandler(deps: SynthesiseDeps): Handler {
         no model, cannot paraphrase a finding into something the specialist
         did not say, and cannot credit anybody who was not there — so the
         invention gate below has nothing to catch, because nothing was
-        invented.
+        invented. (ADR-0100 adds what the relay alone left out: a conflict with
+        the lead's first reply said before it, and a missing colleague after.)
       */
-      if (outputs.length === 1) {
-        const only = outputs[0]
-        if (only === undefined) return say('I was asked to relay an answer that is not there.')
-        return {
-          ...base,
-          body: `${only.name} looked at this and came back with:\n\n${only.body.trim()}`,
-          /*
-            ASKED, NOT ASSERTED. `enforce_deterministic_claim` refuses
-            `deterministic_retrieval` on any correlation that spent a model
-            call — and the branch spent several on THIS one, because a child
-            inherits its parent's correlation. Claiming it here would have
-            failed the job at the insert, which is the shape CLAUDE.md records
-            costing `office.notion_sync` twelve failures in a day.
-
-            The branch's own confidence and evidence are plain strings off a
-            jsonb row, so they are not claimed either: `base` keeps the
-            conservative pair rather than asserting labels nothing validated.
-          */
-          path: await howComposed(deps.db, job.jobId),
-        }
-      }
-
-      if (router === null) {
-        return say(
-          `${String(outputs.length)} colleagues answered and I cannot draw it together — the ` +
-            'office has no model to think with. Their answers are on the job, unsummarised.',
-        )
-      }
-
-      const lost = ready.lost
-      const completion = await router.complete({
-        correlationId: job.correlationId,
-        jobId: job.jobId,
-        maxTokens: 1_800,
-        messages: [
-          { content: BRIEF, role: 'system' },
-          {
-            content:
-              `The question: ${objective}\n\n${outputs
-                .map(
-                  (o) =>
-                    `## ${o.name} — ${o.purpose}\n(confidence ${o.confidence}, evidence ${o.evidence})\n\n${o.body}`,
-                )
-                .join('\n\n')}` +
-              (lost.length === 0
-                ? ''
-                : `\n\n## Not answered\n${lost
-                    .map((l) => `- ${l.purpose} (${l.state})`)
-                    .join('\n')}\nSay that these parts are unanswered. Do not name who was ` +
-                  'going to do them.'),
-            role: 'user',
-          },
-        ],
-      })
+      if (usable.length === 1) return relayed()
 
       /*
-        The gate. An answer naming somebody with nothing behind them is refused
-        rather than sent, because that sentence is indistinguishable from the
-        real thing and it is the exact failure #233 was written for.
+        No model, or a model that fails, still delivers every good answer: verbatim and attributed. Before ADR-0100 the
+        first said only that the answers were "on the job, unsummarised", and the second threw, so the synthesis was
+        retried and could fail with the colleagues' answers never reaching the person at all.
+      */
+      if (router === null) return relayed()
+
+      const completion = await router
+        .complete({
+          correlationId: job.correlationId,
+          jobId: job.jobId,
+          maxTokens: 1_800,
+          messages: [
+            { content: BRIEF, role: 'system' },
+            {
+              content: `The question: ${objective}\n\n${usable
+                .map(
+                  (o) =>
+                    `## ${spoken(o.name, o.agent)}\n(confidence ${o.confidence}, evidence ${o.evidence})\n\n${o.body}`,
+                )
+                .join('\n\n')}`,
+              role: 'user',
+            },
+          ],
+        })
+        .catch(() => null)
+      if (completion === null) return relayed()
+
+      /*
+        The gates. An answer naming somebody with nothing behind them (#233), dropping a side of a disagreement, stating
+        a figure nobody gave, carrying working notes or claiming something nobody reported doing is not sent. What goes
+        instead is the relay: the good answers themselves, so the person loses the prose and never the findings, and
+        nothing is retried.
       */
       const invented = namedWithoutEvidence(
         completion.content,
-        outputs.map((o) => ({ agent: o.agent, name: o.name })),
-        lost.map((l) => ({ agent: l.agent, name: l.name })),
+        usable.map((o) => ({ agent: o.agent, name: o.name })),
+        [
+          ...ready.lost.map((l) => ({ agent: l.agent, name: l.name })),
+          ...ready.waiting_for.map((w) => ({ agent: w.agent, name: w.name })),
+          ...judged
+            .filter((x) => x.poor !== null)
+            .map((x) => ({ agent: x.o.agent, name: x.o.name })),
+        ],
       )
-      if (invented.length > 0) {
-        return {
-          ...base,
-          body:
-            `I drew the answer together and it credited ${invented.join(', ')} for work that ` +
-            'did not happen, so I have not sent it. ' +
-            `${String(outputs.length)} of ${String(ready.total)} branches answered; ask again ` +
-            'and I will keep to those.',
-          model: completion.model,
-        }
+      if (
+        invented.length > 0 ||
+        synthesisProblem(completion.content, voices, conflicts, objective) !== null
+      ) {
+        return relayed(completion.model)
       }
 
       return {
         ...base,
-        body: completion.content.trim(),
+        body: parts(
+          leadConflicts.map(conflictSentence).join('\n\n'),
+          completion.content.trim(),
+          gaps,
+        ),
+        contradictions,
         evidence: 'verified',
         model: completion.model,
         /*
           Every branch that really contributed, by job. This is what makes the
           collaboration checkable afterwards without reading the prose.
         */
-        sources: outputs.map((o) => `branch:${o.agent} ${o.purpose}`),
+        sources: usable.map((o) => `branch:${o.agent} ${o.purpose}`),
       }
     },
   }

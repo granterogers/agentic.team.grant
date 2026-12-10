@@ -106,7 +106,7 @@ const DOMAINS: ReadonlyArray<{
     domain: 'Routing and delegation',
     suites: ['router', 'delegation', 'handoff', 'trace'],
     verdict: 'Full',
-    gap: 'handoff exists because output attribution is not proof of delegation. Specialist DISAGREEMENT and poor specialist output are not exercised.',
+    gap: 'handoff exists because output attribution is not proof of delegation. Specialist DISAGREEMENT and poor specialist output are now exercised (ADR-0100): `tests/agents/team-answers.test.ts`, `tests/handlers/specialist-answers.test.ts` and the replica proof `specialist-answers` (extended tier, real worker, fake provider). What remains unexercised is the same with a real model: the detectors are lexical, so a disagreement phrased outside their verdict phrases, or two figures with no shared subject word, is not found.',
   },
   {
     domain: 'Capability self-knowledge',

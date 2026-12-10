@@ -99,7 +99,7 @@ file can know, and it is the only part worth reading.
 | `verify:handoff` | Delegation that leaves a trace. | green — 13/13 checks passed |
 | `verify:trace` | Every job can be explained after the fact. | green — 19/19 checks passed |
 
-**Gap.** handoff exists because output attribution is not proof of delegation. Specialist DISAGREEMENT and poor specialist output are not exercised.
+**Gap.** handoff exists because output attribution is not proof of delegation. Specialist DISAGREEMENT and poor specialist output are now exercised (ADR-0100): `tests/agents/team-answers.test.ts`, `tests/handlers/specialist-answers.test.ts` and the replica proof `specialist-answers` (extended tier, real worker, fake provider). What remains unexercised is the same with a real model: the detectors are lexical, so a disagreement phrased outside their verdict phrases, or two figures with no shared subject word, is not found.
 
 ### Capability self-knowledge — Full
 

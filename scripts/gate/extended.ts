@@ -249,6 +249,11 @@ export const EXTENDED: readonly Proof[] = [
   ),
   p('fan-in-waits', 5, 'a synthesis waits for the specialists it convened'),
   p(
+    'specialist-answers',
+    18,
+    'poor specialist output (timeout, fabricated claim, refusal) is named, never delivered, and bounded; a disagreement is surfaced with who said what, never settled silently (ADR-0100)',
+  ),
+  p(
     'capacity-warning',
     27,
     'the free-tier headroom warning agrees between SQL and TypeScript on every case',

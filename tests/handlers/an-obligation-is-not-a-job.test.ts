@@ -59,12 +59,18 @@ describe('one convened specialist is owned', () => {
 })
 
 describe('a lone branch is relayed, never synthesised', () => {
+  /*
+    ADR-0100 counts USABLE answers (a poor one is named, not relayed), and the relay is one composer shared with every
+    path that must still deliver the good answers. The behaviour is proven in specialist-answers.test.ts; these pin the
+    shape so a later edit cannot reach the model with a single answer.
+  */
   it('there is a one-branch path before the model is reached', () => {
-    const one = S.indexOf('outputs.length === 1')
-    const model = S.indexOf('router.complete')
+    const one = S.indexOf('usable.length === 1')
+    const model = S.search(/router\s*\.complete\(/)
     expect(one).toBeGreaterThan(-1)
     expect(model).toBeGreaterThan(-1)
     expect(one).toBeLessThan(model)
+    expect(S).toMatch(/if \(usable\.length === 1\) return relayed\(\)/)
   })
 
   it('and it asks provenance rather than claiming it', () => {
@@ -75,7 +81,7 @@ describe('a lone branch is relayed, never synthesised', () => {
       would have failed the job at the insert, which is the shape that cost
       `office.notion_sync` twelve failures in a day.
     */
-    const block = /if \(outputs\.length === 1\) \{[\s\S]{0,900}/.exec(S)?.[0] ?? ''
+    const block = /const composed = async \([\s\S]{0,700}/.exec(S)?.[0] ?? ''
     expect(block).toContain('howComposed(')
     expect(block).not.toMatch(/path: 'deterministic_retrieval'/)
   })
@@ -85,8 +91,9 @@ describe('a lone branch is relayed, never synthesised', () => {
       #128: a colleague's prose is the office's own prose. Relaying it without
       saying whose it is would put an unattributed finding in Grant's hands.
     */
-    const block = /if \(outputs\.length === 1\) \{[\s\S]{0,900}/.exec(S)?.[0] ?? ''
-    expect(block).toContain('only.name')
-    expect(block).toContain('only.body')
+    const block = /const relayed = [\s\S]{0,500}/.exec(S)?.[0] ?? ''
+    expect(block).toMatch(
+      /relay\(usable\.map\(\(o\) => \(\{ name: spoken\(o\.name, o\.agent\), body: o\.body \}\)\)\)/,
+    )
   })
 })
