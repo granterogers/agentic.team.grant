@@ -214,7 +214,7 @@ describe('the sentence says whether the repeat stuck', () => {
   it('a SERIES: says it repeats on its own, that ticking one off completes that time only, how to stop it, and names the first day', () => {
     // Owner decision, 7 October 2026: this used to say "Tick it off to stop these".
     const s = reminderSentence({ ...facts, due: null, series: true })
-    expect(s).toContain('That is on your list for Monday 12 October')
+    expect(s).toContain('I have added that to your list for Monday 12 October')
     expect(s).toContain('repeats every Monday')
     expect(s).toContain('completes that time only')
     expect(s).toContain('say “stop the Review my finances reminder”')

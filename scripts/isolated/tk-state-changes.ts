@@ -214,7 +214,8 @@ section('R2: the sentences that genuinely create work still create exactly one t
     const made = d.added[0] === undefined ? null : await rowOf(d.added[0])
     check(
       '...it is on HIS list and the reply says so',
-      made?.mine === true && /on your list/.test(body),
+      // "on your list", or "added that to your list" as the office says it since 10 December 2026.
+      made?.mine === true && /(?:on|to) your list/.test(body),
       `${JSON.stringify(made)} / ${body.slice(0, 80)}`,
     )
   }

@@ -81,3 +81,19 @@ deleted. To revive it, generate a new pair in the Slack console, store it in the
 
 Do not change this back to worst-state-wins for channels. That is how a working Slack read as broken. Proof:
 `scripts/isolated/channel-acting-credential-1180.ts` (6 assertions; red with the splice undone).
+
+## Addendum, 10 December 2026: a failure that later deliveries got past is not "Struggling" (0.233.0, migration 1182)
+
+Grant's composed request in Slack (#287) was answered in a minute, and Settings > Messaging still said "Struggling -
+Connected, but the provider is refusing messages". `app.conversation_channels` read any failed delivery in the last 24
+hours as the provider refusing now; Slack's one failure was `invalid_auth` at 17:30 UTC, before the reconnect. The state
+now reads degraded only on failures that no later delivery on the same channel got past (`unrecovered`). The day's
+failure count and last error are still reported, so "1 could not be delivered today" stays true and visible.
+
+Do not go back to "any failure in 24 hours". A channel whose latest delivery failed still reads degraded. Proof:
+`scripts/isolated/recovered-channel-1182.ts` (7 assertions; red, 5/7, with 0753's definition restored).
+
+The same check changed two words the owner reads: the office says "I have added that to your list" for a task it has
+just added (`src/agents/reminder-say.ts`; "already on your list from a moment ago" is the repeat), and a personal to-do's
+page says "Assigned to: You" (`web/studio/bc/shell.js`; the value is still empty, so Save never reassigns it;
+`verify:basecamp-journey` with a control).

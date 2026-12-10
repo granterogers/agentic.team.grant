@@ -111,6 +111,11 @@
 >    - 1181 (0.232.0) retires the 12-hour configuration token: the slack-rotation duty is off and the row reads parked.
 >    - Grant will not publish anything for now (Slack public distribution, Google's Publish app). Do not raise it again.
 >    - 0.232.0 also fixes #521: the first visit after a release reloads once onto the new build (ADR-0097, verify:sw).
+>    - **#287 composed request: done 20:38 UTC.** "In Money Mastery, add a to-do to draft the January newsletter" made
+>      the to-do via Slack in a minute. Three things it showed are fixed in 0.233.0: the Messaging row read Struggling
+>      on a failure the later deliveries had got past (1182); the reply said "That is on your list" for a task it had
+>      just added (now "I have added that to your list"); and a personal to-do's page said "Assigned to: Nobody yet"
+>      while the split counted it as yours (now "You").
 >
 >    The steps as they were before the reconnect, kept for the record:
 >    - https://ai-team-hq.vercel.app/settings/channels → Slack row → Reconnect → **Add to Slack** → Allow. The callback

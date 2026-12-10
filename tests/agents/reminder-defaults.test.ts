@@ -198,7 +198,7 @@ describe('the sentence says what is stored, in the zone it used', () => {
     expect(s).not.toContain('09:00')
     expect(s).toContain('next check')
   })
-  it('the older three shapes are unchanged', () => {
+  it('the plain shapes say the task was ADDED (10 December 2026: "That is on your list" read as already there)', () => {
     const plain = {
       ...base,
       remindAt: null,
@@ -206,10 +206,10 @@ describe('the sentence says what is stored, in the zone it used', () => {
       timeZone: ATHENS,
     }
     expect(reminderSentence({ ...plain, due: null, title: 'Book the venue' })).toBe(
-      'That is on your list — "Book the venue", no date on it yet.',
+      'I have added that to your list — "Book the venue", no date on it yet.',
     )
     expect(reminderSentence({ ...plain, due: '2026-09-22', title: 'Ring the venue' })).toBe(
-      'That is on your list for Tuesday 22 September — "Ring the venue".',
+      'I have added that to your list for Tuesday 22 September — "Ring the venue".',
     )
   })
 })

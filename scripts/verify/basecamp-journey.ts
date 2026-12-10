@@ -38,7 +38,14 @@ const API_PORT = 4635
 
 /* ------------------------------------------------------- the office stand-in */
 
-type Task = { id: string; title: string; who: string | null; due: string | null; state: string }
+type Task = {
+  id: string
+  title: string
+  who: string | null
+  due: string | null
+  state: string
+  mine?: boolean
+}
 const tasks: Task[] = [
   { id: 't-1', title: 'An existing commitment', who: 'claire', due: null, state: 'todo' },
 ]
@@ -583,6 +590,53 @@ check('and the assignee is actually gone', tasks[0]?.who === null, JSON.stringif
 /* The list is still whole after all of that. */
 await open('/basecamp/p/journey-subject/tasks')
 check('the tasks list still renders after every edit', (await page.locator('.bcitem').count()) >= 1)
+
+/*
+  A PERSONAL TO-DO IS YOURS (10 December 2026, the owner's Slack check of #287). A task the office put on his own list
+  has no team assignee and `mine: true`; its record said "Assigned to: Nobody yet" while the split counted it as yours.
+  The control is the team task above, whose assignee was just emptied: it still says "Nobody yet".
+*/
+const pickedLabel = async () =>
+  page.locator('#bc-edit-who').evaluate((el) => {
+    const s = el as unknown as { selectedOptions: { text: string }[]; value: string }
+    return `${s.selectedOptions[0]?.text ?? ''}|${s.value}`
+  })
+await page.locator('[data-bc-task-open]', { hasText: 'An existing commitment' }).first().click()
+await page.waitForTimeout(500)
+check(
+  'CONTROL: a team task with nobody assigned says Nobody yet',
+  (await pickedLabel()) === 'Nobody yet|',
+  await pickedLabel(),
+)
+tasks.push({
+  id: 't-mine',
+  title: 'A personal commitment',
+  who: null,
+  due: null,
+  state: 'todo',
+  mine: true,
+})
+await open('/basecamp/p/journey-subject/tasks')
+await page.locator('[data-bc-task-open]', { hasText: 'A personal commitment' }).first().click()
+await page.waitForTimeout(500)
+check(
+  'a personal to-do is assigned to You, not Nobody yet',
+  (await pickedLabel()) === 'You|',
+  await pickedLabel(),
+)
+// JOURNEY_SHOTS=<dir> keeps a desktop and a phone picture of that record, for looking at (it passes nothing).
+if (process.env.JOURNEY_SHOTS) {
+  const size = page.viewportSize()
+  await page.screenshot({ path: `${process.env.JOURNEY_SHOTS}/personal-todo-desktop.png` })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(300)
+  await page.screenshot({
+    path: `${process.env.JOURNEY_SHOTS}/personal-todo-phone.png`,
+    fullPage: true,
+  })
+  if (size !== null) await page.setViewportSize(size)
+}
+tasks.pop()
 
 /* ------------------------------------------- the agent-output journey (§17.5) */
 

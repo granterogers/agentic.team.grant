@@ -704,7 +704,9 @@ section(
   const creates = await say(`Remind me every Monday to stop the bins ${run}.`)
   check(
     'a request for a NEW reminder whose words contain "stop" creates one and stops none',
-    !/^Stopped/.test(creates.body) && /on your list/.test(creates.body) && allOpen(await states()),
+    !/^Stopped/.test(creates.body) &&
+      /(?:on|to) your list/.test(creates.body) &&
+      allOpen(await states()),
     creates.body.slice(0, 120),
   )
   const phrases: [string, keyof typeof ids][] = [

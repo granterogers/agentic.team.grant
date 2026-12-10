@@ -9,8 +9,10 @@
  * record, or a time in a zone the office did not use, is the fabrication the
  * coherence gate exists to catch and is cheaper not to make.
  *
- * The three older shapes are unchanged, word for word, so nothing that matched
- * them stops matching.
+ * The head says the office ADDED it (10 December 2026, the owner's Slack check of #287): "That is on your list" was
+ * said for a task created that moment and read as "it was already there". This sentence is only reached for a new row;
+ * the same message twice says "already on your list from a moment ago" in instruction.ts. The new head is still a task
+ * claim to record-claims.ts, so the evidence check still holds it to a real row.
  */
 
 import { localClock, localIsoDay } from './office-time.ts'
@@ -65,8 +67,8 @@ export function reminderSentence(f: ReminderFacts): string {
   const on = day === null ? '' : ` for ${dayInWords(day)}`
   const head =
     day === null
-      ? `That is on your list — "${f.title}", no date on it yet.`
-      : `That is on your list${on} — "${f.title}".`
+      ? `I have added that to your list — "${f.title}", no date on it yet.`
+      : `I have added that to your list${on} — "${f.title}".`
   parts.push(head)
   if (f.remindAt !== null) {
     if (f.immediate) {

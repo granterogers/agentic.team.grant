@@ -61,6 +61,10 @@ const CASES: readonly Case[] = [
     ],
     allows: [
       ['reporting what it did', 'That is on your list — "Book the venue", no date on it yet.'],
+      [
+        'reporting what it did, as said since 10 December 2026',
+        'I have added that to your list — "Book the venue", no date on it yet.',
+      ],
       ['reporting and offering conditionally', "That is done. Tell me a date and I'll add one."],
     ],
   },

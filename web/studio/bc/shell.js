@@ -1084,7 +1084,13 @@ const crumbFor = (p, toolId) =>
   Anybody the row names who is not on the team stays selectable, so opening
   a record can never silently reassign it.
 */
-const assigneePicker = (id, current) => {
+/*
+  A PERSONAL TO-DO IS YOURS, not nobody's (10 December 2026, the owner's Slack check of #287). A task the office put
+  on his own list carries no team assignee (ADR-0041: `mine` is true, `who` is empty), so the picker said "Nobody yet"
+  while the To-dos split counted it as "1 yours". The empty choice is labelled "You" for such a task. Its value is
+  still empty, so Save writes exactly what it wrote before and never reassigns it.
+*/
+const assigneePicker = (id, current, { mine = false } = {}) => {
   const crew = ctx?.crew ?? []
   const now = String(current ?? '')
   const known = crew.some((c) => c.slug === now || c.staffSlug === now)
@@ -1098,7 +1104,7 @@ const assigneePicker = (id, current) => {
   return `<div class="bcfield">
     <label class="bclabel" for="${esc(id)}">Assigned to</label>
     <select class="bcinput bcselect" id="${esc(id)}" name="who">
-      <option value=""${now === '' ? ' selected' : ''}>Nobody yet</option>
+      <option value=""${now === '' ? ' selected' : ''}>${mine === true ? 'You' : 'Nobody yet'}</option>
       ${opts}
       ${known || now === '' ? '' : `<option value="${esc(now)}" selected>${esc(bcMini.pretty(now))}</option>`}
     </select>
@@ -1510,7 +1516,7 @@ const taskRecord = (p) => {
         selectable, so opening a record can never silently reassign it.
       -->
       ${input({ id: 'bc-edit-title', label: 'What needs doing', name: 'title', autocomplete: 'off', value: t.title })}
-      ${assigneePicker('bc-edit-who', t.who)}
+      ${assigneePicker('bc-edit-who', t.who, { mine: t.mine === true })}
       <!--
         The date the row actually carries. This read t.due, which is prose
         ("Due 16 September") or absent, so a task due today opened with an
