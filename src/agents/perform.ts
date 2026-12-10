@@ -84,6 +84,16 @@ import {
   whenInWords,
   writePlanEvent,
 } from './plan-event.ts'
+import {
+  callPlanTool,
+  MCP_OPTIONS,
+  MCP_WAITS,
+  type McpNet,
+  mcpAsked,
+  mcpBinds,
+  mcpCallToMake,
+  mcpShown,
+} from './plan-mcp.ts'
 import { type ProjectNotebook, projectNotebook, writePlanNote } from './plan-note.ts'
 import {
   stepActionBinds,
@@ -157,6 +167,11 @@ export interface Doing {
    * file is refused rather than made without it.
    */
   readonly files?: ReadProjectFile
+  /**
+   * The network an MCP call goes over (#519, `McpNet`). Absent in production, where the call uses the real fetch and
+   * every guard of `guardedFetch`; a proof passes the server it runs itself.
+   */
+  readonly net?: McpNet
 }
 
 /** Reads one stored file of the project's (`Doing.files`). Never a URL: a path inside the office's private bucket. */
@@ -250,9 +265,9 @@ export interface Consent {
  */
 export interface ConsentPlace {
   /** The connected system the place is in. */
-  readonly system: 'gmail' | 'slack' | 'notion' | 'notebooklm' | 'google_calendar'
+  readonly system: 'gmail' | 'slack' | 'notion' | 'notebooklm' | 'google_calendar' | 'mcp'
   /** Which kind of place in it. */
-  readonly kind: 'drafts' | 'channel' | 'database' | 'notebook' | 'calendar'
+  readonly kind: 'drafts' | 'channel' | 'database' | 'notebook' | 'calendar' | 'tool'
   /** The system's own id for the place: a channel id, a data source id, a message replied to. */
   readonly ref: string
   /** The workspace or account the place belongs to, when the system has one (a Slack team id). */
@@ -2033,6 +2048,97 @@ export const byStepId = (outcomes: Readonly<Record<string, Outcome>>): Record<st
   return out
 }
 
+/**
+ * ONE TOOL ON AN MCP SERVER THE OFFICE REGISTERED (#519, ADR-0101): the executor of every step that names a capability
+ * the registry offers for a switched-on MCP tool (`offered_as`) and carries `arguments`.
+ *
+ * Not in `EXECUTORS`, because its capabilities are not fixed names: each is one office's row for one tool of one server
+ * (0760), and whether the claimed job may call it is asked of the database every time (`app.mcp_offer`, 1187). A step
+ * naming a capability `EXECUTORS` holds is never an MCP call (`executorFor`).
+ *
+ * Built exactly like `calendar.write`: `consent` resolves the server and tool for the job's office, checks the
+ * arguments against the schema the owner switched on, and binds server, endpoint, tool, schema hash and the exact
+ * arguments into the approval; `compile` always waits for his yes to exactly that; `run` resolves and checks again,
+ * asks the database for that yes again, and calls at most once (`callPlanTool`). What comes back is data, fenced.
+ */
+export const MCP_CALL: Executor = {
+  effect: 'external',
+  // WHO THE CALL REACHES (#514): its server, read from the office's records. Anything unprovable is outside.
+  destination: (doing): Destination => to.mcp(doing.step.capability),
+  consent: async (doing): Promise<Consent | Observation> => {
+    const made = await mcpCallToMake(
+      doing.db,
+      doing.jobId,
+      doing.step.capability,
+      doing.step.arguments,
+    )
+    if ('why' in made) return nothing(doing.step.capability, `nothing was called: ${made.why}`)
+    return {
+      binds: mcpBinds(made.offer, made.args),
+      asks: mcpAsked(made.offer),
+      shows: mcpShown(made.offer, made.args),
+      because: MCP_WAITS,
+      options: MCP_OPTIONS,
+      destination: {
+        system: 'mcp',
+        kind: 'tool',
+        ref: made.offer.capability,
+        workspace: null,
+        name: `${made.offer.tool} on ${made.offer.serverName}`,
+        heldBy: 'office',
+        readers: made.offer.readsAs === 'office' ? 'owner' : 'members',
+      },
+    }
+  },
+  run: async (doing): Promise<Observation | Later> => {
+    const capability = doing.step.capability
+    const made = await mcpCallToMake(doing.db, doing.jobId, capability, doing.step.arguments)
+    if ('why' in made) return nothing(capability, `nothing was called: ${made.why}`)
+    const fp = await saidYesTo(doing, mcpBinds(made.offer, made.args))
+    if (fp === null) {
+      return nothing(capability, 'you have not said yes to exactly this call, so nothing was sent')
+    }
+    const called = await callPlanTool(doing.db, {
+      jobId: doing.jobId,
+      ...(doing.held === undefined ? {} : { held: doing.held }),
+      offer: made.offer,
+      args: made.args,
+      key: `plan-mcp:${doing.jobId}:${doing.step.id}:${fp.slice(0, 16)}`,
+      ...(doing.net === undefined ? {} : { net: doing.net }),
+    })
+    if (called.ok === 'paused') return { pause: called.pause }
+    if (!called.ok) return nothing(capability, `nothing came back: ${called.note}`)
+    const head =
+      `${made.offer.tool} on ${made.offer.serverName} ${called.isError ? 'ran and reported a failure' : 'answered'}` +
+      `${called.truncated ? ` (the first ${String(called.text.length)} of ${String(called.fullLength)} characters are kept)` : ''}:`
+    const impediment = called.isError
+      ? `${made.offer.tool} ran and reported a failure`
+      : called.text.trim() === ''
+        ? `${made.offer.tool} answered with nothing the office can read`
+        : null
+    return {
+      capability,
+      found: impediment === null,
+      ids: [],
+      saw: outsideFence(
+        `${head}\n${called.text === '' ? '(it answered with no text)' : called.text}`,
+      ),
+      untrusted: true,
+      ...(impediment === null ? {} : { impediment }),
+      server: made.offer.server,
+      tool: made.offer.tool,
+      already: called.existed,
+      truncated: called.truncated,
+    }
+  },
+}
+
+/** The executor for a step: a fixed capability's, else an MCP call when the step carries arguments, else none. */
+export const executorFor = (
+  step: Pick<PlanStep, 'capability' | 'arguments'>,
+): Executor | undefined =>
+  EXECUTORS[step.capability] ?? (step.arguments !== undefined ? MCP_CALL : undefined)
+
 /** Which registry capabilities this office can actually perform today. */
 export const performable = (): readonly string[] => Object.keys(EXECUTORS)
 
@@ -2068,9 +2174,11 @@ export const compile = (
   held?: Claimed,
   /** The project's stored files, for a draft that carries some (#516, `Doing.files`). */
   files?: ReadProjectFile,
+  /** The network an MCP call goes over (`Doing.net`). Production passes nothing. */
+  net?: McpNet,
 ): readonly Step[] =>
   plan.steps.map((step) => {
-    const executor = EXECUTORS[step.capability]
+    const executor = executorFor(step)
     return {
       name: stepName(step.id, step.capability, round),
       effect: executor?.effect ?? 'none',
@@ -2160,6 +2268,7 @@ export const compile = (
           ...(router === undefined ? {} : { router }),
           ...(held === undefined ? {} : { held }),
           ...(files === undefined ? {} : { files }),
+          ...(net === undefined ? {} : { net }),
         }
         /*
           SHOWN BEFORE IT IS DONE (#172, #131). A step with `consent` says

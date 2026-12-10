@@ -1453,6 +1453,11 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     makes a switched-off capability; switching it on is the existing approval
     path, which already has its own action and its own record. A second door
     to the same decision is how the invariant erodes.
+
+    #519 (ADR-0101) adds ONE narrower door, `connector_tool_switch`, below: the
+    owner's per-tool allow-list for calling a tool from a plan. It records who
+    and against which schema, and it is not consent to any call: every call
+    still waits for his yes to its exact arguments.
   */
   register_connector: {
     fn: 'register_mcp_provider',
@@ -1489,6 +1494,34 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
   stop_job: { fn: 'request_stop', office: true, required: ['p_job'], by: 'p_who' },
   revoke_connector: { fn: 'revoke_mcp_provider', office: true, required: ['p_provider'] },
   offer_connector_tool: { fn: 'offer_mcp_tool', office: true, required: ['p_discovered'] },
+  /*
+    Calling an outside provider's tool from a plan (#519, ADR-0101, migration 1186). Three owner acts, operator-only:
+
+    - storing the server's bearer credential: it goes straight into the vault inside one SQL function, under a name
+      that carries the server, and only `{stored: true}` (or a reason that repeats none of it) comes back;
+    - switching one tool on or off for plans: the per-tool allow-list. Off is every tool's default; on records who and
+      the schema it had, and a later change to the schema stops it being callable until it is switched on again. Every
+      call it allows still waits for his yes to the exact call;
+    - asking the server for its tools again (the `mcp.discover` job), which switches nothing on.
+  */
+  connector_credential_set: {
+    fn: 'hq_mcp_provider_credential',
+    office: true,
+    required: ['p_provider', 'p_token'],
+    by: 'p_by',
+  },
+  connector_tool_switch: {
+    fn: 'hq_mcp_tool_switch',
+    office: true,
+    required: ['p_discovered', 'p_on'],
+    by: 'p_by',
+  },
+  connector_refresh: {
+    fn: 'hq_mcp_provider_refresh',
+    office: true,
+    required: ['p_provider'],
+    by: 'p_by',
+  },
   approve_tool: { fn: 'hq_approve_tool', office: true, required: ['p_request_id'], by: 'p_by' },
   decline_tool: { fn: 'hq_decline_tool', office: true, required: ['p_request_id'], by: 'p_by' },
   revoke_tool: { fn: 'hq_revoke_tool', office: true, required: ['p_slug', 'p_tool'], by: 'p_by' },
@@ -2494,6 +2527,10 @@ const OPERATOR_ONLY: ReadonlySet<string> = new Set([
   'register_connector',
   'revoke_connector',
   'offer_connector_tool',
+  // #519: an outside server's credential and which of its tools a plan may call.
+  'connector_credential_set',
+  'connector_tool_switch',
+  'connector_refresh',
   'routing_set',
   'bot_assign',
   'staff_hire',

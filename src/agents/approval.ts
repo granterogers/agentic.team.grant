@@ -226,7 +226,8 @@ export const mayAct = async (
   */
   const declared: Audience | null = where.audience ?? null
   let audience: Audience | null = declared
-  if (delivers(where.tool)) {
+  // An MCP call is a delivery too (#519): its server is where the arguments go, named by the step's own capability.
+  if (delivers(where.tool) || where.destination?.kind === 'mcp') {
     const destination = destinationToAsk(where.tool, where.destination)
     let derived: Audience = 'outside'
     if (destination !== null) {
