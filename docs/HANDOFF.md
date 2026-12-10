@@ -104,14 +104,13 @@
 >    - Then https://ai-team-hq.vercel.app/settings/google → **Reconnect Google** → allow everything, including the Drive
 >      file permission.
 >    - This also unblocks the weekly off-project backup (#510).
-> 2. **One Slack console visit (#213, #410):**
->    - regenerate the signing secret;
->    - copy the Client ID;
->    - add the redirect `https://baujwlzcziasnfhhkchg.supabase.co/functions/v1/slack-oauth`;
->    - revoke and reinstall the bot token;
->    - paste the two secrets into Settings → Reconnect Slack;
+> 2. **Slack (#213, #410).** Done at Slack on 10 December: signing secret regenerated, redirect added, tokens revoked and
+>    the app reinstalled, Client ID stored by 1178. Left for Grant:
+>    - paste the new bot token and signing secret into https://ai-team-hq.vercel.app/settings/channels → Reconnect Slack
+>      (0.227.0 always shows the form to the office owner; before it, the stale stored values hid it, ADR-0095);
 >    - activate public distribution;
->    - give any session the Client ID.
+>    - DM the bot a test message. Inbound signatures are checked against the vault's current secret when the deployed
+>      copy is stale, so no redeploy is needed. Running `deploy:slack` afterwards refreshes the copy.
 >
 >    Exact clicks are in #410 and #213. The vault's Slack configuration token is dead (87 refresh failures since 10
 >    September). It only matters to the scripts that edit the app, and needs a new pair from the same console if those
