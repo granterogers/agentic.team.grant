@@ -94,3 +94,66 @@ describe('what is not', () => {
     expect(extractionRequest(said)?.from).toBe('workshop notes')
   })
 })
+
+/*
+  ADR-0099: the sentences the office itself writes, and the ones that name no title.
+*/
+describe('the ways it is reached that used to be missed', () => {
+  it('reads the sentence the "Extract tasks" action on a document writes', () => {
+    const said =
+      'Read Kickoff notes and pull out the things that need doing, as tasks on this project.'
+    expect(extractionRequest(said)?.from).toBe('Kickoff notes')
+  })
+
+  it('reads "pull out what needs doing from ..."', () => {
+    expect(
+      extractionRequest('pull out everything that needs doing from the call notes')?.from,
+    ).toBe('call notes')
+  })
+
+  it('reads "the to-dos out of the meeting notes"', () => {
+    expect(extractionRequest('Pull the to-dos out of the meeting notes')?.from).toBe(
+      'meeting notes',
+    )
+  })
+
+  it('"this document" names no title: it means the newest one on the project', () => {
+    for (const said of [
+      'pull the to-dos out of this document',
+      'extract the action items from the attachment',
+      'turn it into tasks',
+    ]) {
+      const r = extractionRequest(said)
+      expect(r, said).not.toBeNull()
+      expect(r?.from, said).toBeNull()
+      expect(r?.latest, said).toBe(true)
+    }
+  })
+
+  it('does not swallow "and add them to the project" into the title', () => {
+    expect(
+      extractionRequest('Get the tasks from the call notes and add them to the project')?.from,
+    ).toBe('call notes')
+  })
+
+  it('keeps an "and" that is part of the title', () => {
+    expect(extractionRequest('extract the action items from the terms and conditions')?.from).toBe(
+      'terms and conditions',
+    )
+  })
+
+  it('a named document is not "the newest"', () => {
+    expect(extractionRequest('pull the tasks out of the pricing brief')?.latest).not.toBe(true)
+  })
+
+  it('still claims nothing that is not an extraction', () => {
+    for (const said of [
+      'what needs doing this week',
+      'read the pricing brief',
+      'add a task to call the florist',
+      'pull out of the meeting',
+    ]) {
+      expect(extractionRequest(said), said).toBeNull()
+    }
+  })
+})

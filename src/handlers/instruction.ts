@@ -5480,15 +5480,30 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                   app.job_office(${lit(job.jobId)}::uuid), ${lit(job.jobId)}::uuid, 'office.extract_tasks',
                   jsonb_build_object(
                     'from', ${lit(pullOut.from ?? '')},
+                    'latest', ${pullOut.latest === true ? 'true' : 'false'},
+                    /*
+                      The office's own "Extract tasks" action (0313) carries the document it was pressed on as a FACT
+                      beside the sentence (ADR-0099). Read from this office's command for this turn only, so the child
+                      reads exactly that document and not whatever a title match finds.
+                    */
+                    'document_id', (
+                      select c.context ->> 'asset_id' from public.inbound_commands c
+                       where c.job_id = ${lit(job.jobId)}::uuid
+                         and c.office_id = app.job_office(${lit(job.jobId)}::uuid)
+                         and c.context ->> 'asset_kind' = 'document'
+                         and c.context ->> 'action' = 'extract_tasks'
+                       limit 1),
                     'origin_channel', ${lit(String(payload.origin_channel ?? 'teamhq'))},
                     'command_id', ${lit(String(payload.command_id ?? ''))}
                   ),
                   interval '0', true${callerArgs(job)}
                 )::text as id`)
               .then(() =>
-                pullOut.from === null
-                  ? 'Reading what this project holds and pulling out what needs doing — back shortly.'
-                  : `Reading ${pullOut.from} and pulling out what needs doing — back shortly.`,
+                pullOut.latest === true
+                  ? 'Reading the newest document on this project and pulling out what needs doing — back shortly.'
+                  : pullOut.from === null
+                    ? 'Reading what this project holds and pulling out what needs doing — back shortly.'
+                    : `Reading ${pullOut.from} and pulling out what needs doing — back shortly.`,
               )
               /*
                 A refusal is recorded and the turn still answers. Same rule as

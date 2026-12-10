@@ -35,7 +35,9 @@
  * answer, because he cannot tell.
  */
 
+import { type Decision, mayAct, recordRefusal } from '../agents/approval.ts'
 import { howComposed } from '../agents/provenance.ts'
+import { dayInWords } from '../agents/reminder-say.ts'
 import type { SqlExecutor } from '../db/executor.ts'
 import type { Handler, HandlerOutput, Job } from '../jobs/worker.ts'
 import { isUntrusted } from '../knowledge/retrieval.ts'
@@ -43,13 +45,173 @@ import type { ProviderRouter } from '../providers/router.ts'
 import { scrub } from '../text/scrub.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** One thing to do, as the model proposes it and as the shape stores it. */
+/** One thing to do, as the model proposes it. */
 export interface Extracted {
   readonly title: string
   readonly detail: string | null
   readonly due_on: string | null
 }
+
+/** One to-do as `app.task_add` stored it: what the reply and the facts are made of (ADR-0099). */
+export interface Stored extends Extracted {
+  readonly id: string
+}
+
+/*
+  Words that say what KIND of document something is, not which one. "The Rival minutes" and "the Kickoff minutes" share
+  only "minutes"; "the pricing brief" and "WS02 Pricing.pdf" share "pricing". A name is matched on the words left once
+  these are set aside.
+*/
+const GENERIC = new Set([
+  'a',
+  'an',
+  'and',
+  'agenda',
+  'brief',
+  'call',
+  'deck',
+  'doc',
+  'docs',
+  'document',
+  'documents',
+  'draft',
+  'file',
+  'files',
+  'for',
+  'from',
+  'in',
+  'latest',
+  'meeting',
+  'memo',
+  'minute',
+  'minutes',
+  'my',
+  'new',
+  'note',
+  'notes',
+  'of',
+  'on',
+  'our',
+  'pdf',
+  'report',
+  'sheet',
+  'summary',
+  'that',
+  'the',
+  'this',
+  'transcript',
+  'with',
+])
+const wordsOf = (s: string): string[] =>
+  s
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w !== '')
+
+/**
+ * Which of a project's documents a NAMED source means (ADR-0099), at most two, best first; none when none is meant.
+ *
+ *   1. A title that contains the name as he said it ("the kickoff" in "Kickoff minutes 9 Dec").
+ *   2. Otherwise the titles that contain every word of the name that says WHICH document it is (`GENERIC` aside):
+ *      "the pricing brief" finds "WS02 Pricing.pdf", "the Rival minutes" does not find "Kickoff minutes".
+ *   3. A name made only of generic words ("the meeting notes") falls back to the closest title by trigram, one only.
+ *
+ * Pure, so the cases that went wrong are tested without a database (tests/handlers/extract-tasks.test.ts).
+ */
+export function pickSources(
+  named: string,
+  candidates: readonly {
+    readonly id: string
+    readonly title: string
+    readonly similarity: number
+  }[],
+): string[] {
+  const name = named.trim().toLowerCase()
+  if (name === '') return []
+  const best = [...candidates].sort((a, b) => b.similarity - a.similarity)
+  const containing = best.filter((c) => c.title.toLowerCase().includes(name))
+  if (containing.length > 0) return containing.slice(0, 2).map((c) => c.id)
+  const which = wordsOf(name).filter((w) => !GENERIC.has(w) && (w.length >= 3 || /\d/.test(w)))
+  if (which.length > 0) {
+    return best
+      .filter((c) => {
+        const titleWords = wordsOf(c.title)
+        return which.every((w) =>
+          titleWords.some((t) => t === w || (w.length >= 4 && t.startsWith(w))),
+        )
+      })
+      .slice(0, 2)
+      .map((c) => c.id)
+  }
+  const top = best[0]
+  return top !== undefined && top.similarity > 0.3 ? [top.id] : []
+}
+
+/** "2027-01-15" as "Friday 15 January 2027": a stored day said so it cannot be misread. */
+const onDay = (iso: string): string => `${dayInWords(iso)} ${iso.slice(0, 4)}`
+
+/**
+ * What the office says back after an extraction, composed from what was STORED and nothing else (ADR-0099), the way
+ * `reminder-say.ts` composes a reminder's sentence: the to-dos `app.task_add` returned a row for, each with the date the
+ * row holds; the ones already on the project, not written again; and the ones the writer refused, each named. A number
+ * in the sentence is the length of a list of rows, so it cannot disagree with them.
+ *
+ * Pure, so every branch is tested without a database or a model (tests/handlers/extract-tasks.test.ts), including that
+ * the record-claims check (`record-claims.ts`) has nothing to take out of it.
+ */
+export function extractionReply(r: {
+  readonly from: string
+  /** How many the reading found, before any was written. */
+  readonly found: number
+  readonly made: readonly Stored[]
+  readonly already: readonly string[]
+  readonly refused: readonly string[]
+}): string {
+  if (r.found === 0) {
+    return `I read ${r.from} and could not find anything in it that needs doing, so nothing was added to the project.`
+  }
+  const alreadyLine =
+    r.already.length === 0
+      ? ''
+      : `Already on the project, so not added again: ${r.already.join('; ')}.`
+  const refusedLine =
+    r.refused.length === 0
+      ? ''
+      : `I could not add ${r.refused.length === 1 ? 'one' : String(r.refused.length)}: ${r.refused.slice(0, 5).join('; ')}.`
+  if (r.made.length === 0 && r.refused.length === 0) {
+    return `I read ${r.from}. Everything in it that needs doing is already on the project, so nothing new was added: ${r.already.join('; ')}.`
+  }
+  if (r.made.length === 0) {
+    return [`I read ${r.from} and nothing new was added to the project.`, refusedLine, alreadyLine]
+      .filter((s) => s !== '')
+      .join('\n\n')
+  }
+  const listed = r.made
+    .map(
+      (t, i) =>
+        `${String(i + 1)}. ${t.title}${t.due_on === null ? '' : ` (due ${onDay(t.due_on)})`}`,
+    )
+    .join('\n')
+  return [
+    `I read ${r.from} and added ${String(r.made.length)} ${r.made.length === 1 ? 'to-do' : 'to-dos'} to the project:\n\n${listed}`,
+    alreadyLine,
+    refusedLine,
+    'Say so if any of them is wrong.',
+  ]
+    .filter((s) => s !== '')
+    .join('\n\n')
+}
+
+/** What he is told when the policy did not say yes. Nothing was read, nothing was spent, nothing was added. */
+export const dialSentence = (d: Pick<Decision, 'verdict' | 'because' | 'declined'>): string =>
+  d.verdict === 'refuse'
+    ? `I have not pulled out any to-dos, and nothing was added to the project. ${d.because}` +
+      (d.declined
+        ? ''
+        : ' To let the team add to-dos here, set this project to “Ask me first” or “Act” in Settings.')
+    : `I have not pulled out any to-dos yet, and nothing was added to the project. ${d.because}`
 
 export interface ExtractTasksDeps {
   readonly db: SqlExecutor
@@ -238,6 +400,33 @@ export function extractTasksHandler(deps: ExtractTasksDeps): Handler {
       if (job.projectId === null || job.projectId === undefined) {
         return await say('I do not know which project that is about. Say which one.')
       }
+
+      /*
+        THE DIAL (ADR-0099). Every to-do this writes is a write into the project, so it is asked of the one approval
+        function for the tool this job IS (task.extract, level 1, internal), before a document is read or a model is
+        spent - the same question `artifact.ts` asks for document.create and `web-research.ts` for web.read. It covers
+        both ways in: a sentence (instruction.ts enqueues this child) and a plan step (perform.ts, which also asked when
+        it planned). "Watch only" refuses; a No he gave is remembered; a turn served by a backup model asks. Anything but
+        a plain yes adds nothing, and says so.
+      */
+      const dial = await mayAct(db, {
+        audience: 'office',
+        jobAskedFor: job.jobId,
+        projectId: job.projectId,
+        tool: 'task.extract',
+      })
+      if (dial.verdict !== 'proceed') {
+        if (dial.verdict === 'refuse' && !dial.remembered) {
+          await recordRefusal(db, {
+            jobId: job.jobId,
+            tool: 'task.extract',
+            because: dial.because,
+            noticedBy: 'chief-of-staff',
+          })
+        }
+        return await say(dialSentence(dial))
+      }
+
       // raw-sql[2]: keyed by the claimed job; it reads the payload of the job the worker holds.
       const payload = (
         (
@@ -247,6 +436,15 @@ export function extractTasksHandler(deps: ExtractTasksDeps): Handler {
         ).rows[0] as { pinned_config?: Record<string, unknown> } | undefined
       )?.pinned_config
       const namedRaw = String(payload?.from ?? '').trim()
+      /*
+        The exact document, when the request carried one: the office's own "Extract tasks" action names it by id, and
+        "this document" means the newest one on the project (ADR-0099). Both are read inside this office and this project
+        only, like every other source here, so an id from somewhere else reads as a document that is not there.
+      */
+      const documentId = UUID.test(String(payload?.document_id ?? ''))
+        ? String(payload?.document_id)
+        : null
+      const latest = payload?.latest === true
 
       /*
         NAMING THE PROJECT MEANS THE WHOLE PROJECT, not a document called that.
@@ -284,25 +482,62 @@ export function extractTasksHandler(deps: ExtractTasksDeps): Handler {
         brief" for a document called "WS02 Pricing.pdf", and qualified because
         a function with an empty search_path cannot see the extensions schema.
       */
+      // Every read below names the claimed office in its own text (multi-user P3), then this project.
+      const claimed = `app.job_office(${lit(job.jobId)}::uuid)`
+      const inThisProject = `project_id = ${lit(job.projectId)}::uuid
+                  and coalesce(content, '') <> ''`
+      /*
+        A NAMED SOURCE IS THE DOCUMENT HE NAMED, OR NONE (ADR-0099). The title match was `ilike` OR trigram similarity
+        above 0.3, two at a time, and the proof found what that does: "the Rival minutes" (in another office) read this
+        project's "Kickoff minutes", and "the Status note" read the status note AND "Supplier call notes". Trigrams
+        score "rival minutes" against "kickoff minutes" exactly as they score "pricing brief" against "WS02 Pricing.pdf"
+        (0.36 both), so no threshold separates them. `pickSources` decides on the WORDS instead: the titles are read
+        here, with their similarity for ordering, and the documents chosen are then read by id.
+      */
+      const chosen =
+        documentId !== null || latest || named === ''
+          ? null
+          : pickSources(
+              named,
+              (
+                await db.execute(`
+                  select document_id::text as id, coalesce(title, '') as title,
+                         extensions.similarity(lower(coalesce(title, '')), ${lit(named.toLowerCase())}) as s
+                    from public.documents
+                   where office_id = ${claimed} and ${inThisProject}
+                   order by s desc, created_at desc
+                   limit 200`)
+              ).rows.map((r) => ({
+                id: String(r.id),
+                title: String(r.title),
+                similarity: Number(r.s ?? 0),
+              })),
+            )
       const sources = (
-        await db.execute(
-          named === ''
-            ? `select title, connector, coalesce(content, '') as content
-                 from public.documents
-                where office_id = app.job_office(${lit(job.jobId)}::uuid)
-                  and project_id = ${lit(job.projectId)}::uuid
-                  and coalesce(content, '') <> ''
-                order by content_chars desc limit 4`
-            : `select title, connector, coalesce(content, '') as content
-                 from public.documents
-                where office_id = app.job_office(${lit(job.jobId)}::uuid)
-                  and project_id = ${lit(job.projectId)}::uuid
-                  and coalesce(content, '') <> ''
-                  and (title ilike ${lit(`%${named}%`)}
-                       or extensions.similarity(lower(title), ${lit(named.toLowerCase())}) > 0.3)
-                order by extensions.similarity(lower(title), ${lit(named.toLowerCase())}) desc
-                limit 2`,
-        )
+        chosen !== null && chosen.length === 0
+          ? { rows: [] as Record<string, unknown>[] }
+          : await db.execute(
+              documentId !== null
+                ? `select title, connector, coalesce(content, '') as content
+                     from public.documents
+                    where office_id = ${claimed} and ${inThisProject}
+                      and document_id = ${lit(documentId)}::uuid`
+                : latest
+                  ? `select title, connector, coalesce(content, '') as content
+                       from public.documents
+                      where office_id = ${claimed} and ${inThisProject}
+                      order by created_at desc limit 1`
+                  : chosen === null
+                    ? `select title, connector, coalesce(content, '') as content
+                         from public.documents
+                        where office_id = ${claimed} and ${inThisProject}
+                        order by content_chars desc limit 4`
+                    : `select title, connector, coalesce(content, '') as content
+                         from public.documents
+                        where office_id = ${claimed} and ${inThisProject}
+                          and document_id in (${chosen.map((id) => `${lit(id)}::uuid`).join(', ')})
+                        order by array_position(array[${chosen.map(lit).join(', ')}]::text[], document_id::text)`,
+            )
       ).rows.map(
         (r): Source => ({
           title: String(r.title),
@@ -313,9 +548,11 @@ export function extractTasksHandler(deps: ExtractTasksDeps): Handler {
 
       if (sources.length === 0) {
         return await say(
-          named === ''
-            ? 'There is nothing read in on this project yet, so there is nothing to pull tasks out of.'
-            : `I could not find anything here called “${named}”. If it is in a notebook or a ` +
+          documentId !== null
+            ? 'I could not find that document on this project, so nothing was added.'
+            : named === '' || latest
+              ? 'There is nothing read in on this project yet, so there is nothing to pull tasks out of.'
+              : `I could not find anything here called “${named}”, so nothing was added. If it is in a notebook or a ` +
                 'Drive folder we have not read yet, say so and I will bring it in first.',
         )
       }
@@ -344,21 +581,48 @@ export function extractTasksHandler(deps: ExtractTasksDeps): Handler {
         return {
           ...base,
           path: await spent(),
-          body: `I read ${from} and could not find anything in it that needs doing.`,
+          body: extractionReply({ from, found: 0, made: [], already: [], refused: [] }),
           shape: 'tasks_extracted',
-          facts: { tasks: [], from },
+          facts: { tasks: [], from, already: [], refused: [] },
+          acted: 0,
         } satisfies HandlerOutput
       }
 
       /*
-        And they are really created. A row per task, each reported, and a
-        failure named rather than silently dropped — `app.task_add` refuses a
-        duplicate title in the same project, which is a legitimate answer and
-        not an error.
+        THE SAME DOCUMENT TWICE ADDS NOTHING TWICE (ADR-0099).
+
+        `app.task_add` keeps one task per title per JOB (0592), which makes a retry safe and nothing else: asking again
+        is a new job, and every to-do was written a second time. A comment here used to say task_add refuses a duplicate
+        title in the project; it never did. So the project's open to-dos are read once, here, and a title already on the
+        project (any state but cancelled, from any earlier job or person) is reported as already there rather than
+        written again. This job's own rows are left out of that read, so a retry of THIS job still finds its rows through
+        task_add and reports them as the ones it added.
       */
-      const made: string[] = []
+      const onProject = new Set(
+        (
+          await db.execute(`
+            select lower(btrim(title)) as t from public.tasks
+             where office_id = app.job_office(${lit(job.jobId)}::uuid)
+               and project_id = ${lit(job.projectId)}::uuid
+               and state <> 'cancelled'
+               and satisfies_blocker is null
+               and job_id is distinct from ${lit(job.jobId)}::uuid`)
+        ).rows.map((r) => String(r.t ?? '')),
+      )
+
+      /*
+        And they are really created. A row per task through the one task writer (`app.task_add`, carrying this job so
+        `app.undo_tasks_from_job` can take the batch back), each reported from the row it returned, and a failure named
+        rather than silently dropped.
+      */
+      const made: Stored[] = []
+      const already: string[] = []
       const refused: string[] = []
       for (const task of found) {
+        if (onProject.has(task.title.trim().toLowerCase())) {
+          already.push(task.title)
+          continue
+        }
         const row = (
           await db
             .execute(`
@@ -377,15 +641,31 @@ export function extractTasksHandler(deps: ExtractTasksDeps): Handler {
             .catch((error: unknown) => ({
               rows: [{ r: { error: String((error as Error).message).slice(0, 120) } }],
             }))
-        ).rows[0] as { r?: { error?: string; id?: string } }
+        ).rows[0] as {
+          r?: { error?: string; id?: string; title?: string; due_on?: string | null } | string
+        }
+        const r = (typeof row.r === 'string' ? JSON.parse(row.r) : row.r) as
+          | { error?: string; id?: string; title?: string; due_on?: string | null }
+          | undefined
         /*
           `app.task_add` answers with `id`, not `task_id`. Read from the
           function rather than assumed: the first draft checked `task_id`,
           which is never present, so every task would have been created
           successfully and reported to Grant as refused.
+
+          What is said back is what the row holds (its title and its date), not what the model proposed.
         */
-        if (row.r?.id === undefined) refused.push(`${task.title} (${row.r?.error ?? 'refused'})`)
-        else made.push(task.title)
+        if (r?.id === undefined || r.id === null) {
+          refused.push(`${task.title} (${r?.error ?? 'refused'})`)
+        } else {
+          made.push({
+            id: String(r.id),
+            title: String(r.title ?? task.title),
+            detail: task.detail,
+            due_on:
+              r.due_on === null || r.due_on === undefined ? null : String(r.due_on).slice(0, 10),
+          })
+        }
       }
 
       /*
@@ -399,28 +679,23 @@ export function extractTasksHandler(deps: ExtractTasksDeps): Handler {
         await db
           .execute(`
             select app.undo_offer(app.job_office(${lit(job.jobId)}::uuid), 'tasks_extracted',
-              ${lit(`the ${String(made.length)} task(s) pulled out of ${from}`)},
+              ${lit(`the ${String(made.length)} to-do(s) pulled out of ${from}`)},
               jsonb_build_object('action', 'tasks_from_job',
                 'args', jsonb_build_object('p_job', ${lit(job.jobId)})),
               120)`)
           .catch(() => undefined)
       }
 
-      const body =
-        `I read ${from} and pulled out ${String(made.length)} ` +
-        `${made.length === 1 ? 'thing' : 'things'} that need doing:\n\n` +
-        made.map((t, i) => `${String(i + 1)}. ${t}`).join('\n') +
-        (refused.length === 0
-          ? ''
-          : `\n\nTwo of these I could not add: ${refused.slice(0, 3).join('; ')}.`) +
-        '\n\nThey are on the project now. Say so if any of them is wrong.'
-
+      /*
+        The facts are what was STORED (ADR-0099): `tasks` held what the model proposed, so a refused or repeated to-do
+        was recorded as extracted beside a sentence that said otherwise.
+      */
       return {
         ...base,
         path: await spent(),
-        body,
+        body: extractionReply({ from, found: found.length, made, already, refused }),
         shape: 'tasks_extracted',
-        facts: { tasks: found, from },
+        facts: { tasks: made, from, already, refused },
         acted: made.length,
       } satisfies HandlerOutput
     },
