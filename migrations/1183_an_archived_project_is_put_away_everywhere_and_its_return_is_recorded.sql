@@ -101,7 +101,8 @@ begin
   end if;
 
   -- 1. No office's My Tasks lists a to-do on an archived project, and every count agrees with its list.
-  for v_office in select o.office_id from public.offices o loop
+  -- Live offices only: app.require_office refuses a disabled office by design (production has some; the replica none).
+  for v_office in select o.office_id from public.offices o where o.disabled_at is null loop
     select count(*) into v_leaked
       from jsonb_array_elements(app.my_tasks(v_office, 'all', 100000)) j
       join public.tasks t on t.task_id = (j.value ->> 'id')::uuid
@@ -123,7 +124,9 @@ begin
   end if;
 
   -- 3. A list of values that are not ids is answered with the sentence, not an error, and nothing is saved.
-  select p.office_id, p.slug into v_office, v_slug from public.projects p order by p.created_at limit 1;
+  select p.office_id, p.slug into v_office, v_slug
+    from public.projects p join public.offices o on o.office_id = p.office_id and o.disabled_at is null
+   order by p.created_at limit 1;
   if v_slug is not null then
     v_answer := app.hq_document_order_set(v_office, v_slug, '["not-an-id", 42, null, {"x": 1}]'::jsonb);
     if v_answer ->> 'error' is distinct from 'none of those documents are on this project' then
