@@ -392,6 +392,22 @@ export const EXTENDED: readonly Proof[] = [
     48,
     'the Google connection backfill states only what the evidence shows',
   ),
+  // Capability coverage, Projects and Documents gaps (1183, ADR-0098).
+  p(
+    'heavy-project-archive',
+    18,
+    'a project holding 250 documents, 50 links and 220 to-dos archives and unarchives in bounded time with every row intact; its Docs stay readable and searchable, it leaves the project list, waiting-on-you, the team list and My Tasks, Activity records both ways, another office is untouched',
+  ),
+  p(
+    'bulk-operations',
+    12,
+    'the bulk operations the office offers, at size: 200 to-dos marked done and given one write per row with foreign rows refused in place, 200 files dropped as 200 documents, 250 documents reordered in one call (non-ids skipped), a heavy project purged in one call',
+  ),
+  p(
+    'file-edges',
+    13,
+    'a dropped file at its edges: empty refused with no row, half a row impossible, hostile names stored and shown exactly, malformed files filed but not indexed, 8 MiB filed, text indexing bounded, nothing crosses offices',
+  ),
 
   // ---- channels and the Sample ---------------------------------------------------------------------------------------
   p('slack-oauth', 17, 'Slack install: the callback binds a workspace to one office'),

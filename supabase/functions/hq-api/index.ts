@@ -63,8 +63,9 @@ import { authorizeUrl, revokeToken } from './oauth.ts'
 import { supabaseObjectStore } from './object-store.ts'
 import { discardOriginals, gatherOriginals, planOriginals, writeOriginals } from './originals.ts'
 import { SET_LIMITS } from './parts.ts'
-// The storage policy (#468): the type, extension and contents of an upload, checked before it is stored. Uploaded beside this file.
-import { checkUpload } from './policy.ts'
+// The storage policy (#468): what an upload must be before it is stored (not empty, under the limits, a name that can be a
+// title). Any type is accepted (the owner's decision, 15 October 2026). Uploaded beside this file.
+import { checkUpload, decodeUpload, uploadName, uploadSizeRefusal } from './policy.ts'
 import {
   driveProvider,
   type Failure,
@@ -3193,6 +3194,11 @@ const answer = async (request: Request): Promise<Response> => {
       // An empty list of panels is a RESET (ADR-0021) and, with p_expected_rev, a compare-and-swap reset: it is present, not missing.
       if (actionName === 'dashboard_layout_set' && k === 'p_panels' && Array.isArray(args[k]))
         return false
+      // An empty file and a blank name are refused by the upload itself, in words a person can act on ("that file is
+      // empty"), not as a missing argument: Team HQ sends a 0-byte file as an empty payload.
+      if (actionName === 'document_upload' && (k === 'p_base64' || k === 'p_name')) {
+        if (typeof args[k] === 'string') return false
+      }
       return args[k] === undefined || args[k] === null || String(args[k]).trim() === ''
     })
     if (missing.length > 0) {
@@ -3600,11 +3606,17 @@ const answer = async (request: Request): Promise<Response> => {
         return json({ error: 'I cannot tell who is adding this, so it was not stored.' }, 403)
       }
       const projectId = String(args.p_project_id ?? '')
-      const name = String(args.p_name ?? '').trim()
+      /*
+        The name is a title, not a path (policy.ts, uploadName): kept as written, without the characters that cannot be
+        stored or that disguise a name (a NUL failed the row AFTER the bytes were stored; ADR-0098), cut at whole
+        characters. The stored path never uses it, beyond a scrubbed extension.
+      */
+      const named = uploadName(String(args.p_name ?? ''))
       const mime = String(args.p_mime ?? '').trim() || 'application/octet-stream'
       const b64 = String(args.p_base64 ?? '')
       if (!/^[0-9a-f-]{36}$/i.test(projectId)) return json({ error: 'which project?' }, 400)
-      if (name === '') return json({ error: 'the file needs a name' }, 400)
+      if (!named.ok) return json({ error: named.reason }, 400)
+      const name = named.title
       if (kind === 'harness') {
         // A test member decides only test traffic (0614/0618); adding material to a REAL project is not that.
         const shown = await fetch(
@@ -3641,32 +3653,17 @@ const answer = async (request: Request): Promise<Response> => {
         would refuse files that fit.
 
         `atob` and `Uint8Array`, never `Buffer`: edge functions run in Deno and
-        CLAUDE.md records being bitten by that three times.
+        CLAUDE.md records being bitten by that three times (policy.ts, decodeUpload).
       */
-      let bytes: Uint8Array
-      try {
-        const raw = atob(b64.includes(',') ? (b64.split(',')[1] ?? '') : b64)
-        bytes = new Uint8Array(raw.length)
-        for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i)
-      } catch {
-        return json({ error: 'that file could not be read' }, 400)
-      }
-      if (bytes.byteLength === 0) return json({ error: 'that file is empty' }, 400)
-      const LIMIT = 8 * 1024 * 1024
-      if (bytes.byteLength > LIMIT) {
-        return json(
-          {
-            error:
-              `that file is ${String(Math.round(bytes.byteLength / 1024 / 1024))} MB and the limit ` +
-              'here is 8 MB. Attach it to a source the office can read instead — Drive or Notion.',
-          },
-          400,
-        )
-      }
+      const bytes = decodeUpload(b64)
+      if (bytes === null) return json({ error: 'that file could not be read' }, 400)
+      // Empty, and over the gateway's 8 MB, each as a sentence with the real (decoded) size, rounded up (policy.ts).
+      const tooBig = uploadSizeRefusal(bytes.byteLength)
+      if (tooBig !== null) return json({ error: tooBig }, 400)
       /*
-        The storage policy (#468). The type the browser declares is a claim: the name's extension must agree with it, the
-        bytes must start the way that type starts, and the type must be one this office takes. A file refused here is
-        never stored, so nothing is left in the bucket that no record points at.
+        The storage policy (#468, #469): any type is stored as it arrived (the owner's decision, 15 October 2026); the
+        object limit and the empty file are the refusals. A file refused here is never stored, so nothing is left in the
+        bucket that no record points at.
       */
       const verdict = checkUpload({ name, mime, bytes })
       if (!verdict.ok) {
@@ -3680,13 +3677,28 @@ const answer = async (request: Request): Promise<Response> => {
         collide, and a fresh uuid as the name because a dropped file has no
         remote id to be stable against. Every segment is scrubbed — a filename
         arrives from a desktop and `..` reaching the storage API is a traversal.
+        The extension is the scrubbed one uploadName took from the last segment.
       */
-      const dot = name.lastIndexOf('.')
-      const ext = (dot > 0 ? name.slice(dot + 1) : '')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '')
-        .slice(0, 8)
+      const ext = named.ext
       const path = `${target.projectId}/upload/${crypto.randomUUID()}${ext === '' ? '' : `.${ext}`}`
+      /*
+        Taking the object back when the row is not written (ADR-0098). The bytes go to storage first and the row second, so
+        a row that fails or is refused used to leave an object nothing points at, which no sweep looks for. It is
+        removed here, and the reply says whether that worked; a remove that fails is logged with the path so it can be
+        found. A missing object counts as gone.
+      */
+      const unstore = async (): Promise<boolean> => {
+        const gone = await fetch(`${DB_URL}/storage/v1/object/files/${path}`, {
+          method: 'DELETE',
+          headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
+        }).catch(() => null)
+        const ok = gone !== null && (gone.ok || gone.status === 404)
+        if (!ok)
+          console.error(
+            `hq-api document_upload: ${path} is stored with no row and could not be removed`,
+          )
+        return ok
+      }
 
       const put = await fetch(`${DB_URL}/storage/v1/object/files/${path}`, {
         method: 'POST',
@@ -3713,7 +3725,8 @@ const answer = async (request: Request): Promise<Response> => {
         body: JSON.stringify({
           p_office: office,
           p_project_id: projectId,
-          p_title: name.slice(0, 200),
+          // Already cut at 200 whole characters (uploadName); slicing UTF-16 here could split an emoji in two.
+          p_title: name,
           p_storage_path: path,
           p_mime_type: mime,
           p_byte_size: bytes.byteLength,
@@ -3735,14 +3748,36 @@ const answer = async (request: Request): Promise<Response> => {
           The object is stored and the row is not, which is the one state worth
           naming rather than hiding: the bytes are paid for and nothing points
           at them. The retention pass cannot see it either, because that one is
-          about the build bucket. Logged with the path so it can be found.
+          about the build bucket. So it is taken back (ADR-0098), and the reply says
+          whether it was.
         */
         console.error(
           `hq-api document_upload: stored ${path} but the row failed (${String(recorded.status)})`,
         )
-        return json({ error: 'the file was stored but could not be filed' }, 502)
+        const removed = await unstore()
+        return json(
+          {
+            error: removed
+              ? 'the file could not be filed, so it was not kept. Try again.'
+              : 'the file was stored but could not be filed',
+          },
+          502,
+        )
       }
-      const filed = (await recorded.json()) as Record<string, unknown>
+      const filed = (await recorded.json().catch(() => ({}))) as Record<string, unknown>
+      /*
+        A refusal comes back as a 200 with `error` in the body (record_file_document answers in sentences). It used to be
+        passed on as a success with the error inside it and the object left in storage. It is a refusal: the object is
+        taken back and the sentence is the reply (ADR-0098).
+      */
+      if (typeof filed.document_id !== 'string') {
+        const why = typeof filed.error === 'string' ? filed.error : 'the file could not be filed'
+        const removed = await unstore()
+        return json(
+          { error: removed ? `${why}, so the file was not kept` : `${why}; the file was stored` },
+          removed ? 409 : 502,
+        )
+      }
       /*
         A text file is READ here, because here is the only moment the bytes are in hand (#408). Stored with no text, a
         document can never be found by what it says, and the office told a person it had no budget while holding one.
