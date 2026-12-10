@@ -1,3 +1,27 @@
+> ## 2026-12-10 (night) - every "not proven" capability is built and proven (0.234.0)
+>
+> Grant asked for the capability list's reds to be turned green. Four pieces, each with replica proofs shown able to fail:
+> - **Archive and bulk (ADR-0098, migration 1183):** a project with 250 documents and 220 to-dos archives and comes back
+>   whole; My Tasks counts drop an archived project (the list already did, 1158); activity records the return; the Docs
+>   reorder skips a value that is not an id. "Bulk" in this product is Mark done / Give to per row, several uploads, one
+>   reorder and purge, all proven at 200+ rows. Proofs heavy-project-archive, bulk-operations.
+> - **Bad files (ADR-0098):** empty, oversized, hostile names (control and direction characters, NUL, dots in folders),
+>   type mismatches and a stored file whose row fails are each refused with a reason or cleaned up; Team HQ now sends the
+>   file type. Proof file-edges plus tests/gateway/document-upload-edges.test.ts. Not proven: the platform's request-size
+>   limit near 8 MiB (needs a deployed upload) and storage itself (the replica has none).
+> - **Pulling to-dos out of a document (ADR-0099, migration 1184):** asks the dial, adds nothing twice, says only what was
+>   stored, reads the document the Extract button names. Proof task-extract; live script scripts/live/extract-tasks-test-office.ts.
+> - **Specialists disagreeing or doing poor work (ADR-0100):** poor answers are named and left out; a disagreement is said
+>   with who said what; a bad drawn-together answer is replaced by the answers verbatim. Proof specialist-answers. The
+>   detectors match wording, so an oddly worded disagreement can be missed with a real model.
+> - **MCP tools/call (#519, ADR-0101, migrations 1186 and 1187):** a plan can call one switched-on tool of its office's own
+>   registered server after a yes to the exact arguments. hq-api actions only (connector_credential_set,
+>   connector_tool_switch, connector_refresh); no page control yet. Proof plan-mcp-519; live script
+>   scripts/live/mcp-call-test-office.ts against the office's own MCP server. 1187 also closed a leak: one office's
+>   capability list showed another office's MCP capabilities.
+> - Pre-existing and unrelated: `npm run check:office-raw-sql` was already red on 0.233.0 (78 unscoped against a baseline
+>   of 66: src/handlers/instruction.ts and src/providers/router.ts). It is not in the release list; worth converting.
+>
 > ## 2026-12-09 (evening) - Google reconnected; the office clock follows the device (0.225.0)
 >
 > - **Google is reconnected** (Grant, about 18:58 UTC; the vault's `google.refresh_token` was renewed then). Whether the
