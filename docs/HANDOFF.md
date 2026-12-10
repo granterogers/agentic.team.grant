@@ -7,6 +7,16 @@
 >   person's page sends its system time zone once per zone per browser; the office keeps it unless
 >   `offices.timezone_follows_device` is false (nothing sets that yet). The operator's office also moves the deployment's
 >   `grant.timezone` (the morning briefing and the daily series). The greeting reads the device clock.
+> - **Google works live (read 10 December):** since the reconnect the worker read 39 new mail headers and refreshed 6
+>   calendar events (last sync 14:45 UTC), 20 calendar-task runs and 94 Drive watches completed; Google Calendar's
+>   connection health reads ok; the grant holds drive.file. The weekly off-project copy to Drive next runs about
+>   14 December 22:10 UTC (its 7 December run predates the reconnect). `verify:google-live` (read-only on Google, but
+>   classed production-heavy) was declined by the session's safety classifier and is not run.
+> - **#519, calendar half (0.226.0, migration 1177, worker v1210, ADR-0094):** `calendar.write` is a plan executor.
+>   The event is structured on the plan step and validated in code against the office zone; it writes one new event to
+>   the office's own primary calendar, always asks first, sends no invitations (`sendUpdates=none`), is idempotent by a
+>   private tag and never edits or deletes. A plan needs two steps, so an event-only request still goes the old way. The
+>   MCP `tools/call` half of #519 stays refused until a real MCP server is wanted.
 > - **Grant set aside the machine-key rotation (#512)** for now ("You can ignore number 3"). The procedure stays ready.
 > - **Still waiting on Grant:** the Slack console visit (#213, #410), then one composed request in Slack (#287). A
 >   co-working prompt for it was given in conversation.
