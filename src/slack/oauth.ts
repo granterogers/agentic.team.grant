@@ -93,6 +93,12 @@ export async function exchangeCode(
     typeof team.name !== 'string' ||
     typeof authed.id !== 'string'
   ) {
+    // Slack's error CODE only (invalid_code, bad_redirect_uri, invalid_scope...), never the code, the secret or a token.
+    const said =
+      typeof body.error === 'string' && /^[a-z_]{1,60}$/.test(body.error)
+        ? body.error
+        : 'not a bot install'
+    console.log(`slack-oauth: oauth.v2.access refused: ${said}`)
     return { ok: false }
   }
   return {
@@ -184,6 +190,12 @@ export async function handleCallback(request: Request, deps: CallbackDeps): Prom
     p_bot_token: got.token,
   })) as { ok?: boolean } | null
   if (said === null) return back(deps.siteUrl, 'failed')
+  if (said.ok !== true) {
+    const why = (said as { error?: unknown }).error
+    console.log(
+      `slack-oauth: the office refused the install: ${typeof why === 'string' && /^[a-z_]{1,40}$/.test(why) ? why : 'refused'}`,
+    )
+  }
   return back(deps.siteUrl, said.ok === true ? 'connected' : 'refused')
 }
 

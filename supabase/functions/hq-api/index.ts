@@ -1347,6 +1347,15 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
   // A person installing Slack into their OWN workspace (ADR-0065, 0891). Both are handled in the gateway's own branch below
   // (the link is composed here; the bot token is revoked here), so `fn` names the database half. Not in SERVICE_MAY.
   slack_link_begin: { fn: 'slack_link_begin', office: true, required: [] },
+  // 1179: the office owner reconnects the deployment's own Slack app through Slack's consent screen ("Add to Slack").
+  slack_reconnect_begin: { fn: 'slack_reconnect_begin', office: true, required: [], by: 'p_by' },
+  // 1179: the signing secret alone, for when it was regenerated at Slack (OAuth never carries it).
+  set_slack_signing_secret: {
+    fn: 'hq_set_slack_signing_secret',
+    office: true,
+    required: ['p_signing_secret'],
+    by: 'p_by',
+  },
   slack_link_disconnect: { fn: 'slack_link_disconnect', office: true, required: [] },
   // `by`: connecting a Notion database is the yes to writing into it, and only a person's connecting counts (0641).
   attach: {
@@ -2476,6 +2485,8 @@ const OPERATOR_ONLY: ReadonlySet<string> = new Set([
   'set_notion_token',
   'set_google_credentials',
   'set_slack_credentials',
+  'set_slack_signing_secret',
+  'slack_reconnect_begin',
   'forget_google',
   'disconnect',
   'vikunja_connect',
@@ -3189,6 +3200,53 @@ const answer = async (request: Request): Promise<Response> => {
     }
 
     /*
+      A PASTED BOT TOKEN IS ASKED OF SLACK BEFORE IT IS STORED (1179's release). Grant's reconnect of 10 December came back
+      "no bot token among those" for values his password manager had changed, and a revoked token would have been stored
+      as if it worked. Slack's auth.test answers which: the error CODE is logged and said (token_revoked, invalid_auth,
+      account_inactive), the token never is. Slack not answering is not a refusal: the database's own checks still run.
+    */
+    if (actionName === 'set_slack_credentials') {
+      const clean = (v: unknown): string => String(v ?? '').replace(/[\s ​-‏﻿]/g, '')
+      const a = clean(args.p_bot_token)
+      const b = clean(args.p_signing_secret)
+      const token = /^xoxb-/i.test(a) ? a : /^xoxb-/i.test(b) ? b : ''
+      if (token !== '') {
+        const asked = (await fetch('https://slack.com/api/auth.test', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then((r) => r.json())
+          .catch(() => null)) as { ok?: boolean; error?: string } | null
+        const code =
+          asked === null
+            ? 'unreachable'
+            : asked.ok === true
+              ? 'ok'
+              : String(asked.error ?? 'unknown')
+        console.log(`set_slack_credentials: Slack auth.test said ${code}`)
+        const said: Record<string, string> = {
+          token_revoked:
+            'Slack says this bot token has been revoked (token_revoked). If the app was reinstalled straight after revoking its tokens, wait a few minutes, reinstall it once more and use the new token, or use Add to Slack.',
+          invalid_auth:
+            'Slack does not recognise this bot token (invalid_auth). Copy it again from OAuth & Permissions, or use Add to Slack.',
+          not_authed:
+            'Slack did not receive a token (not_authed). Copy it again, or use Add to Slack.',
+          account_inactive:
+            "Slack says the bot's account is inactive (account_inactive): the app was uninstalled or its token revoked. Reinstall it, or use Add to Slack.",
+        }
+        if (code !== 'ok' && code !== 'unreachable') {
+          return json({
+            action: actionName,
+            result: {
+              error: said[code] ?? `Slack refused this bot token (${code}).`,
+              reason: code,
+            },
+          })
+        }
+      }
+    }
+
+    /*
       A MACHINE CHANGES ONLY TEST PROJECTS (review R2-2, R2-3, 0638).
 
       These four are on SERVICE_MAY because suites and tooling need them, but none of them asks whose project it is:
@@ -3755,10 +3813,24 @@ const answer = async (request: Request): Promise<Response> => {
       DISCONNECT: the database retired everything and handed back the bot token, once, so it can be revoked at Slack. The
       token is used for that one call and is not in the reply, a log line or an error message.
     */
-    if (actionName === 'slack_link_begin' || actionName === 'slack_link_disconnect') {
+    if (
+      actionName === 'slack_link_begin' ||
+      actionName === 'slack_reconnect_begin' ||
+      actionName === 'slack_link_disconnect'
+    ) {
       const said = (await done.json().catch(() => null)) as Record<string, unknown> | null
       if (said === null) return json({ error: 'the action failed' }, 502)
-      if (actionName === 'slack_link_begin') {
+      // The owner's reconnect (1179) composes the same link: same app, same callback, a state minted for the operator's office.
+      if (actionName === 'slack_link_begin' || actionName === 'slack_reconnect_begin') {
+        if (said.ok !== true && actionName === 'slack_reconnect_begin') {
+          // The page shows `error`, so the reconnect's refusal carries its sentence there and its code as the reason.
+          const sentence =
+            typeof said.message === 'string' ? said.message : String(said.error ?? 'refused')
+          return json({
+            action: actionName,
+            result: { ok: false, error: sentence, reason: said.error ?? null },
+          })
+        }
         if (said.ok !== true) return json({ action: actionName, result: said })
         const settings = await fetch(`${DB_URL}/rest/v1/rpc/slack_link_client`, {
           method: 'POST',

@@ -6862,33 +6862,77 @@ function slackSetupPanel(broken = false) {
   const slack = (config.SETUP ?? {}).slack ?? {}
   const missing = slack.ready === false
   const lead = missing
-    ? `${slack.why_off ? String(slack.why_off) : 'Slack is not connected.'} Reinstall the app at Slack, then paste the two values it gives you.`
+    ? `${slack.why_off ? String(slack.why_off) : 'Slack is not connected.'} Reconnect it through Slack.`
     : broken
-      ? 'Slack needs reconnecting. Reinstall the app at Slack, then paste the two values it gives you.'
-      : 'Reinstalled the Slack app or regenerated its signing secret? Paste the new values here and they take effect at once.'
+      ? 'Slack needs reconnecting. Reconnect it through Slack: nothing to copy.'
+      : 'Reconnect Slack through Slack itself, for a new bot token. Nothing to copy.'
   const appSettings = /^A[A-Z0-9]{6,}$/.test(String(slack.app_id ?? ''))
     ? `https://api.slack.com/apps/${String(slack.app_id)}`
     : 'https://api.slack.com/apps'
-  const form = `<div class="st-form" data-saidwrap>
-    <p class="st-desc" style="margin:0">${esc(lead)} The bot token is on the app's OAuth &amp; Permissions page; the signing
-      secret is under Basic Information, App Credentials. It does not matter which box each goes in.</p>
+  /*
+    A secret box no password manager takes for a password (1179's release). Grant's Keeper filled the old type="password"
+    boxes when he pressed the button, and the office received two values that were neither. So: a TEXT input masked by
+    CSS (a Show button unmasks it), no name, autocomplete off, and every manager's own "leave this alone" attribute.
+  */
+  const secretBox = (attr, label, placeholder) => `<label class="st-field"><span>${esc(label)}</span>
+        <input class="st-input st-secret" ${attr} type="text" autocomplete="off" autocorrect="off" autocapitalize="off"
+               spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+               data-keeper-ignore="true" placeholder="${esc(placeholder)}" aria-label="${esc(label)}"></label>`
+  const show = ui.button({ label: 'Show', tone: 'quiet', a: { 'data-sl-show': true, 'aria-pressed': 'false' } })
+  const form = `<div class="st-form" data-saidwrap data-slack-reconnect>
+    <p class="st-desc" style="margin:0">${esc(lead)}</p>
+    <div class="st-ctl" style="justify-content:flex-start">
+      ${ui.button({ label: 'Add to Slack', tone: 'primary', a: { 'data-slack-oauth': true } })}
+      <span class="st-said" data-said role="status" aria-live="polite"></span>
+    </div>
+    <p class="st-desc" style="margin:0">Opens Slack. Choose the workspace the app is installed in and press Allow; the new
+      bot token is stored for you and never shown.</p>
+  </div>
+  <div class="st-form" data-saidwrap>
+    <p class="st-desc" style="margin:0">Regenerated the signing secret? Paste it once here (Basic Information, App
+      Credentials, Signing Secret). Slack never sends it through Add to Slack.</p>
     <div class="st-formrow">
-      <label class="st-field"><span>Bot user OAuth token (starts xoxb-)</span>
-        <input class="st-input" data-sl-bot type="password" autocomplete="off" placeholder="xoxb-…"
-               aria-label="Slack bot user OAuth token"></label>
-      <label class="st-field"><span>Signing secret</span>
-        <input class="st-input" data-sl-sig type="password" autocomplete="off" placeholder="32 characters"
-               aria-label="Slack signing secret"></label>
+      ${secretBox('data-sl-sigonly', 'Signing secret', '32 characters, 0-9 and a-f')}
+    </div>
+    <div class="st-ctl" style="justify-content:flex-start">
+      ${ui.button({ label: 'Save signing secret', a: { 'data-save-slack-sig': true } })}
+      ${show}
+      <span class="st-said" data-said role="status" aria-live="polite"></span>
+    </div>
+  </div>
+  <details class="st-replace" data-slack-paste><summary>Paste a bot token instead</summary>
+  <div class="st-form" data-saidwrap>
+    <p class="st-desc" style="margin:0">The bot token is on the app's OAuth &amp; Permissions page; the signing secret is
+      under Basic Information, App Credentials. It does not matter which box each goes in. Slack is asked whether the token
+      works before it is stored.</p>
+    <div class="st-formrow">
+      ${secretBox('data-sl-bot', 'Bot user OAuth token (starts xoxb-)', 'xoxb-…')}
+      ${secretBox('data-sl-sig', 'Signing secret', '32 characters')}
     </div>
     <div class="st-ctl" style="justify-content:flex-start">
       ${ui.button({ label: 'Open Slack app settings', tone: 'quiet', href: appSettings })}
-      ${ui.button({ label: 'Reconnect Slack', tone: 'primary', a: { 'data-save-slack': true } })}
+      ${ui.button({ label: 'Reconnect Slack', a: { 'data-save-slack': true } })}
+      ${show}
       <span class="st-said" data-said role="status" aria-live="polite"></span>
     </div>
-  </div>`
+  </div>
+  </details>`
   if (missing || broken) return form
-  return `<details class="st-replace" data-slack-replace><summary>Replace Slack's bot token and signing secret</summary>${form}</details>`
+  return `<details class="st-replace" data-slack-replace><summary>Reconnect Slack or replace its signing secret</summary>${form}</details>`
 }
+
+/*
+  What a box holds, said by its KIND and LENGTH only (1179's release): never a character of it, because what a password
+  manager put there may be a password. Enough to see that the box does not hold what was pasted.
+*/
+function slackShape(v) {
+  if (v === '') return 'is empty'
+  if (/^xoxb-/i.test(v)) return `holds a bot token (${v.length} characters)`
+  if (/^xox[pae]/i.test(v) || /^xapp-/i.test(v)) return `holds a Slack token of another kind (${v.length} characters)`
+  if (/^[0-9a-f]{32}$/i.test(v)) return 'holds a signing secret (32 characters)'
+  return `holds ${v.length} characters that are neither a bot token nor a signing secret`
+}
+const slackClean = (v) => String(v ?? '').replace(/[\s ​-‏﻿]/g, '')
 
 /** One connection: logo, words, state, next step. `detail` is shown when it adds something. */
 /*
@@ -8847,7 +8891,59 @@ function settingsSheet() {
       const fold = form.querySelector('[data-slack-replace]')
       if (fold instanceof HTMLDetailsElement) fold.open = true
       form.scrollIntoView({ behavior: wantsMotion() ? 'smooth' : 'auto', block: 'start' })
-      form.querySelector('[data-sl-bot]')?.focus({ preventScroll: true })
+      form.querySelector('[data-slack-oauth]')?.focus({ preventScroll: true })
+    })
+  }
+
+  // Add to Slack (1179): a one-time link to Slack's own consent screen for the deployment's app. Slack sends the browser back.
+  for (const b of v.querySelectorAll('[data-slack-oauth]')) {
+    b.addEventListener('click', async () => {
+      let outcome = null
+      const done = await attempt(
+        b,
+        'Opening Slack…',
+        async () => {
+          outcome = await act('slack_reconnect_begin', {})
+          return outcome
+        },
+        '',
+      )
+      if (!done) return
+      if (outcome?.ok !== true || typeof outcome?.url !== 'string' || !outcome.url.startsWith('https://slack.com/')) {
+        say(b, String(outcome?.message ?? 'Could not start. Try again in a moment.'), 'warn')
+        return
+      }
+      location.assign(outcome.url)
+    })
+  }
+
+  // Show / Hide what the secret boxes in the same panel hold.
+  for (const b of v.querySelectorAll('[data-sl-show]')) {
+    b.addEventListener('click', () => {
+      const wrap = b.closest('[data-saidwrap]')
+      const shown = b.getAttribute('aria-pressed') !== 'true'
+      for (const box of wrap?.querySelectorAll('.st-secret') ?? []) box.classList.toggle('st-shown', shown)
+      b.setAttribute('aria-pressed', String(shown))
+      b.textContent = shown ? 'Hide' : 'Show'
+    })
+  }
+
+  // The signing secret alone (1179). Checked here by shape first, then by the office; kept in the box unless it was stored.
+  for (const b of v.querySelectorAll('[data-save-slack-sig]')) {
+    b.addEventListener('click', async () => {
+      const box = b.closest('[data-saidwrap]')?.querySelector('[data-sl-sigonly]')
+      const sig = slackClean(box?.value)
+      if (!/^[0-9a-f]{32}$/i.test(sig)) {
+        say(b, `The signing secret is 32 characters of 0-9 and a-f; the box ${slackShape(sig)}.`, 'warn')
+        return
+      }
+      const done = await attempt(
+        b,
+        'Saving…',
+        async () => await act('set_slack_signing_secret', { p_signing_secret: sig }),
+        'Saved. Slack messages are checked against it from now on.',
+      )
+      if (done && box) box.value = ''
     })
   }
 
@@ -8856,10 +8952,25 @@ function settingsSheet() {
       const wrap = b.closest('[data-saidwrap]')
       const botBox = wrap?.querySelector('[data-sl-bot]')
       const sigBox = wrap?.querySelector('[data-sl-sig]')
-      const bot = String(botBox?.value ?? '').trim()
-      const sig = String(sigBox?.value ?? '').trim()
-      if (bot === '' || sig === '') {
+      // Read at the press, cleaned of anything invisible, and sorted by shape whichever box each is in (1179's release).
+      const one = slackClean(botBox?.value)
+      const two = slackClean(sigBox?.value)
+      if (one === '' || two === '') {
         say(b, 'Both values are needed — reinstalling gives you both.', 'warn')
+        return
+      }
+      const bot = /^xoxb-/i.test(one) ? one : /^xoxb-/i.test(two) ? two : ''
+      const sig = bot === one ? two : one
+      if (bot === '') {
+        say(
+          b,
+          `Neither box holds a bot token (it starts xoxb-): the first ${slackShape(one)}, the second ${slackShape(two)}. If that is not what you pasted, a password manager may have filled them; press Show to look.`,
+          'warn',
+        )
+        return
+      }
+      if (!/^[0-9a-f]{32}$/i.test(sig)) {
+        say(b, `The signing secret is 32 characters of 0-9 and a-f; the other box ${slackShape(sig)}.`, 'warn')
         return
       }
       const done = await attempt(
@@ -8869,15 +8980,14 @@ function settingsSheet() {
         'Slack is back. The office can post and verify again.',
       )
       /*
-        Cleared whatever happened, exactly as the Google secret is.
-
-        On success both are in the vault and these copies are redundant; on
-        failure the commonest cause is the two boxes swapped, and leaving a
-        wrong credential in a password field is how it gets submitted twice.
+        Cleared only once both are in the vault (1179's release). Clearing on a
+        failure made the owner paste again into boxes a password manager then
+        refilled, which is how a good pair was refused three times running.
       */
+      if (!done) return
       if (botBox) botBox.value = ''
       if (sigBox) sigBox.value = ''
-      if (done) await afterWrite()
+      await afterWrite()
     })
   }
 

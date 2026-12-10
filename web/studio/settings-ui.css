@@ -1596,6 +1596,19 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/*
+  Secret boxes are TEXT inputs masked by CSS, so no password manager takes them for a password field and fills them
+  (1179's release). Show (aria-pressed) adds .st-shown to unmask them.
+*/
+#settings .st-secret:not(.st-shown) {
+  -webkit-text-security: disc;
+  font-family: var(--st-mono, ui-monospace, monospace);
+}
+#settings .st-secret.st-shown { font-family: var(--st-mono, ui-monospace, monospace); }
+#settings .st-secret:placeholder-shown { font-family: inherit; }
+/* Show sits beside the save button at the same 44px height, so the row reads as one line of controls. */
+#settings .st-ctl:has([data-sl-show]) .st-btn { min-height: 44px; }
+#settings [data-sl-show] { min-width: 64px; }
 #settings .st-caseact {
   display: flex;
   flex-wrap: wrap;

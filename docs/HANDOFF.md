@@ -106,8 +106,11 @@
 >    - This also unblocks the weekly off-project backup (#510).
 > 2. **Slack (#213, #410).** Done at Slack on 10 December: signing secret regenerated, redirect added, tokens revoked and
 >    the app reinstalled, Client ID stored by 1178. Left for Grant:
->    - paste the new bot token and signing secret into https://ai-team-hq.vercel.app/settings/channels → Reconnect Slack
->      (0.227.0 always shows the form to the office owner; before it, the stale stored values hid it, ADR-0095);
+>    - https://ai-team-hq.vercel.app/settings/channels → Slack row → Reconnect → **Add to Slack** → Allow. The callback
+>      stores the new bot token (0.229.0, migration 1179, ADR-0096); nothing is pasted. Then paste the signing secret once
+>      into the Signing secret box → Save signing secret. The old two-box paste is still there under "Paste a bot token
+>      instead", but its boxes no longer look like password fields to Keeper and it says what each box held by kind and
+>      length when it refuses;
 >    - activate public distribution;
 >    - DM the bot a test message. Inbound signatures are checked against the vault's current secret when the deployed
 >      copy is stale, so no redeploy is needed. Running `deploy:slack` afterwards refreshes the copy.

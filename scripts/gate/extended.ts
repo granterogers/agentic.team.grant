@@ -319,6 +319,11 @@ export const EXTENDED: readonly Proof[] = [
     "a Slack signing secret rotated from the Reconnect Slack form is accepted at once: with the endpoint's deployed copy stale, a request signed with the vault's current secret is accepted through public.slack_signature_ok and one signed with the old copy still is; neither, all zeros, an hour-old timestamp, a malformed timestamp and an unknown version are refused; a tampered body and an empty vault sign nothing; only the service role may ask; slack.client_id is held and never overwritten on re-apply; red without 1178",
   ),
   p(
+    'slack-reconnect-1179',
+    28,
+    "the office owner reconnects the deployment's Slack app through Slack's consent screen: through the REAL slack-oauth callback a state minted for the operator's office stores the new bot token in the vault, re-enables the credentials row and teaches the workspace its bot user, with the token in no redirect; a replay, a forged state, an expired state, another workspace and another app change nothing; begin refuses a person's office, someone who is not the office's person and a missing Client ID; a person's state still installs their own workspace (0891 unchanged); the signing secret alone is stored cleaned and refused empty, as a token, the wrong length and non-hex, each with its reason, and only by the office's person; only the service role may call the doors; red without 1179",
+  ),
+  p(
     'removed-todo-375',
     10,
     'a to-do removed through the real writer is not in the project’s list, a finished one still is as done and an open one still is, putting it back lists it again and the row is never deleted; 1097’s reader is shown listing it again (sabotage control) (#375 item 6)',
