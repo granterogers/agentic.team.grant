@@ -1363,6 +1363,11 @@ async function runUploads() {
         await act('document_upload', {
           p_project_id: ctx.projects().find((x) => x.slug === u.project)?.id,
           p_name: u.file.name,
+          /*
+            The type the browser read from the file, as the classic page sends it. Without it every file added here
+            was stored as application/octet-stream, so a PDF or a picture never got its preview or thumbnail (ADR-0098).
+          */
+          p_mime: u.file.type || 'application/octet-stream',
           p_base64: base64,
         })
         u.state = 'added'

@@ -61,7 +61,7 @@ const DOMAINS: ReadonlyArray<{
     domain: 'Projects',
     suites: ['identity', 'references', 'connections', 'settings', 'portfolio'],
     verdict: 'Partial',
-    gap: 'The create / near-duplicate / rename / archive arc is now proven end to end in verify:identity (#224), and it found a real defect: hq_rename_project let two live projects answer to one name while hq_create_project refused exactly that. Fixed in 0365. Renaming a REAL project makes it permanently undeletable, because the rename enqueues a job and a job can never be removed, so the whole arc runs inside a rollback. What is still uncovered: bulk operations, and what happens to a project holding many documents when it is archived.',
+    gap: 'The create / near-duplicate / rename / archive arc is now proven end to end in verify:identity (#224), and it found a real defect: hq_rename_project let two live projects answer to one name while hq_create_project refused exactly that. Fixed in 0365. Renaming a REAL project makes it permanently undeletable, because the rename enqueues a job and a job can never be removed, so the whole arc runs inside a rollback. Archiving a project holding 250 documents, 50 links and 220 to-dos, and every bulk operation the office offers (several to-dos marked done or given at once, several files dropped at once, a whole Docs list reordered, a heavy project purged), are proven on the replica every release by the heavy-project-archive and bulk-operations proofs (ADR-0098); they found three defects (the My Tasks counts still counting an archived project after 1158 put its to-dos away from the list, no activity record of a project coming back, and a Docs reorder failing on a value that is not an id), fixed in 1183. Bulk is one write per row by design (#150): there is no batch endpoint to prove.',
   },
   {
     domain: 'Tasks',
@@ -73,7 +73,7 @@ const DOMAINS: ReadonlyArray<{
     domain: 'Documents and assets',
     suites: ['assets', 'files', 'import', 'shapes', 'send'],
     verdict: 'Partial',
-    gap: 'Malformed, empty and very large files are untested — #41 §8 names them and nothing reaches them.',
+    gap: 'Empty, malformed (a PDF that is not one, random bytes as .docx, a truncated file, a type that disagrees with its name), very large (at and one byte over the 8 MiB gateway limit) and hostile-named files are proven through the real gateway handler (tests/gateway/document-upload-edges.test.ts) and on the replica (file-edges), including that an upload never leaves a stored object without its row (ADR-0098). Not provable here: the hosting platform request-size ceiling for a near-8 MiB upload, which only a deployed function can show.',
   },
   {
     domain: 'Project graph',

@@ -135,7 +135,7 @@ describe('a document upload is checked before it is stored, through the gateway'
     expect(stored).toHaveLength(2)
   })
 
-  it('refuses an empty file, and stores nothing (the gateway names the empty body as a missing argument)', async () => {
+  it('refuses an empty file in words a person can act on, and stores nothing (1183: it used to say "missing: p_base64")', async () => {
     const res = await upload(`${jwt}u6`, {
       p_project_id: PROJECT,
       p_name: 'empty.pdf',
@@ -143,7 +143,7 @@ describe('a document upload is checked before it is stored, through the gateway'
       p_base64: '',
     })
     expect(res.status).toBe(400)
-    expect(((await res.json()) as { error: string }).error).toContain('p_base64')
+    expect(((await res.json()) as { error: string }).error).toBe('that file is empty')
     expect(stored).toEqual([])
   })
 
