@@ -7415,6 +7415,15 @@ function channelsTab() {
         ? ui.button({ label: 'Disconnect', tone: 'quiet', a: { 'data-disconnect': route.off, 'data-service': c.name } })
         : ''
     const how = ui.button({ label: open ? 'Hide details' : 'Details', tone: 'quiet', a: { 'data-channel': c.key, 'aria-expanded': open, 'aria-label': `${open ? 'Hide' : 'Show'} details for ${c.name}` } })
+    /*
+      The row that says "Needs attention" carries the way to fix it (Grant, 10 December 2026: "Maybe slack should have a
+      reconnect button?"). It goes to the Reconnect Slack form below and opens it; the operator only, as the form is.
+    */
+    const slackSick = c.key === 'slack' && (tone === 'warn' || tone === 'bad' || /token_expired|invalid_grant|invalid_auth|token_revoked|account_inactive/i.test(String(c.detail ?? '')))
+    const reconnect =
+      c.key === 'slack' && canWrite() && config.VIEWER.operator
+        ? ui.button({ label: 'Reconnect', tone: slackSick ? 'primary' : 'quiet', a: { 'data-reconnect-slack': true, 'aria-label': 'Reconnect Slack' } })
+        : ''
     const extra = open
       ? `<div class="st-subpanel">
           ${c.steps ? `<p class="st-desc" style="margin:0">${esc(c.steps)}</p>` : ''}
@@ -7439,7 +7448,7 @@ function channelsTab() {
         <span class="st-said" data-said role="status" aria-live="polite"></span>
         ${extra}
       </div>
-      <div class="st-state">${ui.chip(tone, word)}${disconnect}${how}</div>
+      <div class="st-state">${ui.chip(tone, word)}${reconnect}${disconnect}${how}</div>
     </div>`
   }
 
@@ -7592,6 +7601,7 @@ function channelsTab() {
     !operator
       ? ''
       : ui.section({
+          id: 'reconnect-slack',
           title: 'Reconnect Slack',
           body: ui.card([slackSetupPanel(/token_expired|invalid_grant|invalid_auth|token_revoked|account_inactive/i.test(String(slackDetail)))]),
         }),
@@ -8826,6 +8836,18 @@ function settingsSheet() {
         'Notion is connected. The office can read your pages again.',
       )
       if (done) await afterWrite()
+    })
+  }
+
+  // The Slack row's Reconnect: bring the form into view, open it if it is folded, and put the cursor in the first box.
+  for (const b of v.querySelectorAll('[data-reconnect-slack]')) {
+    b.addEventListener('click', () => {
+      const form = document.getElementById('reconnect-slack')
+      if (form === null) return
+      const fold = form.querySelector('[data-slack-replace]')
+      if (fold instanceof HTMLDetailsElement) fold.open = true
+      form.scrollIntoView({ behavior: wantsMotion() ? 'smooth' : 'auto', block: 'start' })
+      form.querySelector('[data-sl-bot]')?.focus({ preventScroll: true })
     })
   }
 
