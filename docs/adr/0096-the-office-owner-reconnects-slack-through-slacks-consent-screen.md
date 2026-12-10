@@ -74,5 +74,10 @@ gives the channels block of `app.hq_studio_settings` the same ordering:
 - A service whose only credential maintains still shows its worst row. This is an ORDER BY, not a WHERE.
 - The health list (`app.hq_connections`) still lists every credential, the dead configuration token included (#363).
 
+**And the configuration token is retired (0.232.0, migration 1181).** On Grant's "Do all of it", the `slack-rotation` duty
+is switched off, and the configuration token's health row reads `parked` ("retired: only scripts that edit the app settings
+used it"). That duty renewed the 12-hour app-administration pair, and its refresh token had died on 18 September. Nothing is
+deleted. To revive it, generate a new pair in the Slack console, store it in the vault and re-enable the duty.
+
 Do not change this back to worst-state-wins for channels. That is how a working Slack read as broken. Proof:
 `scripts/isolated/channel-acting-credential-1180.ts` (6 assertions; red with the splice undone).

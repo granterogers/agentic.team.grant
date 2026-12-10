@@ -1,6 +1,6 @@
 {
   "name": "ai-team-hq",
-  "version": "0.231.0",
+  "version": "0.232.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -238,6 +238,7 @@
     "telegram:avatars": "tsx scripts/telegram/avatars.ts",
     "telegram:rollcall": "tsx scripts/telegram/roll-call.ts",
     "verify:ui": "tsx scripts/verify/ui.ts",
+    "verify:sw": "tsx scripts/verify/sw-new-build.ts",
     "verify:talk": "tsx scripts/verify/talk.ts",
     "verify:identity": "tsx scripts/verify/identity.ts",
     "verify:github": "NODE_USE_ENV_PROXY=1 tsx scripts/verify/github.ts",

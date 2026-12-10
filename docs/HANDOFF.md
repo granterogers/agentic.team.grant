@@ -107,9 +107,10 @@
 > 2. **Slack (#213, #410). RECONNECTED 10 December 2026.**
 >    - At 19:07 UTC, Add to Slack stored a new bot token (1179), and the new signing secret was saved from the page.
 >    - At 20:07 UTC, the bot answered a test DM in seconds.
->    - 1180 makes the Messaging row judge Slack by the bot token. The 12-hour configuration token is still dead (scripts
->      only) and is still listed under health.
->    - Public distribution waits on Slack's "Remove hard-coded information" checklist item, which Grant ticks himself.
+>    - 1180 makes the Messaging row judge Slack by the bot token.
+>    - 1181 (0.232.0) retires the 12-hour configuration token: the slack-rotation duty is off and the row reads parked.
+>    - Grant will not publish anything for now (Slack public distribution, Google's Publish app). Do not raise it again.
+>    - 0.232.0 also fixes #521: the first visit after a release reloads once onto the new build (ADR-0097, verify:sw).
 >
 >    The steps as they were before the reconnect, kept for the record:
 >    - https://ai-team-hq.vercel.app/settings/channels → Slack row → Reconnect → **Add to Slack** → Allow. The callback

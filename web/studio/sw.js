@@ -38,7 +38,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
-  if (url.pathname === '/config.js' || url.pathname.startsWith('/api/')) return
+  // sw-register.js decides whether this page is the previous build's (#521), so it must always be this release's copy.
+  if (url.pathname === '/config.js' || url.pathname === '/sw-register.js' || url.pathname.startsWith('/api/')) return
   if (!STATIC.test(url.pathname)) return
 
   event.respondWith(
