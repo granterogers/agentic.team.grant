@@ -84,6 +84,7 @@ describe('telegram-webhook', () => {
 
 describe('slack-events', () => {
   const SECRET = 'slack-signing-secret'
+  const VAULT = 'https://db.test/rest/v1/rpc/slack_signature_ok'
   const sign = (secret: string, ts: string, body: string): string =>
     `v0=${createHmac('sha256', secret).update(`v0:${ts}:${body}`).digest('hex')}`
   const nowTs = (): string => String(Math.floor(Date.now() / 1000))
@@ -108,7 +109,57 @@ describe('slack-events', () => {
       const res = await h(post(headers))
       expect(res.status, JSON.stringify(Object.keys(headers))).toBe(401)
     }
+    // Migration 1178: a well-formed request whose signature the deployed copy rejects asks the vault's current secret, and
+    // that is ALL it reaches. The first three (missing header) never get that far; the vault says no to the last two.
+    expect(calls).toEqual([VAULT, VAULT])
+  })
+
+  it('1178: a request signed with the vault secret (the deployed copy stale) is let through only when the vault says yes', async () => {
+    const vaultYes: typeof fetch = async (url) => {
+      calls.push(String(url))
+      return new Response(String(url) === VAULT ? 'true' : '[]', {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    const h = await loadEdge(
+      SLACK_BUNDLE,
+      { ...BASE_ENV, SLACK_SIGNING_SECRET: 'the-old-copy' },
+      vaultYes,
+    )
+    const ts = nowTs()
+    const res = await h(
+      post({ 'X-Slack-Request-Timestamp': ts, 'X-Slack-Signature': sign(SECRET, ts, BODY) }),
+    )
+    expect(res.status).toBe(200)
+    expect(JSON.stringify(await res.json())).toContain('c-123')
+    expect(calls[0]).toBe(VAULT)
+    // Even with a vault that says yes to everything, a stale request is refused before it is asked.
+    calls.length = 0
+    const old = String(Math.floor(Date.now() / 1000) - 3600)
+    const stale = await h(
+      post({ 'X-Slack-Request-Timestamp': old, 'X-Slack-Signature': sign(SECRET, old, BODY) }),
+    )
+    expect(stale.status).toBe(401)
     expect(calls).toEqual([])
+  })
+
+  it('1178: a vault that cannot be asked is a no', async () => {
+    const down: typeof fetch = async (url) => {
+      calls.push(String(url))
+      throw new Error('unreachable')
+    }
+    const h = await loadEdge(
+      SLACK_BUNDLE,
+      { ...BASE_ENV, SLACK_SIGNING_SECRET: 'the-old-copy' },
+      down,
+    )
+    const ts = nowTs()
+    const res = await h(
+      post({ 'X-Slack-Request-Timestamp': ts, 'X-Slack-Signature': sign(SECRET, ts, BODY) }),
+    )
+    expect(res.status).toBe(401)
+    expect(calls).toEqual([VAULT])
   })
 
   it('refuses a correctly signed request that is stale (replay)', async () => {
@@ -127,7 +178,8 @@ describe('slack-events', () => {
       post({ 'X-Slack-Request-Timestamp': ts, 'X-Slack-Signature': sign('', ts, BODY) }),
     )
     expect(res.status).toBe(401)
-    expect(calls).toEqual([])
+    // With no deployed copy the vault is asked (1178), says no, and nothing else is reached.
+    expect(calls).toEqual([VAULT])
   })
 
   it('CONTROL: a correctly signed, fresh request is answered (it is not refusing everything)', async () => {

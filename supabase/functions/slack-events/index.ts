@@ -25,7 +25,7 @@
 import type { SlackEnvelope } from './events.ts'
 import { asUrlVerification, toCanonicalCommand, UnsupportedSlackEventError } from './events.ts'
 import { parseInteractionBody, toCanonicalInteraction } from './interactions.ts'
-import { verifySlackRequest } from './signature.ts'
+import { slackPreflight, verifySlackRequest } from './signature.ts'
 
 const SIGNING_SECRET = Deno.env.get('SLACK_SIGNING_SECRET') ?? ''
 const BOT_USER_ID = Deno.env.get('SLACK_BOT_USER_ID') ?? ''
@@ -81,6 +81,29 @@ const kickWorker = (): boolean => {
 
 /** Never echo a reason to an unauthenticated caller — it is a probing aid. */
 const unauthorized = (): Response => new Response('unauthorized', { status: 401 })
+
+/**
+ * Whether the vault's CURRENT signing secret signed this request (migration 1178). The HMAC is computed in the database,
+ * so the secret is never read out. Any failure to ask is a no: this is the authentication, and it fails closed.
+ */
+const vaultSigned = async (
+  timestamp: string,
+  body: string,
+  signature: string,
+): Promise<boolean> => {
+  if (DB_URL === '' || SERVICE_KEY === '') return false
+  const asked = await fetch(`${DB_URL}/rest/v1/rpc/slack_signature_ok`, {
+    method: 'POST',
+    headers: {
+      apikey: SERVICE_KEY,
+      Authorization: `Bearer ${SERVICE_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ p_timestamp: timestamp, p_body: body, p_signature: signature }),
+  }).catch(() => null)
+  if (asked === null || !asked.ok) return false
+  return (await asked.json().catch(() => null)) === true
+}
 
 const rest = async (
   path: string,
@@ -275,20 +298,20 @@ Deno.serve(async (request: Request): Promise<Response> => {
   // leave nothing to verify the signature over.
   const rawBody = await request.text()
 
-  // An absent secret rejects everything rather than waving requests through:
-  // a misconfigured deploy must fail closed, and "no secret means no checking"
-  // is the shape of every accidentally-public endpoint.
-  if (SIGNING_SECRET === '') return unauthorized()
+  const signed = {
+    signature: request.headers.get('X-Slack-Signature'),
+    timestamp: request.headers.get('X-Slack-Request-Timestamp'),
+  }
+  // Shape and the replay window first, on either path below: nothing that fails them is ever checked against a secret.
+  if (slackPreflight(signed) !== null) return unauthorized()
 
-  const verified = await verifySlackRequest(
-    SIGNING_SECRET,
-    {
-      signature: request.headers.get('X-Slack-Signature'),
-      timestamp: request.headers.get('X-Slack-Request-Timestamp'),
-    },
-    rawBody,
-  )
-  if (!verified.ok) return unauthorized()
+  // The deployed copy of the secret first (no round trip). When it does not match - the secret was rotated from the
+  // Reconnect Slack form since the last deploy - the vault's current secret is asked, in the database (migration 1178).
+  // Neither saying yes rejects the request: an absent secret still fails closed, because the vault then has none either.
+  const verified =
+    (SIGNING_SECRET !== '' && (await verifySlackRequest(SIGNING_SECRET, signed, rawBody)).ok) ||
+    (await vaultSigned(String(signed.timestamp), rawBody, String(signed.signature)))
+  if (!verified) return unauthorized()
 
   // Interactivity arrives at the SAME URL as events and is not JSON: Slack
   // form-encodes it as `payload=<json>`. Checked before the JSON parse, because

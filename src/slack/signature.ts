@@ -105,23 +105,37 @@ export const verifySlackRequest = async (
   rawBody: string,
   nowSeconds: number = Math.floor(Date.now() / 1000),
 ): Promise<VerifyResult> => {
-  if (headers.signature === null || headers.signature === '') return fail('missing_signature')
-  if (headers.timestamp === null || headers.timestamp === '') return fail('missing_timestamp')
+  const refused = slackPreflight(headers, nowSeconds)
+  if (refused !== null) return fail(refused)
+  const expected = await computeSignature(signingSecret, String(headers.timestamp), rawBody)
+  return constantTimeEquals(expected, String(headers.signature)) ? OK : fail('signature_mismatch')
+}
+
+/**
+ * Everything about a request that can be refused without the secret: present, a version we know, a timestamp that is
+ * digits and inside the replay window. `null` when none of them refuses.
+ *
+ * Its own function since migration 1178: when the deployed copy of the secret does not match, the events endpoint asks
+ * the vault's current secret instead, and these checks must hold on that path exactly as on this one.
+ */
+export const slackPreflight = (
+  headers: { signature: string | null; timestamp: string | null },
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): VerifyFailure | null => {
+  if (headers.signature === null || headers.signature === '') return 'missing_signature'
+  if (headers.timestamp === null || headers.timestamp === '') return 'missing_timestamp'
 
   // Slack versions its signature scheme. Refusing an unknown version is the
   // difference between "we do not support that yet" and silently accepting a
   // scheme whose properties we have not checked.
-  if (!headers.signature.startsWith('v0=')) return fail('unsupported_version')
+  if (!headers.signature.startsWith('v0=')) return 'unsupported_version'
 
   // `Number()` on '' is 0 and on '12abc' is NaN — both must be refused, so the
   // check is on the digits rather than on the parse.
-  if (!/^\d{1,12}$/.test(headers.timestamp)) return fail('malformed_timestamp')
-  const timestamp = Number(headers.timestamp)
+  if (!/^\d{1,12}$/.test(headers.timestamp)) return 'malformed_timestamp'
 
   // Absolute skew, not just "too old". A far-future timestamp is equally a sign
   // of something other than Slack on the other end.
-  if (Math.abs(nowSeconds - timestamp) > MAX_SKEW_SECONDS) return fail('stale_timestamp')
-
-  const expected = await computeSignature(signingSecret, headers.timestamp, rawBody)
-  return constantTimeEquals(expected, headers.signature) ? OK : fail('signature_mismatch')
+  if (Math.abs(nowSeconds - Number(headers.timestamp)) > MAX_SKEW_SECONDS) return 'stale_timestamp'
+  return null
 }

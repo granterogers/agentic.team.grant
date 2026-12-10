@@ -8,6 +8,7 @@ import {
   computeSignature,
   constantTimeEquals,
   MAX_SKEW_SECONDS,
+  slackPreflight,
   verifySlackRequest,
 } from '../../src/slack/signature.ts'
 
@@ -182,5 +183,28 @@ describe('runtime portability', () => {
     // above would be checking an empty string.
     expect(code.length).toBeLessThan(raw.length)
     expect(code).toContain('export const verifySlackRequest')
+  })
+})
+
+// Migration 1178: the checks that need no secret, applied before the vault is ever asked.
+describe('slackPreflight', () => {
+  const ok = { signature: `v0=${'a'.repeat(64)}`, timestamp: String(NOW) }
+  it('passes a well-formed, fresh request without looking at any secret', () => {
+    expect(slackPreflight(ok, NOW)).toBeNull()
+  })
+  it('refuses what verifySlackRequest refuses before the HMAC, with the same reasons', () => {
+    expect(slackPreflight({ ...ok, signature: null }, NOW)).toBe('missing_signature')
+    expect(slackPreflight({ ...ok, timestamp: '' }, NOW)).toBe('missing_timestamp')
+    expect(slackPreflight({ ...ok, signature: 'v1=abc' }, NOW)).toBe('unsupported_version')
+    expect(slackPreflight({ ...ok, timestamp: '12abc' }, NOW)).toBe('malformed_timestamp')
+    expect(slackPreflight({ ...ok, timestamp: String(NOW - MAX_SKEW_SECONDS - 1) }, NOW)).toBe(
+      'stale_timestamp',
+    )
+    expect(slackPreflight({ ...ok, timestamp: String(NOW + MAX_SKEW_SECONDS + 1) }, NOW)).toBe(
+      'stale_timestamp',
+    )
+  })
+  it('lets a request at the edge of the window through', () => {
+    expect(slackPreflight({ ...ok, timestamp: String(NOW - MAX_SKEW_SECONDS) }, NOW)).toBeNull()
   })
 })

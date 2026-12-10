@@ -85,6 +85,30 @@ if (botToken !== undefined && botToken !== '') {
   }
 }
 if (botUserId === '') {
+  /*
+    The bot user id the workspace already has on record (migration 1178's release): a reinstall revokes the token this
+    script would ask, while the bot user stays the same one, and the deploy that carries the vault fallback for the
+    signing secret has to be possible BEFORE the new token is entered. Still a known id, never an empty one.
+  */
+  const recorded = (
+    await db.execute(`
+      select w.team_id, w.team_name, w.bot_user_id
+        from public.slack_app_credentials c
+        join public.slack_workspaces w on w.team_id = c.team_id
+       where c.office_id = app.operator_office()
+         and nullif(w.bot_user_id, '') is not null
+       limit 1`)
+  ).rows[0]
+  if (recorded !== undefined) {
+    botUserId = String(recorded.bot_user_id)
+    teamId = String(recorded.team_id)
+    teamName = String(recorded.team_name ?? '')
+    console.log(
+      `bot user: ${botUserId} from the workspace on record (${String(recorded.team_id)}); no live token asked`,
+    )
+  }
+}
+if (botUserId === '') {
   // Fail rather than deploy without it. Without the bot's own user id the
   // handler cannot recognise its own messages coming back as events, and the
   // failure mode is the app talking to itself in a loop.

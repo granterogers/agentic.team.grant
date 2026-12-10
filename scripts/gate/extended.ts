@@ -314,6 +314,11 @@ export const EXTENDED: readonly Proof[] = [
     "a plan's calendar event is added only after his yes to that exact event (title, start, end, zone, every guest), at the dial that lets work act and in spite of the diary duty's standing yes; only to the office's own primary calendar, with sendUpdates=none, once (claimed in job_steps, found again by its private tag; an unconfirmed write is never sent twice); a changed event re-asks; an outside guest reads outside and still asks, and his yes to that exact event lets it proceed; an invalid event asks and writes nothing; another office's job is never served this office's Google; red on a clone without 1177 (#519)",
   ),
   p(
+    'slack-vault-signing-1178',
+    15,
+    "a Slack signing secret rotated from the Reconnect Slack form is accepted at once: with the endpoint's deployed copy stale, a request signed with the vault's current secret is accepted through public.slack_signature_ok and one signed with the old copy still is; neither, all zeros, an hour-old timestamp, a malformed timestamp and an unknown version are refused; a tampered body and an empty vault sign nothing; only the service role may ask; slack.client_id is held and never overwritten on re-apply; red without 1178",
+  ),
+  p(
     'removed-todo-375',
     10,
     'a to-do removed through the real writer is not in the project’s list, a finished one still is as done and an open one still is, putting it back lists it again and the row is never deleted; 1097’s reader is shown listing it again (sabotage control) (#375 item 6)',

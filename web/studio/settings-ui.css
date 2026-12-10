@@ -1586,6 +1586,16 @@
 #settings .st-why { display: inline; }
 #settings .st-why summary { display: inline; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 #settings .st-why[open] > span { display: block; margin-top: 4px; }
+/* Replacing Slack's credentials while Slack works: one click away, a full form once open (1178's release). */
+#settings .st-replace > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px var(--st-pad);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 #settings .st-caseact {
   display: flex;
   flex-wrap: wrap;

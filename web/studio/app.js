@@ -6850,13 +6850,28 @@ function googleSetupPanel() {
   </div>`
 }
 
-function slackSetupPanel() {
+/*
+  The operator can always put a new bot token and signing secret in (Grant, 10 December 2026). It was shown only when the
+  office held no Slack credentials, but a reinstall at Slack revokes the stored token and regenerating the signing secret
+  invalidates the stored one, and the office cannot tell either from here: the values are still in the vault, so Slack
+  read as "ready" and the form never appeared. Now it opens on its own when Slack is not ready or its sign-in reads broken,
+  and is one click away the rest of the time.
+*/
+function slackSetupPanel(broken = false) {
   const ui = settingsUi
   const slack = (config.SETUP ?? {}).slack ?? {}
-  if (slack.ready !== false) return ''
-  return `<div class="st-form" data-saidwrap>
-    <p class="st-desc" style="margin:0">${esc(slack.why_off ? String(slack.why_off) : 'Slack is not connected.')}
-      Reinstall the app at Slack, then paste the two values it gives you. It does not matter which box each goes in.</p>
+  const missing = slack.ready === false
+  const lead = missing
+    ? `${slack.why_off ? String(slack.why_off) : 'Slack is not connected.'} Reinstall the app at Slack, then paste the two values it gives you.`
+    : broken
+      ? 'Slack needs reconnecting. Reinstall the app at Slack, then paste the two values it gives you.'
+      : 'Reinstalled the Slack app or regenerated its signing secret? Paste the new values here and they take effect at once.'
+  const appSettings = /^A[A-Z0-9]{6,}$/.test(String(slack.app_id ?? ''))
+    ? `https://api.slack.com/apps/${String(slack.app_id)}`
+    : 'https://api.slack.com/apps'
+  const form = `<div class="st-form" data-saidwrap>
+    <p class="st-desc" style="margin:0">${esc(lead)} The bot token is on the app's OAuth &amp; Permissions page; the signing
+      secret is under Basic Information, App Credentials. It does not matter which box each goes in.</p>
     <div class="st-formrow">
       <label class="st-field"><span>Bot user OAuth token (starts xoxb-)</span>
         <input class="st-input" data-sl-bot type="password" autocomplete="off" placeholder="xoxb-…"
@@ -6866,11 +6881,13 @@ function slackSetupPanel() {
                aria-label="Slack signing secret"></label>
     </div>
     <div class="st-ctl" style="justify-content:flex-start">
-      ${ui.button({ label: 'Open Slack app settings', tone: 'quiet', href: 'https://api.slack.com/apps' })}
+      ${ui.button({ label: 'Open Slack app settings', tone: 'quiet', href: appSettings })}
       ${ui.button({ label: 'Reconnect Slack', tone: 'primary', a: { 'data-save-slack': true } })}
       <span class="st-said" data-said role="status" aria-live="polite"></span>
     </div>
   </div>`
+  if (missing || broken) return form
+  return `<details class="st-replace" data-slack-replace><summary>Replace Slack's bot token and signing secret</summary>${form}</details>`
 }
 
 /** One connection: logo, words, state, next step. `detail` is shown when it adds something. */
@@ -7572,7 +7589,12 @@ function channelsTab() {
         : 'Team Chat is always available inside Team HQ. Your own Telegram and Slack connections are in the sections above.',
       body: ui.card(channels.filter((c) => operator || !['telegram', 'slack'].includes(String(c.key))).map(channelRow)),
     }),
-    !operator || slackSetupPanel() === '' ? '' : ui.section({ title: 'Reconnect Slack', body: ui.card([slackSetupPanel()]) }),
+    !operator
+      ? ''
+      : ui.section({
+          title: 'Reconnect Slack',
+          body: ui.card([slackSetupPanel(/token_expired|invalid_grant|invalid_auth|token_revoked|account_inactive/i.test(String(slackDetail)))]),
+        }),
     convo.length === 0 ? '' : ui.section({ title: 'How each one is doing', body: ui.card(convo) }),
   ].join('')
 }
