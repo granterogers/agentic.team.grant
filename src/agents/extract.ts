@@ -43,6 +43,12 @@ export interface ExtractRequest {
   readonly from: string | null
   /** The phrase that matched, so a report can say why this was read as one. */
   readonly matched: string
+  /**
+   * "Pull the to-dos out of this document" (task.extract proof, 10 December 2026, ADR-0099): the words point at a document, not at one called "document". Read as
+   * the newest document on the project, which is the one he has just put there or is looking at; the reply names the
+   * document it read, so a wrong guess is visible rather than silent. Absent means false.
+   */
+  readonly latest?: boolean
 }
 
 /*
@@ -57,8 +63,26 @@ export interface ExtractRequest {
 */
 const PLURAL = '(?:tasks?|actions?|action items?|to-?dos?|next steps?|follow-?ups?)'
 const FROM = '(?:out of|from|in|inside|within)'
+/*
+  "The things that need doing", which is how the office's own "Extract tasks" action words it (0313,
+  `public.asset_actions`): "Read <title> and pull out the things that need doing, as tasks on this project." No shape
+  below reached that sentence, so pressing the button sent a request the office did not recognise as the request the
+  button names (ADR-0099). A plural of work, never a single thing.
+*/
+const DOING =
+  '(?:all\\s+)?(?:the\\s+)?(?:things|work|everything|what)\\s+(?:that\\s+)?(?:still\\s+)?(?:needs?|has|have)\\s+(?:to\\s+be\\s+)?(?:doing|done)'
 
 const SHAPES: readonly RegExp[] = [
+  // read X and pull out the things that need doing (the "Extract tasks" action's own sentence)
+  new RegExp(
+    `\\b(?:scan|read|go through|look through|review|go over|comb through)\\s+(?:the\\s+)?(?<from>.+?)\\s+and\\s+(?:pull|pick|take|get|find|list)\\s+out\\s+${DOING}`,
+    'i',
+  ),
+  // pull out the things that need doing from X
+  new RegExp(
+    `\\b(?:pull|pick|take|get|find|list)\\s+out\\s+${DOING}\\s+${FROM}\\s+(?<from>.+)`,
+    'i',
+  ),
   // pull / extract / lift / get the tasks out of X
   new RegExp(
     // "pull out the tasks due this week from the minutes": a particle, and a
@@ -159,6 +183,14 @@ const THE_PROJECT_ITSELF =
 const THE_MESSAGE_ITSELF =
   /^(?:(?:these|those)\s+(?:notes|points|items|bullets|lines|things|ideas)|(?:notes|text|list|points|items)\s+(?:below|above|here)|following|above|below)\b/i
 
+/*
+  A "source" that points at a document without naming it: "this document", "that file", "the attachment", "it". The
+  handler matches a named source on the title, so "document" found nothing unless a title happened to contain the word
+  (ADR-0099). Not "the notes" or "the minutes": those are words a title is made of, and stay a name.
+*/
+const THE_DOCUMENT_HERE =
+  /^(?:(?:this|that|the)\s+(?:document|doc|file|attachment|upload|pdf)|(?:it|this|that))$/i
+
 /** Long enough that the source name is a sentence rather than a thing. */
 const SOURCE_MAX = 120
 
@@ -170,7 +202,7 @@ export function extractionRequest(instruction: string): ExtractRequest | null {
   for (const shape of SHAPES) {
     const hit = shape.exec(said)
     if (hit === null) continue
-    const raw = (hit.groups?.from ?? '')
+    const named = (hit.groups?.from ?? '')
       .trim()
       /*
         A trailing clause is not part of the name: "…out of the brief, then
@@ -180,13 +212,23 @@ export function extractionRequest(instruction: string): ExtractRequest | null {
         end — because the commonest source Grant names is a filename, and
         splitting on any dot turned "WS02 Pricing.pdf" into "WS02 Pricing" and
         sent the handler looking for a document that does not exist.
+
+        And a second instruction joined by "and" is not part of the name either: "get the tasks from the call notes and
+        add them to the project" names the call notes (ADR-0099). Only before a verb of doing, so "the terms and
+        conditions" keeps its "and".
       */
-      .split(/[,;]|\.\s|\.$|\band then\b|\bthen\b/)[0]
+      .split(
+        /[,;]|\.\s|\.$|\band then\b|\bthen\b|\s+and\s+(?=(?:add|put|file|create|make|assign|send|tell|let|show|give|list)\b)/i,
+      )[0]
       ?.trim()
       .replace(/\s+/g, ' ')
-      .replace(/^(?:the|that|this|our|my)\s+/i, '')
       .replace(/[?!]+$/, '')
-    if (raw === undefined || raw === '' || raw.length > SOURCE_MAX) continue
+    if (named === undefined || named === '') continue
+    // "This document", "that file", "it": the newest document on the project, not one called "document" (ADR-0099).
+    if (THE_DOCUMENT_HERE.test(named))
+      return { from: null, matched: hit[0].slice(0, 80), latest: true }
+    const raw = named.replace(/^(?:the|that|this|our|my)\s+/i, '')
+    if (raw === '' || raw.length > SOURCE_MAX) continue
     /*
       "This whole project", "the entire project", "everything here" name the project, not a document in it (QA F56, 7
       December 2026: "Scan this whole project and create tasks…" answered "I could not find anything here called 'whole
