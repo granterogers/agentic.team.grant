@@ -4,6 +4,25 @@
 recorded and tested only. Destructive retention in production stays separately approval-gated (see "The approval gate"): that approval covered
 that one pass, not the next.
 
+## The 11 December 2026 execution
+
+Why: the nightly prune refused on 9 and 10 December. After the 4-week amendment (#468) its plan named 5 and then 6 runs,
+more than its 3-a-night limit, so it refused the whole plan by design (ADR-0077) and announced it, and nothing was
+deleted. Storage read 856 MB of the free 1,000 MB (backups 839 MB) and was growing by about 57 MB a night. The owner
+approved this pass in the session (11 December 2026, "Yes, run it": the out-of-policy runs plus the interrupted ones).
+
+`npm run backup:prune -- --attended --interrupted`, both production flags, from 02a1798c1. Every finished run was
+verified by reading it back first. The question asked of the owner named 4 out-of-policy runs. The plan named 6, because
+two October runs were cut off in the listing the question was based on. All 6 fall outside the approved policy.
+
+| | Runs | Objects | MB |
+|---|---|---|---|
+| Out of policy, verified, deleted | 6 | 1,942 | 275.3 |
+| Interrupted (17 to 24 November, no manifest), deleted | 7 | 924 | 112.0 |
+| Kept: 7 daily (4 to 10 December) and 2 weekly (18 and 29 November), all verified | 9 | | 492.9 |
+
+After: **510.7 MB stored**, backups 492.9 MB. From now on the nightly plan names about one run a night, within its limit.
+
 ## The 18 November 2026 execution
 
 Why: Supabase reported the organisation over its 1 GB File Storage quota in the previous billing cycle, with projects to be restricted from
