@@ -357,6 +357,27 @@ export function hydrateTodo(read, done) {
     })
     .then(() => done?.())
 }
+/*
+  Web search (ADR-0107, migration 1193): whether a Tavily key is saved, who may save one, and this office's last search.
+  `state` is null until the office has answered, 'ready' with its answer, or 'failed': "no key saved" is said only for a
+  read that happened.
+*/
+export const WEB_SEARCH = { state: null, d: null }
+export function hydrateWebSearch(read, done) {
+  return read('web_search')
+    .then((d) => {
+      if (d !== null && typeof d === 'object' && typeof d.key_saved === 'boolean') {
+        WEB_SEARCH.d = d
+        WEB_SEARCH.state = 'ready'
+      } else {
+        WEB_SEARCH.state = 'failed'
+      }
+    })
+    .catch(() => {
+      WEB_SEARCH.state = 'failed'
+    })
+    .then(() => done?.())
+}
 export const BEHAVIOURS = [...FALLBACK_BEHAVIOURS]
 export const STANDING = [...FALLBACK_STANDING]
 export const DECISIONS = [...FALLBACK_DECISIONS]
@@ -469,6 +490,8 @@ export function hydrateConnections(read, done) {
 export async function hydrateSettings(read) {
   // The Microsoft To Do card's reading, beside the payload (a write on that card redraws through here, see afterWrite).
   const todo = hydrateTodo(read)
+  // The Web search card's reading (ADR-0107), beside the payload, the same way.
+  const webSearch = hydrateWebSearch(read)
   // Whether THIS person's own Slack workspace is installed (ADR-0065). Null until the office has answered.
   void read('slack_link')
     .then((d) => {
@@ -618,6 +641,7 @@ export async function hydrateSettings(read) {
     settingsSource.state = 'ready'
     // It was asked in parallel with the payload, so this waits only when it is slower than everything above.
     await todo
+    await webSearch
     if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('hq:viewer'))
     return true
   } catch (e) {

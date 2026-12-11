@@ -39,26 +39,38 @@
  */
 
 import { mayAct } from '../agents/approval.ts'
+import { howComposed } from '../agents/provenance.ts'
 import type { BrowserAdapter } from '../browser/adapter.ts'
 import { CloudflareBrowser } from '../browser/cloudflare.ts'
 import { downloadFile } from '../browser/download.ts'
 import { FetchedBrowser } from '../browser/fetched.ts'
+import {
+  ANSWER_BRIEF,
+  type AnswerSource,
+  answerRequest,
+  droppedLine,
+  groundAnswer,
+} from '../browser/grounded.ts'
 import { normalise, type PageLink, termsOf } from '../browser/links.ts'
+import { aboutTheSubject, plainlyUnrelated, researchQuery } from '../browser/query.ts'
 import {
   budgetFrom,
+  carriesAFigure,
   chooseLinks,
-  composeFindings,
+  composeResearch,
   extractPassages,
   type FoundPage,
   pageSource,
   pickResults,
 } from '../browser/research.ts'
-import { defaultSearchProvider, type SearchProvider } from '../browser/search.ts'
+import type { SearchProvider, SearchResult } from '../browser/search.ts'
+import { searchProviderFor } from '../browser/search-key.ts'
 import type { SqlExecutor } from '../db/executor.ts'
 import { filePath, putFile } from '../files/store.ts'
 import { runSteps, type Step } from '../jobs/checkpoint.ts'
 import { hasFullAbilities } from '../jobs/full-abilities.ts'
 import type { Handler, HandlerOutput, Job } from '../jobs/worker.ts'
+import type { CompletionRequest, CompletionResult } from '../providers/router.ts'
 import { hostOf } from './browser-gather.ts'
 
 const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
@@ -79,6 +91,12 @@ export interface WebResearchDeps {
   /** Storage, injected so a test writes nowhere. */
   readonly store?: typeof putFile
   readonly download?: typeof downloadFile
+  /**
+   * The model that drafts the short answer from the kept passages (ADR-0107): the office's router, which ranks the free
+   * and cheap models per job kind. Null (or absent) when the worker cannot think: the reply is then the passages alone,
+   * and says why there is no answer.
+   */
+  readonly router?: { complete(request: CompletionRequest): Promise<CompletionResult> } | null
 }
 
 interface Kept {
@@ -90,6 +108,31 @@ interface Kept {
   readonly links?: readonly PageLink[]
   readonly how?: 'search' | 'link' | 'download'
   readonly detail?: string
+  /** Read, and found to be about something else, so not kept (ADR-0107). */
+  readonly offTopic?: boolean
+}
+
+/** Searches made per run: one, or one per listed part of the ask. */
+const MAX_QUERIES = 3
+
+/** Merges several searches' results, taking from each in turn, so every listed part of the ask gets a page. */
+export function interleave(
+  lists: readonly (readonly SearchResult[])[],
+  max: number,
+): SearchResult[] {
+  const out: SearchResult[] = []
+  const seen = new Set<string>()
+  for (let i = 0; out.length < max && lists.some((l) => i < l.length); i++) {
+    for (const list of lists) {
+      const r = list[i]
+      if (r === undefined || out.length >= max) continue
+      const key = normalise(r.url)
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push({ ...r, rank: out.length + 1 })
+    }
+  }
+  return out
 }
 
 const today = (): string => new Date().toISOString().slice(0, 10)
@@ -178,11 +221,28 @@ export function webResearchHandler(deps: WebResearchDeps): Handler {
         )
       }
 
+      /*
+        WHAT TO SEARCH FOR, AND WHAT A PAGE MUST BE ABOUT (ADR-0107; live run of 11 December 2026). The whole request was
+        sent as the query and GOV.UK answered a question about home batteries with visas and Universal Credit, all four kept
+        and cited. The search is now built from the request's subject and parts, and a page is kept only when it is about
+        that subject.
+      */
+      const rq = researchQuery(question)
+      if (rq.queries.length === 0 || rq.core.length === 0) {
+        return say(
+          'I could not tell what to look up in that request, so I have not searched anything or kept anything. ' +
+            'Say what it is about, for example "research UK home battery prices".',
+        )
+      }
       const limits = budgetFrom(config)
-      const terms = termsOf(question)
+      const terms = rq.terms.length > 0 ? rq.terms : termsOf(question)
       const adapter = deps.adapter ?? (await runtimeFor(db))
-      const provider = deps.search ?? defaultSearchProvider()
+      const provider = deps.search ?? (await searchProviderFor(db, question))
       const wantShot = config.screenshot !== false
+      const wantsFigures =
+        /\b(?:price|cost|fee|rate|payback|saving|tariff|percent|how much|budget|value|size|capacity)/i.test(
+          `${question} ${rq.facets.join(' ')}`,
+        )
 
       const note = async (
         verb: 'open' | 'read' | 'shot' | 'download',
@@ -219,20 +279,45 @@ export function webResearchHandler(deps: WebResearchDeps): Handler {
           .filter(([k]) => k.startsWith('read-') || k.startsWith('follow-'))
           .map(([, v]) => keptOf(v))
           .filter((k): k is Kept => k !== null)
+      const offTopicOf = (done: Readonly<Record<string, Record<string, unknown>>>): number =>
+        Object.entries(done).filter(
+          ([k, v]) => (k.startsWith('read-') || k.startsWith('follow-')) && v.offTopic === true,
+        ).length
 
-      /** Read one page, keep it as a project source, and say how it was reached. */
+      /** Read one page, keep it as a project source when it is about the subject, and say how it was reached. */
       const readAndKeep = async (
         url: string,
         how: 'search' | 'link',
         via: Record<string, unknown>,
       ): Promise<Kept> => {
         const got = await adapter.gather({ timeoutMs: STEP_MS, url, verbs: ['read'] })
-        await note('read', url, got.ok, got.detail, null, got.ms, via)
         const text = (got.text ?? '').slice(0, 200_000)
+        const title = (got.title ?? '') || hostOf(url) || url
+        // RELEVANCE before anything is kept or cited: the page's title and text must hold the subject's key terms.
+        const fit = got.ok && text.trim() !== '' ? aboutTheSubject(rq, title, text) : null
+        await note(
+          'read',
+          url,
+          got.ok,
+          fit !== null && !fit.relevant
+            ? `read; not about ${rq.about.slice(0, 120)} (it does not mention ${fit.missing.slice(0, 3).join(', ')}), so not kept`
+            : got.detail,
+          null,
+          got.ms,
+          via,
+        )
         if (!got.ok || text.trim() === '') {
           return { detail: got.ok ? 'the page had no words on it' : got.detail, ok: false, url }
         }
-        const title = (got.title ?? '') || hostOf(url) || url
+        if (fit !== null && !fit.relevant) {
+          return {
+            detail: 'not about the subject',
+            offTopic: true,
+            ok: false,
+            title: title.slice(0, 300),
+            url,
+          }
+        }
         const kept = jsonOf(
           (
             await db.execute(`
@@ -251,7 +336,8 @@ export function webResearchHandler(deps: WebResearchDeps): Handler {
           // Links are offered, not followed here; the follow steps decide, under the filter and the budget.
           links: (got.links ?? []).slice(0, 60),
           ok: true,
-          passages: extractPassages(text, terms),
+          // Four passages of up to 400 characters: what the answer is drafted from and held to; two are shown.
+          passages: extractPassages(text, terms, 4, 400, wantsFigures ? carriesAFigure : undefined),
           title,
           url,
         }
@@ -262,33 +348,65 @@ export function webResearchHandler(deps: WebResearchDeps): Handler {
           effect: 'external',
           name: 'search',
           run: async () => {
-            const found = await provider.search(question, 10)
-            await note(
-              'open',
-              provider.urlFor(question),
-              found.ok,
-              found.ok
-                ? `search: ${String(found.results.length)} result(s)${found.note === undefined ? '' : `; ${found.note}`}`
-                : `search: ${found.detail}`,
-              null,
-              0,
-              { how: 'search', query: question.slice(0, 300) },
+            // One search, or one per listed part of the ask (at most three), never the request as written.
+            const queries = rq.queries.slice(0, MAX_QUERIES)
+            const answered: {
+              provider: string
+              results: readonly SearchResult[]
+              note?: string
+            }[] = []
+            let firstFailure: string | null = null
+            for (const q of queries) {
+              const found = await provider.search(q, 8)
+              await note(
+                'open',
+                found.ok ? (found.url ?? provider.urlFor(q)) : provider.urlFor(q),
+                found.ok,
+                found.ok
+                  ? `search: ${String(found.results.length)} result(s)${found.note === undefined ? '' : `; ${found.note}`}`
+                  : `search: ${found.detail}`,
+                null,
+                0,
+                { how: 'search', provider: found.provider, query: q.slice(0, 300) },
+              )
+              if (found.ok) {
+                answered.push({
+                  provider: found.provider,
+                  results: found.results,
+                  ...(found.note === undefined ? {} : { note: found.note }),
+                })
+              } else firstFailure ??= found.detail
+            }
+            if (answered.length === 0) {
+              return { outcome: { detail: firstFailure ?? 'no search was made', ok: false } }
+            }
+            const merged = interleave(
+              answered.map((a) => a.results),
+              24,
             )
-            return found.ok
-              ? {
-                  effectRef: `${found.provider}:search`,
-                  outcome: {
-                    ...(found.note === undefined ? {} : { note: found.note }),
-                    ok: true,
-                    results: found.results.map((r) => ({
-                      rank: r.rank,
-                      snippet: r.snippet.slice(0, 200),
-                      title: r.title,
-                      url: r.url,
-                    })),
-                  },
-                }
-              : { outcome: { detail: found.detail, ok: false } }
+            // A result whose title and snippet share not one of the subject's words is not worth a read.
+            const unrelated = merged.filter((r) => plainlyUnrelated(rq, r.title, r.snippet))
+            const results = merged
+              .filter((r) => !unrelated.includes(r))
+              .map((r, i) => ({ ...r, rank: i + 1 }))
+            const providers = [...new Set(answered.map((a) => a.provider))]
+            const fallback = answered.find((a) => a.note !== undefined)?.note
+            return {
+              effectRef: `${providers.join('+')}:search`,
+              outcome: {
+                ...(fallback === undefined ? {} : { note: fallback }),
+                ok: true,
+                providers,
+                queries,
+                results: results.map((r) => ({
+                  rank: r.rank,
+                  snippet: r.snippet.slice(0, 200),
+                  title: r.title,
+                  url: r.url,
+                })),
+                unrelated: unrelated.length,
+              },
+            }
           },
         },
       ]
@@ -299,7 +417,13 @@ export function webResearchHandler(deps: WebResearchDeps): Handler {
           name: `read-${String(i)}`,
           run: async (done) => {
             const search = done.search
-            if (search?.ok !== true || i >= limits.results) return { outcome: { ok: false } }
+            // A page read and found to be about something else frees its place for the next result, within the steps.
+            if (
+              search?.ok !== true ||
+              i >= Math.min(limits.results + offTopicOf(done), READ_STEPS)
+            ) {
+              return { outcome: { ok: false } }
+            }
             if (allKept(done).length >= limits.pages) return { outcome: { ok: false } }
             if (await spent()) return { outcome: { detail: 'out of browser-minutes', ok: false } }
             const results = (search.results ?? []) as {
@@ -308,12 +432,12 @@ export function webResearchHandler(deps: WebResearchDeps): Handler {
               title: string
               url: string
             }[]
-            const picks = pickResults(results, limits.results)
+            const picks = pickResults(results, READ_STEPS)
             const pick = picks[i]
             if (pick === undefined) return { outcome: { ok: false } }
             const got = await readAndKeep(pick.url, 'search', {
               how: 'search',
-              query: question.slice(0, 300),
+              query: rq.query.slice(0, 300),
               rank: pick.rank,
             })
             return { effectRef: `read:${pick.url}`, outcome: { ...got } }
@@ -473,17 +597,17 @@ export function webResearchHandler(deps: WebResearchDeps): Handler {
 
       const notes: string[] = []
       const search = outcomes.search
+      const offTopicRead = offTopicOf(outcomes)
+      const offTopicResults = search?.ok === true ? Number(search.unrelated ?? 0) : 0
       if (search?.ok !== true) {
         notes.push(
           `The search itself did not work (${String(search?.detail ?? 'no reason given')}).`,
         )
-      } else if (found.length === 0) {
-        notes.push('None of the pages it found could be read.')
-      }
-      // B2-13: when the main engine refused and GOV.UK answered instead, the owner is told where the sources came from.
-      if (search?.ok === true && typeof search.note === 'string') {
+      } else if (found.length === 0 && offTopicRead + offTopicResults === 0) {
         notes.push(
-          'The main web search was unavailable, so these sources come from GOV.UK search only and cover UK government pages, nothing else.',
+          ((search.results as unknown[] | undefined) ?? []).length === 0
+            ? 'The search found nothing for it.'
+            : 'None of the pages it found could be read.',
         )
       }
       if (run.kind === 'stopped') notes.push(`You asked me to stop, at "${run.at}".`)
@@ -491,15 +615,90 @@ export function webResearchHandler(deps: WebResearchDeps): Handler {
       if (wantShot && found.length > 0 && shot?.ok !== true && shot?.skipped !== true) {
         notes.push('No screenshot was possible on this runtime.')
       }
+      /*
+        B2-13, kept true for every provider (ADR-0107): when the first provider did not answer, the owner is told which
+        did, and what its results can cover. The note is the chain's own, naming each provider asked and why it did not
+        answer, so it cannot say GOV.UK when Wikipedia answered.
+      */
+      const sourcedFrom =
+        search?.ok === true && typeof search.note === 'string' ? search.note : undefined
 
-      return say(composeFindings(question, found, notes), true, [
-        `job:${job.jobId}`,
-        ...found.map(pageSource),
-      ])
+      /*
+        AN ANSWER, GROUNDED (ADR-0107). A model drafts a short answer from the kept passages only; every sentence must
+        cite a kept page by number, every figure in it must be in a passage of the page it cites, and it may name no
+        source the run did not read (ADR-0106). A sentence that fails is removed, not sent. No model, or a model that
+        fails: the passages alone, and the reply says so.
+      */
+      const sources: AnswerSource[] = found.map((p, i) => ({
+        n: i + 1,
+        passages: p.passages,
+        title: p.title,
+        url: p.url,
+      }))
+      let answer: readonly string[] = []
+      let dropped = ''
+      let noAnswer: string | undefined
+      let model: string | null = null
+      const router = deps.router ?? null
+      if (found.length > 0 && sources.some((s) => s.passages.length > 0)) {
+        if (router === null) {
+          noAnswer =
+            'no model is available to this office right now, so the passages are all there is'
+        } else {
+          const completion = await router
+            .complete({
+              correlationId: job.correlationId,
+              jobId: job.jobId,
+              maxTokens: 700,
+              messages: [
+                { content: ANSWER_BRIEF, role: 'system' },
+                { content: answerRequest(question, rq.facets, sources), role: 'user' },
+              ],
+            })
+            .catch(() => null)
+          if (completion === null) {
+            noAnswer = 'the model that writes it did not answer, so the passages are all there is'
+          } else {
+            model = completion.model
+            const held = groundAnswer(completion.content, sources)
+            answer = held.sentences
+            dropped = droppedLine(held.dropped)
+            if (answer.length === 0) {
+              noAnswer =
+                held.dropped.length > 0
+                  ? 'nothing I drafted could be held to the pages I read'
+                  : 'the pages I kept do not answer it directly'
+            }
+          }
+        }
+      } else if (found.length > 0) {
+        noAnswer = 'none of the pages I kept had a passage that answers it directly'
+      }
+
+      const body = composeResearch({
+        about: rq.about,
+        answer,
+        dropped,
+        notes,
+        offTopicRead,
+        offTopicResults,
+        pages: found,
+        question,
+        ...(noAnswer === undefined ? {} : { noAnswer }),
+        ...(sourcedFrom === undefined ? {} : { sourcedFrom }),
+      })
+      return {
+        ...base,
+        announce: true,
+        body,
+        model,
+        // A model drafted the answer, even when every sentence of it was taken out: never a determinism claim then.
+        path: model === null ? await howComposed(db, job.jobId) : 'inference',
+        sources: [`job:${job.jobId}`, ...found.map(pageSource)],
+      }
     },
   }
 }
-
 function jsonOf(raw: unknown): Record<string, unknown> {
   if (typeof raw === 'string') {
     try {

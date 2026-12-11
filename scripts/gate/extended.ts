@@ -423,6 +423,11 @@ export const EXTENDED: readonly Proof[] = [
   p('project-calendar-conflict', 17, 'calendar conflicts are found and said'),
   p('style-keep', 19, "a person's style is kept across versions"),
   p('web-research', 23, 'web research is bounded and attributed (rolled back)'),
+  p(
+    'web-research-quality-1211',
+    36,
+    "web research keeps only what is about the question and answers only from it (11 December TEST run): the search is asked for the subject, never the whole sentence, at most 3 times; of the live run's four GOV.UK pages three are never opened and the fourth is read, noted 'not about ..., so not kept' and counted, while the battery pages are kept; the model is shown kept pages only and a sentence with a figure its page lacks, an uncited one and one citing an unread page are removed and counted; nothing relevant keeps and cites nothing and says so; the ledger records provider and query, and app.hq_web_search reports the last provider with no query or key; app.hq_set_search_key refuses empty, wrong shape, another service's key and another office, stores a right one cleaned, which the worker reads and the status never shows; the chain then starts at Tavily and asks GOV.UK only for UK-government questions; the key is infra; controls catch a kept GOV.UK page, a mismatched figure and a leaked key; red without 1193 (ADR-0107)",
+  ),
   p('google-connections', 28, 'a Google connection is one per office with a durable state'),
   p(
     'google-connection-backfill',

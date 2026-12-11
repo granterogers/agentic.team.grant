@@ -7310,6 +7310,92 @@ function connectionsTab() {
     })
   })()
 
+  /*
+    WEB SEARCH (ADR-0107, migration 1193). Web research asks Tavily first when a key is saved, then DuckDuckGo, then
+    Wikipedia (GOV.UK only for a question about UK government matters). DuckDuckGo refuses the office from Supabase's
+    datacentre, so without a key most searches fall through to Wikipedia. The card says whether a key is saved (never any
+    of it), which provider answered this office's last search and when, and, for whoever runs this Team HQ, the three
+    steps and a password box. The box is cleared whatever happens, and the key is never read back to the page.
+  */
+  const SEARCH_NAME = { tavily: 'Tavily', 'duckduckgo-html': 'DuckDuckGo', wikipedia: 'Wikipedia', 'gov.uk': 'GOV.UK' }
+  const searchKeyForm = (again) => `<form class="st-form" data-search-key data-saidwrap autocomplete="off">
+      ${again ? '' : `<ol class="st-steps" data-search-steps>
+        <li>Sign up free at <b>app.tavily.com</b> (no card; 1,000 searches a month).<br><a class="btn" href="https://app.tavily.com" target="_blank" rel="noopener">Open Tavily</a></li>
+        <li>On its overview page, under <b>API Keys</b>, copy your key. It starts with <code>tvly-</code>.</li>
+        <li>Paste it here and press <b>Save key</b>. The next search uses it.</li>
+      </ol>`}
+      <label class="st-field"><span>${again ? 'A new Tavily API key' : 'Tavily API key'}</span>
+        <input class="st-input" data-search-key-value type="password" autocomplete="off" spellcheck="false"
+          data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+          placeholder="tvly-…" aria-label="Tavily API key" required></label>
+      <div class="st-ctl" style="justify-content:flex-start">
+        <button class="st-btn primary" type="submit">${again ? 'Replace key' : 'Save key'}</button>
+        <span class="st-said" data-said role="status" aria-live="polite"></span>
+      </div>
+      <p class="st-desc" style="margin:0">Kept in the vault and read only by the team when it searches. It is never shown again, here or anywhere.</p>
+    </form>`
+  const ws = config.WEB_SEARCH
+  const wsLast = ws.d?.last ?? null
+  const wsTone =
+    ws.state === null
+      ? ['off', 'Checking…']
+      : ws.state === 'failed'
+        ? ['off', 'Not checked']
+        : ws.d?.key_saved !== true
+          ? ['warn', 'No key saved']
+          : wsLast !== null && wsLast.ok === false
+            ? ['bad', 'Last search failed']
+            : ['ok', 'Key saved']
+  const wsLastLine =
+    wsLast === null
+      ? 'No search yet from this office.'
+      : `Last search ${when.words(String(wsLast.at))}: ${
+          wsLast.ok ? `answered by ${SEARCH_NAME[wsLast.provider] ?? String(wsLast.provider)}` : 'it did not work'
+        }.`
+  const webSearchBody = (() => {
+    const title = 'Web search'
+    if (ws.state === null) return ui.section({ title, body: ui.card([ui.empty('Asking…')]) })
+    if (ws.state === 'failed') return ui.section({ title, body: ui.card([ui.empty('Web search could not be read just now. Close Settings and open it again.')]) })
+    const d = ws.d ?? {}
+    const saved = d.key_saved === true
+    const order = saved ? 'Tavily first, then DuckDuckGo, then Wikipedia.' : 'DuckDuckGo first, then Wikipedia. With a Tavily key, Tavily is asked first.'
+    return ui.section({
+      title,
+      note: 'When the team researches something it searches the web, reads the pages that are about it, and keeps them with the project. A free Tavily key gives it a search engine that answers from where the team runs; without one, most searches fall back to Wikipedia.',
+      body: ui.card([
+        ui.row({
+          name: saved ? 'Tavily key saved' : 'No Tavily key saved',
+          desc: `${order} GOV.UK is asked only about UK government matters.`,
+          wrap: true,
+          kind: 'wide',
+          control: ui.chip(saved ? 'ok' : 'warn', saved ? 'Saved' : 'Not saved'),
+          attr: { 'data-search-status': saved ? 'saved' : 'missing' },
+        }),
+        ui.row({
+          name: 'Last search',
+          desc:
+            wsLast === null
+              ? 'No search yet from this office.'
+              : `${wsLastLine.replace(/^Last search /, '').replace(/^./, (c) => c.toUpperCase())}${
+                  wsLast.ok ? '' : ` ${String(wsLast.detail ?? '').replace(/^./, (c) => c.toUpperCase()).replace(/([^.])$/, '$1.')}`
+                }`,
+          wrap: true,
+          kind: 'wide',
+          control:
+            wsLast === null
+              ? ui.chip('off', 'None yet')
+              : ui.chip(wsLast.ok ? 'ok' : 'bad', wsLast.ok ? SEARCH_NAME[wsLast.provider] ?? String(wsLast.provider) : 'Failed'),
+          attr: { 'data-search-last': wsLast === null ? 'none' : String(wsLast.provider) },
+        }),
+        canWrite() && d.may_save === true
+          ? saved
+            ? `<details class="ph-replace"><summary>Replace the Tavily key</summary>${searchKeyForm(true)}</details>`
+            : searchKeyForm(false)
+          : ui.empty(canWrite() ? 'Whoever runs this Team HQ saves the search key.' : 'Sign in to see more.'),
+      ]),
+    })
+  })()
+
   // Outside tool providers and the address other apps use: for people who build things.
   const providers = (config.PROVIDERS?.rows ?? []).map((p) => {
     const ok = p.last_probe_ok
@@ -7537,6 +7623,16 @@ function connectionsTab() {
           ? String(config.MICROSOFT_TODO.d?.account ?? 'Your To Do lists, in step.')
           : 'Brings in every To Do list, and gives each project a list of its own.',
       body: msTodo,
+    }),
+    // Web search (ADR-0107): the key web research uses, and which provider answered last. Its tile opens the card.
+    tile({
+      key: 'websearch',
+      name: 'Web search',
+      svg: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.2 15.2l5.3 5.3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+      tone: wsTone[0],
+      word: wsTone[1],
+      detail: ws.state === 'ready' ? wsLastLine : 'How the team searches the web when it researches.',
+      body: webSearchBody,
     }),
   ]
   // Everything else on this page sits in the same grid, as a full-width cell, so no block is left outside it.
@@ -9272,6 +9368,25 @@ function settingsSheet() {
       forgetPlatform()
       void loadPlatform(read, redrawHealth, true)
       redrawHealth()
+    })
+  }
+  /*
+    WEB SEARCH (1193, ADR-0107): the Tavily key goes to the gateway, which hands it to a function that checks its shape and
+    stores it in the vault; nothing here judges it. The box is emptied whatever happened, before the answer is awaited.
+  */
+  for (const form of v.querySelectorAll('[data-search-key]')) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const box = $('[data-search-key-value]', form)
+      const value = String(box?.value ?? '').trim()
+      if (box !== null) box.value = ''
+      const done = await attempt($('button[type="submit"]', form), 'Saving…', async () =>
+        await act('set_search_key', { p_token: value }),
+      'Saved. The next search uses it.')
+      if (!done) return
+      await config.hydrateWebSearch(read)
+      settingsSheet()
+      sheet(v, true)
     })
   }
   /*

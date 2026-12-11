@@ -102,7 +102,9 @@ describe('the committed tree', () => {
       if (
         /^(openrouter|supabase|backup|browser|github\.dispatch|github\.token|hq|voice|worker)/.test(
           n,
-        )
+        ) ||
+        // The worker's web-search key, classed infra by app.credential_class in 1193 (ADR-0107).
+        n === 'search.tavily_api_key'
       )
         return 'infra'
       if (/^(slack|telegram)/.test(n)) return 'channel'

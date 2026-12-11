@@ -133,6 +133,8 @@ export function extractPassages(
   terms: readonly string[],
   count = 2,
   maxChars = 320,
+  /** Extra weight for a sentence, such as one carrying a price when prices were asked for (ADR-0107). */
+  boost: (sentence: string) => number = () => 0,
 ): readonly string[] {
   // Block boundaries first (textOf keeps them as newlines): a menu of links is a run of short lines, never one sentence.
   const sentences = text
@@ -146,7 +148,10 @@ export function extractPassages(
     .map((s) => s.trim())
     .filter((s) => s.length >= 40)
   const ranked = sentences
-    .map((s, i) => ({ i, s, score: overlap(terms, s) }))
+    .map((s, i) => {
+      const o = overlap(terms, s)
+      return { i, s, score: o === 0 ? 0 : o + boost(s) }
+    })
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || a.i - b.i)
     .slice(0, count)
@@ -168,6 +173,89 @@ export interface FoundPage {
 /** The citation a page carries into any output: the SAVED ROW, then its words and where it is. */
 export const pageSource = (p: Pick<FoundPage, 'documentId' | 'title' | 'url'>): string =>
   `browser:${p.documentId} ${p.title} (${p.url})`
+
+/** A sentence carrying a figure of the kind a research question asks for: money, a share, a size, a duration. */
+export const carriesAFigure = (s: string): number =>
+  /[£$€]\s?\d|\d\s?(?:%|per\s?cent|p\b|kwh|kw\b|mwh|years?|months?|yrs?)|\b\d{2,}(?:,\d{3})+\b/i.test(
+    s,
+  )
+    ? 1
+    : 0
+
+export interface ResearchReply {
+  readonly question: string
+  /** The subject as a phrase ("home battery storage for solar"). */
+  readonly about: string
+  readonly pages: readonly FoundPage[]
+  /** The grounded answer's sentences (each carries [n] for pages[n-1]); empty when there is none. */
+  readonly answer: readonly string[]
+  /** Why there is no answer, when there is none and there are pages. */
+  readonly noAnswer?: string
+  /** "(2 sentences I drafted were left out ...)", or empty. */
+  readonly dropped: string
+  /** Pages opened and read that were not about the subject, and so not kept. */
+  readonly offTopicRead: number
+  /** Search results plainly about something else, not opened. */
+  readonly offTopicResults: number
+  /** Where the results came from, when it was not the first provider: said as it is. */
+  readonly sourcedFrom?: string
+  readonly notes: readonly string[]
+}
+
+const shorten = (s: string, max: number): string =>
+  s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s
+
+/**
+ * What the run says (ADR-0107): a short answer written from the kept pages only, each sentence carrying the number of
+ * the page it rests on, then the pages with their passages as written (shortened), so the evidence is under the answer.
+ * Pages read and found to be about something else are counted, never listed as sources. When nothing relevant was
+ * found, it says so plainly and keeps nothing.
+ */
+export function composeResearch(r: ResearchReply): string {
+  const offTopic = [
+    r.offTopicRead === 0
+      ? ''
+      : `${String(r.offTopicRead)} page${r.offTopicRead === 1 ? '' : 's'} I opened ${r.offTopicRead === 1 ? 'was' : 'were'} not about ${r.about} and ${r.offTopicRead === 1 ? 'was' : 'were'} not kept.`,
+    r.offTopicResults === 0
+      ? ''
+      : `${String(r.offTopicResults)} search result${r.offTopicResults === 1 ? ' was' : 's were'} plainly about something else and ${r.offTopicResults === 1 ? 'was' : 'were'} not opened.`,
+  ]
+    .filter((s) => s !== '')
+    .join(' ')
+  const from =
+    r.sourcedFrom === undefined ? '' : `\n\nWhere the results came from: ${r.sourcedFrom}.`
+  const tail = r.notes.length === 0 ? '' : `\n\nNot done: ${r.notes.join(' ')}`
+  if (r.pages.length === 0) {
+    const why =
+      r.offTopicRead + r.offTopicResults > 0
+        ? `nothing I found was about ${r.about}. ${offTopic}`
+        : r.notes.join(' ') || 'no page was readable.'
+    return (
+      `I searched for “${r.question.slice(0, 160)}” and have nothing to report: ${why} ` +
+      `I have kept nothing, and I did not press anything.${from}${r.notes.length > 0 && r.offTopicRead + r.offTopicResults > 0 ? tail : ''}`
+    )
+  }
+  const lines = r.pages.map((p, i) => {
+    const said =
+      p.passages.length === 0
+        ? 'Nothing on it answered the question directly, but it is kept as a source.'
+        : p.passages
+            .slice(0, 2)
+            .map((x) => `“${shorten(x, 220)}”`)
+            .join(' ')
+    return `[${String(i + 1)}] ${p.title} - ${p.url} (read ${p.retrievedOn}) [browser:${p.documentId}]\n${said}`
+  })
+  const head = `I looked into “${r.question.slice(0, 160)}” and kept ${String(r.pages.length)} page${r.pages.length === 1 ? '' : 's'} about ${r.about} with this project.`
+  const answer =
+    r.answer.length > 0
+      ? `\n\nIn short, from those pages only (each number is the page it rests on):\n${r.answer.join(' ')}${r.dropped === '' ? '' : `\n${r.dropped}`}`
+      : `\n\nI have not written a short answer: ${r.noAnswer ?? 'nothing I drafted could be held to the pages I read'}.${r.dropped === '' ? '' : ` ${r.dropped}`}`
+  return (
+    `${head}${answer}\n\n` +
+    `What each page says, in its own words:\n\n${lines.join('\n\n')}` +
+    `${offTopic === '' ? '' : `\n\n${offTopic}`}${from}${tail}\n\nI only read and saved; I did not press, submit or send anything.`
+  )
+}
 
 /**
  * What the run says. A cited summary INPUT, not a conclusion: every claim is a passage lifted from a page that is named,

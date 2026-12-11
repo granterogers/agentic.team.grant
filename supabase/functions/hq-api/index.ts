@@ -707,6 +707,9 @@ const SECTIONS: Readonly<
   task_sync: { fn: 'task_sync_panel', office: true },
   // The office's own Microsoft To Do connection, and every provider list the office has imported, grouped (ADR-0103).
   microsoft_todo: { fn: 'hq_microsoft_todo', office: true },
+  // Settings > Services > Web search (1193, ADR-0107): whether a Tavily key is saved (yes or no, never any of it), who
+  // may save one, and this office's last search (provider, when, whether it worked; never the query).
+  web_search: { fn: 'hq_web_search', office: true },
   task_lists: { fn: 'task_lists_glance', office: true },
   conversation: { fn: 'conversation_history', office: true, arg: 'p_project_id' },
   /*
@@ -1370,6 +1373,14 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     fn: 'hq_set_platform_token',
     office: true,
     required: ['p_service', 'p_token'],
+    by: 'p_by',
+  },
+  // 1193 (ADR-0107): the Tavily key web search uses, pasted in Settings > Services > Web search. Shape-checked and stored
+  // in the vault by the function; the operator's office and its own person only. Never returned; the worker reads it.
+  set_search_key: {
+    fn: 'hq_set_search_key',
+    office: true,
+    required: ['p_token'],
     by: 'p_by',
   },
   // `by`: connecting a Notion database is the yes to writing into it, and only a person's connecting counts (0641).
@@ -2558,6 +2569,8 @@ const OPERATOR_ONLY: ReadonlySet<string> = new Set([
   'slack_reconnect_begin',
   // 1188: a token that reads the whole platform's usage.
   'set_platform_token',
+  // 1193: the key every office's web searches use.
+  'set_search_key',
   'forget_google',
   'disconnect',
   'vikunja_connect',

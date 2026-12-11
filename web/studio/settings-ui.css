@@ -2223,6 +2223,10 @@
   margin-top: 6px;
   user-select: all;
 }
+/* Web search (ADR-0107): the three Tavily steps above the key box, as To Do's registration steps sit above theirs. */
+#settings [data-search-steps] {
+  margin: 0 0 20px;
+}
 #settings .st-more {
   margin-top: 4px;
   border-top: 1px solid var(--st-line);

@@ -465,9 +465,15 @@ export const buildPass = async (
     browserGatherHandler({ db, projectRef, serviceKey }),
     /*
       Searching the open web and keeping what is useful as project sources (web research). Reads only; it shares the
-      browser tier's budget, ledger and no-acting boundary, and refuses a harness job before anything leaves.
+      browser tier's budget, ledger and no-acting boundary, and refuses a harness job before anything leaves. The router
+      drafts the short answer from the kept passages, held to them in code (ADR-0107).
     */
-    webResearchHandler({ db, projectRef, serviceKey }),
+    webResearchHandler({
+      db,
+      projectRef,
+      router: cannotThink ? null : new ProviderRouter(db, orKey),
+      serviceKey,
+    }),
     /*
       Running a workflow on demand, under the month's minute ceiling (#17).
 

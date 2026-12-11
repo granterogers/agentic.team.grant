@@ -41,7 +41,8 @@
  * things and CLAUDE.md records what conflating them costs.
  */
 import { recordToolCall } from '../activity/record.ts'
-import { defaultSearchProvider } from '../browser/search.ts'
+import { researchQuery } from '../browser/query.ts'
+import { searchProviderFor } from '../browser/search-key.ts'
 import type { SqlExecutor } from '../db/executor.ts'
 import { extensionFor } from '../files/store.ts'
 import {
@@ -1568,15 +1569,17 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
           'this work did not come from a production door, so nothing was sent to a search engine',
         )
       }
-      const provider = defaultSearchProvider()
-      const found = await provider.search(question, WEB_RESULTS)
+      // ADR-0107: the subject is searched, never the sentence as written; Tavily first when a key is saved.
+      const query = researchQuery(question).query || question
+      const provider = await searchProviderFor(db, question)
+      const found = await provider.search(query, WEB_RESULTS)
       await db
         .execute(
           `select app.browser_note_via(app.job_office(${lit(jobId)}::uuid), null::uuid, ${lit(jobId)}::uuid,
-                                       'open', ${lit(provider.urlFor(question))}, ${String(found.ok)},
+                                       'open', ${lit(found.ok ? (found.url ?? provider.urlFor(query)) : provider.urlFor(query))}, ${String(found.ok)},
                                        ${lit(found.ok ? `search: ${String(found.results.length)} result(s)` : `search: ${found.detail}`)},
                                        null, 0,
-                                       ${lit(JSON.stringify({ how: 'search', query: question }))}::jsonb)`,
+                                       ${lit(JSON.stringify({ how: 'search', provider: found.provider, query }))}::jsonb)`,
         )
         .catch(() => undefined)
       if (!found.ok) {
@@ -1592,8 +1595,8 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
           found: false,
           ids: [],
           saw: '',
-          impediment: `the search found nothing for "${question.slice(0, 80)}"`,
-          searched: question,
+          impediment: `the search found nothing for "${query.slice(0, 80)}"`,
+          searched: query,
         }
       }
       return {
@@ -1601,7 +1604,7 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
         found: true,
         ids: results.map((r) => r.url),
         saw: outsideFence(
-          `Search results for "${question}" (no page was opened):\n\n${results
+          `Search results for "${query}" (no page was opened):\n\n${results
             .map(
               (r, i) =>
                 `[w${String(i + 1)}] ${r.title.replace(/\s+/g, ' ').trim().slice(0, 200)} — ${r.url}\n` +
@@ -1610,7 +1613,7 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
             .join('\n\n')}`,
         ),
         untrusted: true,
-        searched: question,
+        searched: query,
         provider: found.provider,
         ...(found.note === undefined ? {} : { note: found.note }),
       }

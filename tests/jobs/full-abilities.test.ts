@@ -181,7 +181,7 @@ describe('the worker: outward kinds in the TEST office, while the switch is on',
 describe('the two web-search doors ask the same decision, after the harness predicate and before the search', () => {
   for (const [file, search] of [
     ['src/handlers/web-research.ts', 'provider.search('],
-    ['src/agents/perform.ts', 'provider.search(question, WEB_RESULTS)'],
+    ['src/agents/perform.ts', 'provider.search(query, WEB_RESULTS)'],
   ] as const) {
     it(file, () => {
       const src = readFileSync(file, 'utf8')

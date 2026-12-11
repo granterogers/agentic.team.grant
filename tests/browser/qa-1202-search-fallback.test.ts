@@ -117,22 +117,40 @@ describe('GOV.UK search', () => {
   })
 })
 
+/*
+  ADR-0107 changed what follows DuckDuckGo: Wikipedia for everything, GOV.UK only for a question about UK government
+  matters (it answered a battery question with visas). The property B2-13 asked for is unchanged: the note says which
+  provider answered, and why the ones before it did not. tests/browser/search-chain.test.ts holds the rest of the order.
+*/
+const WIKI_EMPTY = { query: { search: [] } }
+
 describe('the fallback is said as what it is', () => {
-  it('main engine refused, GOV.UK answered: ok, and the provider names both', async () => {
-    const { impl } = scripted([html('', 202), html('', 202), json(GOVUK)])
-    const out = await defaultSearchProvider({ fetchImpl: impl, retryPauseMs: 0 }).search(
-      'Employment Rights Act 2025',
-      5,
-    )
+  it('main engine refused, GOV.UK answered a government question: ok, and the note names both', async () => {
+    // DuckDuckGo twice, Wikipedia (full query, then its first four words), then GOV.UK.
+    const { impl } = scripted([
+      html('', 202),
+      html('', 202),
+      json(WIKI_EMPTY),
+      json(WIKI_EMPTY),
+      json(GOVUK),
+    ])
+    const out = await defaultSearchProvider({
+      fetchImpl: impl,
+      govUk: true,
+      retryPauseMs: 0,
+    }).search('Employment Rights Act 2025 small employers', 5)
     expect(out.ok).toBe(true)
     if (out.ok) {
       expect(out.provider).toBe('gov.uk')
-      expect(out.note).toMatch(/^the main web search was unavailable/)
-      expect(out.note).toMatch(/from gov\.uk only/)
+      expect(out.note).toMatch(/DuckDuckGo was unavailable/)
+      expect(out.note).toMatch(/Wikipedia found nothing for this/)
+      expect(out.note).toMatch(
+        /these results are from GOV\.UK only, so they cover UK government pages/,
+      )
     }
   })
 
-  it('both fail: a plain "web search is unavailable"', async () => {
+  it('every provider fails: a plain "web search is unavailable"', async () => {
     const { impl } = scripted([html('', 202), html('', 202), json({}, 500)])
     const out = await defaultSearchProvider({ fetchImpl: impl, retryPauseMs: 0 }).search('x', 5)
     expect(out.ok).toBe(false)
@@ -142,11 +160,15 @@ describe('the fallback is said as what it is', () => {
     }
   })
 
-  it('GOV.UK has nothing: still unavailable, never an empty "no results"', async () => {
-    const { impl } = scripted([html('', 202), html('', 202), json({ results: [] })])
+  it('the only provider that answered had nothing: an honest empty answer that says who was asked', async () => {
+    const { impl } = scripted([html('', 202), html('', 202), json(WIKI_EMPTY)])
     const out = await defaultSearchProvider({ fetchImpl: impl, retryPauseMs: 0 }).search('x', 5)
-    expect(out.ok).toBe(false)
-    if (!out.ok) expect(out.detail).toMatch(/had nothing for this/)
+    expect(out.ok).toBe(true)
+    if (out.ok) {
+      expect(out.results).toEqual([])
+      expect(out.note).toMatch(/DuckDuckGo was unavailable/)
+      expect(out.note).toMatch(/Wikipedia found nothing for this/)
+    }
   })
 
   it('control: when the main engine answers, the fallback is never asked', async () => {

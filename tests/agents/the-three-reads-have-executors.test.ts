@@ -213,7 +213,8 @@ describe('R285 web.search searches, opens nothing and keeps nothing', () => {
     })
     const { db, sql } = production(false)
     const seen = await run('web.search', db)
-    expect(engine.search).toHaveBeenCalledWith('the venue booking for Tuesday', 5)
+    // ADR-0107: the subject is searched, not the sentence as written.
+    expect(engine.search).toHaveBeenCalledWith('venue booking tuesday', 5)
     expect(seen.found).toBe(true)
     expect(seen.untrusted).toBe(true)
     expect(seen.ids).toEqual(['https://example.org/hire', 'https://example.org/prices'])
