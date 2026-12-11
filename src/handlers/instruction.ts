@@ -3403,17 +3403,12 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         THE SAME KIND OF WORK, OR IT IS NOT A REPEAT (live test of 11 December 2026, bug 3; `sameKindWork`).
 
         "Search the web for that" after the team had answered in prose was suppressed as a repeat and no search ran. A
-        request that names the web is never suppressed (it is the only way to ask for the web after anything else), and
-        any other request is weighed only against work of the kind it would start: a web search against a web search
-        that kept its sources, a document against a document, team work against team work.
+        request that names the web is never suppressed (it is the only way to ask for the web after anything else), and a
+        request the web door will take is weighed only against a web search that kept its sources. Anything else is
+        weighed against all the conversation's work, as before.
       */
       const namedTheWeb = entitled.namesTheWeb(turn.kept)
-      const wantedKind: WorkKind =
-        entitled.research(turn.kept) !== null
-          ? 'web.research'
-          : !forwarded && artifactRequest(turn.kept) !== null
-            ? 'artifact.report'
-            : 'office.instruction'
+      const wantedKind: WorkKind = entitled.research(turn.kept) !== null ? 'web.research' : 'other'
       const alreadyRunning =
         String(payload.handed_off_by ?? '') !== '' ||
         askedForAnother !== null ||

@@ -3,8 +3,8 @@
  *
  * After the team had answered the battery question in prose (no search ran), "Search the web for that" got "You asked
  * me that a moment ago and it came back" and no search. The repeat judgement saw the same subject and called it the same
- * work. Now: a request that names the web is never short-circuited, and any other request is weighed only against
- * finished or running work of the SAME kind, a web search only against one that kept its sources.
+ * work. Now: a request that names the web is never short-circuited, and a request the web door takes is weighed only
+ * against a web search, a finished one only when it kept its sources. Any other request is weighed as before.
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
@@ -58,15 +58,16 @@ describe('live-1211 bug 3: a web search is a repeat only of a web search that re
       'd',
     ])
   })
-  it('team work is never a repeat of a web search or a document, and stays as before otherwise', () => {
-    expect(
-      sameKindWork([team, searchedWell, report, unknown], 'office.instruction').map((w) => w.job),
-    ).toEqual(['a', 'f'])
+  it('any other request is weighed against all the work, exactly as before (duplicate-after-completion)', () => {
+    expect(sameKindWork([team, searchedWell, report, unknown], 'other').map((w) => w.job)).toEqual([
+      'a',
+      'c',
+      'e',
+      'f',
+    ])
   })
-  it('a document is a repeat only of a document', () => {
-    expect(sameKindWork([team, searchedWell, report], 'artifact.report').map((w) => w.job)).toEqual(
-      ['e'],
-    )
+  it('a web request is never weighed against a document either', () => {
+    expect(sameKindWork([report], 'web.research')).toEqual([])
   })
   it('a candidate with no kind is never offered to a web search', () => {
     expect(sameKindWork([unknown], 'web.research')).toEqual([])

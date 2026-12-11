@@ -26,8 +26,10 @@ whose dial was set to act.
    X", "X's 2023 survey") that matches nothing the turn read is taken out. One sentence then says so. This runs last,
    in code, in the instruction reply and in the synthesis relay. The simulation scores it as the hard failure
    `invented_source`.
-3. **Repeats are weighed by kind.** A request that names the web is never suppressed as a repeat. Any other request is
-   matched only against work of the kind it would start. A finished web search counts only if it kept sources.
+3. **A web search is a repeat only of a web search.** A request that names the web is never suppressed as a repeat. A
+   request the web door takes is matched only against web searches, and a finished one counts only if it kept
+   sources. Every other request is matched against all the conversation's work, as before (a repeated team or document
+   request is still answered from its result).
 4. **A negated kind is not asked for.** "audio-free", "no audio" and "without audio" never queue audio.
 5. **A web search's kept pages are project material.** They are documents, each with its address. "Write that up"
    after a search hands the report that search's pages. Unsourced chat is still not material, and a file written from

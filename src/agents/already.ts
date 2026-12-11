@@ -79,21 +79,16 @@ export const sameProjectWork = <T extends { readonly project?: string | null }>(
   After a research question went to the team (no search ran), "Search the web for that" was answered "You asked me
   that a moment ago and it came back" and NO search was started: the judgement above saw the same subject and called
   it the same work, and the team's prose answer was relayed as though it were the web's. The subject was the same; the
-  WORK was not. A request to search the web is only ever a repeat of a web search that kept its sources, and a request
-  for anything else is never a repeat of a web search (or a web search of it).
+  WORK was not. A request to search the web is only ever a repeat of a web search that kept its sources.
 
-  So the candidates are narrowed BEFORE the model is asked, in code, by what each job IS (`kind`, from
-  `app.conversation_work`), never by its wording:
-    - the work this request would start is `wanted` ('web.research', 'artifact.report', or the team's 'office.instruction');
-    - a candidate of another kind is not offered;
-    - a finished web search is offered only when its answer cites what it read (a `[browser:<id>]` or an address).
-  A candidate with no kind is offered only for team work, which is what the guard did before it knew kinds.
-  And a request that NAMES the web ("search the web for that") is never short-circuited at all: the caller does not ask.
+  So for a web search the candidates are narrowed BEFORE the model is asked, in code, by what each job IS (`kind`, from
+  `app.conversation_work`), never by its wording: only a web search is offered, and a finished one only when its answer
+  cites what it read (a `[browser:<id>]` or an address). Any other request is weighed against every candidate, exactly as
+  before the guard knew kinds: a document or team request repeated after team work is still answered from its result
+  (`duplicate-after-completion`). And a request that NAMES the web ("search the web for that") is never short-circuited
+  at all: the caller does not ask.
 */
-export type WorkKind = 'web.research' | 'artifact.report' | 'office.instruction'
-
-/** Kinds that are a distinct piece of work of their own: team work is never a repeat of one. */
-const OWN_KINDS: ReadonlySet<string> = new Set(['web.research', 'artifact.report'])
+export type WorkKind = 'web.research' | 'other'
 
 /** A web search's answer that read something: it cites a kept page or an address. */
 export const answeredWithSources = (answer: string): boolean =>
@@ -105,14 +100,14 @@ export const sameKindWork = <
   work: readonly T[],
   wanted: WorkKind,
 ): T[] =>
-  work.filter((w) => {
-    const kind = w.kind ?? null
-    if (wanted === 'office.instruction') return kind === null || !OWN_KINDS.has(kind)
-    if (kind !== wanted) return false
-    // Finished work must have succeeded at being that work: a web search that read nothing is no answer to repeat.
-    if (wanted === 'web.research' && w.answer !== undefined) return answeredWithSources(w.answer)
-    return true
-  })
+  wanted !== 'web.research'
+    ? [...work]
+    : work.filter(
+        (w) =>
+          (w.kind ?? null) === 'web.research' &&
+          // Finished work must have succeeded at being that work: a search that read nothing is no answer to repeat.
+          (w.answer === undefined || answeredWithSources(w.answer)),
+      )
 
 export async function alreadyPursuing(
   request: string,
