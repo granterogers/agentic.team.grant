@@ -176,6 +176,10 @@
       "note09DecV293": "9 December 2026, deploy:signin from 0cd0f84eb (0.222.0, main; checks under migration09Dec1175), under the owner's backlog approval. v293 ACTIVE (read from the Management API); health configured=true, a stranger 403, no origin 403, a dud refresh ok=false expired, nobody ok=false. It carries #512's shared machine-key rule (src/auth/machine-key.ts): the key before a rotation is accepted only inside its window. No rotation has been run.",
       "note": "16 October 2026, deploy:signin from 13c4a4f6 (v146 ACTIVE; health configured=true; a stranger 403; no origin 403; a dud refresh ok=false expired; nobody ok=false). Before it v143, 15 October 2026, deploy:signin from 5cf36d32 (PIN sign-in; passwords off, PASSWORD_SIGN_IN=0; refuses a stranger, a missing origin and a dud refresh with 403 or expired; health configured=true; the PIN path refuses an unknown login with the neutral sentence, proving the service role can read sign_in_pins). Earlier in the day: v136 from 754ab4b1, v139 and v141 (password experiments, retired). Before that v134 (10 October)"
     },
+    "microsoft-oauth": {
+      "version": "v1",
+      "note": "11 December 2026, deploy:microsoft from 384cf5f9f (0.235.0): first deploy, v1 ACTIVE. Probes: a callback without a state is refused (302), /start with no session is 404. Callback https://baujwlzcziasnfhhkchg.supabase.co/functions/v1/microsoft-oauth/callback. Not yet usable: the app registration's client id and secret are not saved (docs/ops/microsoft-todo-setup.md)."
+    },
     "hq-api": {
       "version": "v1180",
       "hqApiDeploy11DecV1180": "11 December 2026, deploy:hq from 384cf5f9f (0.235.0): v1180 ACTIVE (read from the Management API after deploy:hq and deploy:worker). It carries the platform_health read and set_platform_token (ADR-0102; the Supabase and Vercel tokens were then stored in the vault as supabase.management_token and vercel.api_token through app.hq_set_platform_token on the owner's explicit approval, nothing printed) and the Microsoft To Do actions (ADR-0103). Before it v1178; v1179 is not recorded here.",
