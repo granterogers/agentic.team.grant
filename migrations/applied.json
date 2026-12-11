@@ -933,5 +933,6 @@
   "1187_a_plan_is_offered_only_its_own_offices_switched_on_mcp_tools.sql": "5af994731fa9b77c2bbb5d578dd5569fa1d2e1e639ca8b34a3f3a903e53f8295",
   "1188_the_platforms_health_is_read_against_its_free_tier_limits.sql": "0ce7aaca933480d30ec493ece70594e1c87fd71ac24c2f163f44767f29a9c66e",
   "1190_a_task_provider_keeps_lists_and_every_project_has_its_own.sql": "6fc8d59a2a4bbad9c549bf48c531b0c4a058727f31415ab9edd267775bc1ea9d",
-  "1191_an_office_connects_its_own_microsoft_to_do.sql": "0dbc9ac56e76c37403be356c293e28474d62762b4dcd7b1b1a2ac445f5df5a15"
+  "1191_an_office_connects_its_own_microsoft_to_do.sql": "0dbc9ac56e76c37403be356c293e28474d62762b4dcd7b1b1a2ac445f5df5a15",
+  "1192_the_test_office_has_full_abilities_behind_one_switch.sql": "03e550ae28f18b083c0b1b63192779cf9187ec99c3a343e961e78de84ae6f269"
 }
