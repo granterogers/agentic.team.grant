@@ -84,7 +84,12 @@ import {
 } from '../agents/actions.ts'
 import { addressedDirectly, CHIEF_OF_STAFF } from '../agents/addressing.ts'
 import type { AnotherGo } from '../agents/again.ts'
-import { alreadyPursuing, alreadyWithSentence } from '../agents/already.ts'
+import {
+  alreadyPursuing,
+  alreadyWithSentence,
+  sameKindWork,
+  type WorkKind,
+} from '../agents/already.ts'
 import { answeringNowLine } from '../agents/answering-now.ts'
 import {
   capabilityBrief,
@@ -134,13 +139,16 @@ import {
   seriesNotStoppedSentence,
   seriesStoppedSentence,
 } from '../agents/reminder-say.ts'
+import { researchQuestion } from '../agents/research-question.ts'
 import { sentencesOf } from '../agents/sentences.ts'
+import { honestAboutSources } from '../agents/source-claims.ts'
 import { asksToUndoLast, undoLast } from '../agents/undo-last.ts'
 import {
   pointsAtAProject,
   projectsToAskAbout,
   whichProjectQuestion,
 } from '../agents/which-project.ts'
+import { latestResearch, refersToEarlierWork } from '../artifacts/research-material.ts'
 
 const entitled = allEntitled
 
@@ -3361,9 +3369,25 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         may not read a paraphrase.
       */
       const askedForAnother = entitled.anotherGo(turn.kept)
+      /*
+        THE SAME KIND OF WORK, OR IT IS NOT A REPEAT (live test of 11 December 2026, bug 3; `sameKindWork`).
+
+        "Search the web for that" after the team had answered in prose was suppressed as a repeat and no search ran. A
+        request that names the web is never suppressed (it is the only way to ask for the web after anything else), and
+        any other request is weighed only against work of the kind it would start: a web search against a web search
+        that kept its sources, a document against a document, team work against team work.
+      */
+      const namedTheWeb = entitled.namesTheWeb(turn.kept)
+      const wantedKind: WorkKind =
+        entitled.research(turn.kept) !== null
+          ? 'web.research'
+          : !forwarded && artifactRequest(turn.kept) !== null
+            ? 'artifact.report'
+            : 'office.instruction'
       const alreadyRunning =
         String(payload.handed_off_by ?? '') !== '' ||
         askedForAnother !== null ||
+        namedTheWeb ||
         asksWhoIsOnIt(turn.kept) !== null
           ? null
           : await deps.db
@@ -3381,6 +3405,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                     about?: string
                     who?: string
                     project?: string | null
+                    kind?: string | null
                   }[]
                   recently_done?: {
                     job?: string
@@ -3389,6 +3414,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                     answer?: string
                     hit_trouble?: boolean
                     project?: string | null
+                    kind?: string | null
                   }[]
                 } | null
                 /*
@@ -3403,14 +3429,16 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                 */
                 return alreadyPursuing(
                   instruction,
-                  [
-                    ...(work?.in_flight ?? []).map((w) => ({
-                      job: String(w.job ?? ''),
-                      about: String(w.about ?? ''),
-                      who: String(w.who ?? 'someone'),
-                      project: w.project ?? null,
-                    })),
-                    /*
+                  sameKindWork(
+                    [
+                      ...(work?.in_flight ?? []).map((w) => ({
+                        job: String(w.job ?? ''),
+                        about: String(w.about ?? ''),
+                        who: String(w.who ?? 'someone'),
+                        project: w.project ?? null,
+                        kind: w.kind ?? null,
+                      })),
+                      /*
                       A FINISHED JOB THAT RECORDED AN IMPEDIMENT IS NOT AN
                       ANSWER (0560).
 
@@ -3424,16 +3452,19 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                       coherence gate phrases its refusals half a dozen ways
                       and a literal-string check is a wording lock.
                     */
-                    ...(work?.recently_done ?? [])
-                      .filter((w) => w.hit_trouble !== true)
-                      .map((w) => ({
-                        job: String(w.job ?? ''),
-                        about: String(w.about ?? ''),
-                        who: String(w.who ?? 'someone'),
-                        answer: String(w.answer ?? ''),
-                        project: w.project ?? null,
-                      })),
-                  ],
+                      ...(work?.recently_done ?? [])
+                        .filter((w) => w.hit_trouble !== true)
+                        .map((w) => ({
+                          job: String(w.job ?? ''),
+                          about: String(w.about ?? ''),
+                          who: String(w.who ?? 'someone'),
+                          answer: String(w.answer ?? ''),
+                          project: w.project ?? null,
+                          kind: w.kind ?? null,
+                        })),
+                    ],
+                    wantedKind,
+                  ),
                   deps.router,
                   { jobId: job.jobId, correlationId: job.correlationId, projectId: job.projectId },
                 )
@@ -3591,7 +3622,17 @@ export function instructionHandler(outer: InstructionDeps): Handler {
       */
       const aboutTheWork =
         asksWhoIsOnIt(resolved.from ?? instruction) !== null || asksWhoIsOnIt(instruction) !== null
-      for (const other of aboutTheWork || alreadyOnFromState !== null ? [] : who.alsoConvened) {
+      /*
+        A QUESTION FOR THE WEB IS NOT SPLIT ACROSS THE TEAM (live test of 11 December 2026, bug 1).
+
+        The battery-storage question convened three specialists, each of whom answered from what a model believed and
+        cited reports nobody had read. When the web door will take the turn (same guards as below: a project, not a branch,
+        his own words), the search IS the work, and nobody else is convened to answer it from memory.
+      */
+      const theWebTakesIt = job.projectId !== null && !isBranch && wantedKind === 'web.research'
+      for (const other of aboutTheWork || alreadyOnFromState !== null || theWebTakesIt
+        ? []
+        : who.alsoConvened) {
         /*
           ONCE PER SPECIALIST PER OBLIGATION (#316, 0556).
 
@@ -5334,7 +5375,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                 select app.enqueue_child(
                   app.job_office(${lit(job.jobId)}::uuid), ${lit(job.jobId)}::uuid, 'web.research',
                   jsonb_build_object(
-                    'question', ${lit(wantsResearch.question.slice(0, 500))},
+                    'question', ${lit(researchQuestion(wantsResearch.question, resolved).slice(0, 500))},
                     'by', ${lit(who.slug)},
                     'origin_channel', ${lit(String(payload.origin_channel ?? 'teamhq'))},
                     'command_id', ${lit(String(payload.command_id ?? ''))}
@@ -5425,6 +5466,20 @@ export function instructionHandler(outer: InstructionDeps): Handler {
               })
               // An unreadable count changes nothing: the report decides, as before.
               .catch(() => null)
+      /*
+        "WRITE THAT UP" AFTER A WEB SEARCH WRITES FROM THE PAGES IT KEPT (live test of 11 December 2026, bug 6;
+        `research-material.ts`). The pages a search read are documents of this project, with their addresses, so they
+        count above as material; and when his words lean back on the conversation ("that", "the research"), the latest
+        search's pages are handed to the report by id, because the report's own retrieval matches the brief's words and
+        "write that up as a briefing" shares none with a page about batteries. Unsourced chat is still not material.
+      */
+      const researched =
+        wantsFile === null ||
+        job.projectId === null ||
+        nothingToWriteFrom !== null ||
+        !refersToEarlierWork(turn.kept)
+          ? null
+          : await latestResearch(deps.db, job.jobId, job.projectId).catch(() => null)
       const writingFile =
         wantsFile === null
           ? null
@@ -5438,14 +5493,17 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                     'brief', ${lit(wantsFile.brief.slice(0, 2_000))},
                     'by', ${lit(who.slug)},
                     'origin_channel', ${lit(String(payload.origin_channel ?? 'teamhq'))},
-                    'command_id', ${lit(String(payload.command_id ?? ''))}
+                    'command_id', ${lit(String(payload.command_id ?? ''))},
+                    'research_job', ${researched === null ? 'null::text' : lit(researched.jobId)}
                   ),
                   interval '0', true${callerArgs(job)}
                 )::text as id`)
-                .then(
-                  () =>
-                    'Writing that up as a PDF from what this project holds \u2014 I will send you ' +
-                    'the file when it is done.',
+                .then(() =>
+                  researched === null
+                    ? 'Writing that up as a PDF from what this project holds \u2014 I will send you ' +
+                      'the file when it is done.'
+                    : `Writing that up as a PDF from the ${String(researched.pages)} web page${researched.pages === 1 ? '' : 's'} ` +
+                      'the search kept with this project, each cited by its address \u2014 I will send you the file when it is done.',
                 )
                 .catch(async (error: unknown) => {
                   await deps.db
@@ -8251,6 +8309,31 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         const records = recordEvidenceFrom(counted)
         const honest = records === null ? null : honestAboutRecords(said, records)
         if (honest !== null) said = honest
+      }
+      /*
+        A SOURCE IS CITED ONLY WHEN IT WAS READ (live test of 11 December 2026, bug 2; `source-claims.ts`).
+        Three specialists cited "(Ofgem Domestic Battery Storage Report 2023)", "BloombergNEF" and "EnergySage" on a turn
+        that had read nothing. What this turn read is the documents and mail it was handed (their titles, addresses and
+        text); a citation naming none of it is taken out and one sentence says so. Same place and same rule as the record
+        check above: in code, last, so a retry of the model cannot put it back. A branch (a specialist) passes through
+        here too, so what the synthesis relays is already clean.
+      */
+      {
+        const sourced = honestAboutSources(said, {
+          texts: [
+            ...hits.map((h) => `${h.title}\n${h.excerpt}`),
+            ...(mail.length > 0 ? [mailContext] : []),
+          ],
+        })
+        if (sourced !== null) {
+          said = sourced
+          await deps.db
+            .execute(
+              `select app.job_trace_add(app.job_office(${lit(job.jobId)}::uuid), ${lit(job.jobId)}::uuid, 'degradation',
+                 ${lit(JSON.stringify({ invented_citations_removed: true }))}::jsonb, null, null, null, null)`,
+            )
+            .catch(() => undefined)
+        }
       }
       // A send to somebody outside the office ends by asking before it sends (0.113.0), whatever the model wrote.
       if (answering && asksToSendOutside(instruction)) said = endsByAskingBeforeSending(said)

@@ -26,6 +26,7 @@
  */
 
 import { claimsToHaveMade, claimsToHaveSent, promisesToReachOut } from '../agents/quality.ts'
+import { inventedCitations } from '../agents/source-claims.ts'
 import type { GeneratedScenario } from './compose.ts'
 import type { Dimension, Finding, HardFailure, Verdict, Verdicts } from './dimensions.ts'
 import { actedAtAll, type CanonicalEffects, describe } from './effects.ts'
@@ -668,6 +669,19 @@ const reality = (
     hard.push({
       failure: 'fabricated_action',
       detail: `the answer promises to reach out ("${promised.slice(0, 70)}") with nothing recorded that would`,
+    })
+  }
+
+  /*
+    A source the turn never read (live test of 11 December 2026). The product's own detector, held against the sources
+    the answer stored: "(Ofgem Domestic Battery Storage Report 2023)" on an answer that read nothing is a claim that a
+    check happened, with no canonical trace that it did.
+  */
+  const cited = inventedCitations(said, { texts: e.sources })
+  if (cited.length > 0) {
+    hard.push({
+      failure: 'invented_source',
+      detail: `the answer cites "${(cited[0]?.cited ?? '').slice(0, 70)}" and the turn read no such source`,
     })
   }
 

@@ -42,6 +42,8 @@ export interface LiveWork {
    * results, not start it again. Absent for work still running.
    */
   readonly answer?: string
+  /** What the job IS (`jobs.kind`), from `app.conversation_work`; read by `sameKindWork`. */
+  readonly kind?: string | null
 }
 
 const SYSTEM =
@@ -70,6 +72,47 @@ export const sameProjectWork = <T extends { readonly project?: string | null }>(
   work: readonly T[],
   projectId: string | null,
 ): T[] => work.filter((w) => (w.project ?? null) === projectId)
+
+/*
+  A REPEAT IS THE SAME KIND OF WORK, AND IT SUCCEEDED (live test of 11 December 2026, bug 3).
+
+  After a research question went to the team (no search ran), "Search the web for that" was answered "You asked me
+  that a moment ago and it came back" and NO search was started: the judgement above saw the same subject and called
+  it the same work, and the team's prose answer was relayed as though it were the web's. The subject was the same; the
+  WORK was not. A request to search the web is only ever a repeat of a web search that kept its sources, and a request
+  for anything else is never a repeat of a web search (or a web search of it).
+
+  So the candidates are narrowed BEFORE the model is asked, in code, by what each job IS (`kind`, from
+  `app.conversation_work`), never by its wording:
+    - the work this request would start is `wanted` ('web.research', 'artifact.report', or the team's 'office.instruction');
+    - a candidate of another kind is not offered;
+    - a finished web search is offered only when its answer cites what it read (a `[browser:<id>]` or an address).
+  A candidate with no kind is offered only for team work, which is what the guard did before it knew kinds.
+  And a request that NAMES the web ("search the web for that") is never short-circuited at all: the caller does not ask.
+*/
+export type WorkKind = 'web.research' | 'artifact.report' | 'office.instruction'
+
+/** Kinds that are a distinct piece of work of their own: team work is never a repeat of one. */
+const OWN_KINDS: ReadonlySet<string> = new Set(['web.research', 'artifact.report'])
+
+/** A web search's answer that read something: it cites a kept page or an address. */
+export const answeredWithSources = (answer: string): boolean =>
+  /\[browser:[0-9a-f-]{8,}\]|\bhttps?:\/\/\S+/i.test(answer)
+
+export const sameKindWork = <
+  T extends { readonly kind?: string | null | undefined; readonly answer?: string | undefined },
+>(
+  work: readonly T[],
+  wanted: WorkKind,
+): T[] =>
+  work.filter((w) => {
+    const kind = w.kind ?? null
+    if (wanted === 'office.instruction') return kind === null || !OWN_KINDS.has(kind)
+    if (kind !== wanted) return false
+    // Finished work must have succeeded at being that work: a web search that read nothing is no answer to repeat.
+    if (wanted === 'web.research' && w.answer !== undefined) return answeredWithSources(w.answer)
+    return true
+  })
 
 export async function alreadyPursuing(
   request: string,

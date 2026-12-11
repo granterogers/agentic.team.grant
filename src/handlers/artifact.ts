@@ -42,6 +42,7 @@ import { applyDesign, type Design, designBrief, effectiveStyle } from '../artifa
 import { deterministicDraft, deterministicKind } from '../artifacts/deterministic.ts'
 import { type FetchLogoBytes, loadLogo, storageFetcher } from '../artifacts/logo.ts'
 import { type Block, coverTakes, type Report, renderReport } from '../artifacts/report.ts'
+import { researchPages } from '../artifacts/research-material.ts'
 import { resolveSourceDocument, revisesEarlier, sourcePhrase } from '../artifacts/source.ts'
 import { filenameFor, storeArtifact } from '../artifacts/store.ts'
 import {
@@ -505,9 +506,18 @@ export function artifactHandler(deps: ArtifactDeps): Handler {
                 source === null && prior !== null
                   ? prior.sources.flatMap((x) => UUID.exec(x.ref)?.[0] ?? [])
                   : []
+              /*
+                The pages a web search kept, when the brief leans back on it ("write that up"): material the project
+                holds, with their addresses, handed over by id (live test of 11 December 2026, bug 6). Only that
+                search's pages in this project and office; an id that names anything else finds nothing.
+              */
+              const researchJob = String(payload?.research_job ?? '')
+              const researchIds =
+                researchJob === ''
+                  ? []
+                  : await researchPages(db, job.jobId, projectId, researchJob).catch(() => [])
               const explicit = await explicitHits(db, job.jobId, [
-                ...(source === null ? [] : [source.id]),
-                ...priorIds,
+                ...new Set([...(source === null ? [] : [source.id]), ...priorIds, ...researchIds]),
               ])
               if (source !== null && explicit.length === 0 && ask === null) {
                 ask = {

@@ -156,6 +156,44 @@ const AS_AN_EXAMPLE =
 const mentionedNotAsked = (text: string, at: number): boolean =>
   AS_AN_EXAMPLE.test(text.slice(Math.max(0, at - 60), at))
 
+/*
+  "AUDIO-FREE" IS NOT AUDIO (live test of 11 December 2026).
+
+  "generate a briefing doc / audio-free report in it" was planned as "Make audio overview": the bare `/\baudio\b/`
+  matches inside "audio-free", and equally inside "no audio", "without audio" and "not an audio overview". A word
+  that is named in order to EXCLUDE it is the opposite of a request for it, so a match is read with its company:
+
+    after it   "-free", " free", "-less", "less" ("audio-free", "audioless")
+    before it  a negation within the same clause: no, not, without, non-, minus, skip, rather than, instead of,
+               except, excluding, don't want / do not need ...
+
+  Only the few words just before the match are read, so a "not" two clauses earlier ("not now, but make an audio
+  overview") does not cancel a real request.
+*/
+const NEGATED_AFTER = /^\s*-?\s*(?:free|less)\b/i
+const NEGATED_BEFORE =
+  /(?:\b(?:no|not|without|minus|skip(?:ping)?|excluding|except|never|avoid(?:ing)?|rather\s+than|instead\s+of|other\s+than|but\s+not|(?:don'?t|do\s+not|doesn'?t|does\s+not)\s+(?:want|need|make|generate|create|include|do))\s+(?:(?:an?|the|any|one|some)\s+)?|\bnon-?\s*)$/i
+
+/** True when the word at `at` (of `length` characters) is named to exclude it: "audio-free", "no audio". */
+export const negatedAt = (text: string, at: number, length: number): boolean =>
+  NEGATED_AFTER.test(text.slice(at + length, at + length + 8)) ||
+  NEGATED_BEFORE.test(text.slice(Math.max(0, at - 40), at))
+
+/** The first match of `phrase` in `text` that is neither an example nor named to exclude it. */
+const firstAsked = (phrase: RegExp, text: string): RegExpExecArray | null => {
+  const every = new RegExp(
+    phrase.source,
+    phrase.flags.includes('g') ? phrase.flags : `${phrase.flags}g`,
+  )
+  for (const m of text.matchAll(every)) {
+    const at = m.index ?? 0
+    if (negatedAt(text, at, m[0].length)) continue
+    if (mentionedNotAsked(text, at)) continue
+    return m as RegExpExecArray
+  }
+  return null
+}
+
 export function notebookRequest(instruction: string): NotebookRequest | null {
   const text = instruction.toLowerCase()
   if (ASKING_ABOUT.test(instruction)) return null
@@ -168,9 +206,8 @@ export function notebookRequest(instruction: string): NotebookRequest | null {
   for (const pattern of PATTERNS) {
     if (pattern.needsNotebook && !named) continue
     for (const phrase of pattern.phrases) {
-      const match = phrase.exec(text)
+      const match = firstAsked(phrase, text)
       if (match !== null) {
-        if (mentionedNotAsked(text, match.index)) continue
         found.push({ kind: pattern.kind, at: match.index })
         break
       }
@@ -271,9 +308,8 @@ export function artifactListing(instruction: string): ArtifactListingRequest | n
   const found: { kind: RequestedKind; at: number }[] = []
   for (const pattern of PATTERNS) {
     for (const phrase of pattern.phrases) {
-      const m = phrase.exec(text)
+      const m = firstAsked(phrase, text)
       if (m === null) continue
-      if (mentionedNotAsked(text, m.index)) continue
       found.push({ kind: pattern.kind, at: m.index })
       break
     }
@@ -572,6 +608,56 @@ const WEB_WORD =
 const RESEARCH_VERB =
   /\b(search|research|look\s+(?:it\s+|this\s+|that\s+)?up|look\s+into|find\s+out|find\s+sources?|dig\s+into|google)\b/i
 
+/*
+  RESEARCH ABOUT THE OUTSIDE WORLD NEEDS NO WEB WORD (live test of 11 December 2026).
+
+  "Research the current state of home battery storage for solar in the UK: typical prices, the main products, and the
+  payback period. Cite your sources." started no search: it names no web, so the two-signal rule above declined it, the
+  team split it three ways, and three specialists answered with sources they had never read. Nobody says "on the web"
+  when the only place the answer can be is the web.
+
+  So a second, narrower door, every part of which must hold:
+    1. a research verb used as a REQUEST - opening the sentence, or after "please", "can you", "I want you to" ...;
+    2. a sign the subject is the outside world as it is NOW: he asks for sources to be cited, or for the current or
+       latest state, or for market facts (prices, products, suppliers, regulations, statistics ...) somewhere named
+       (in the UK, on the market) - "Research the pricing options" alone is still this office's own material;
+    3. nothing in it points at this office's own material: our documents, the project, the notebook, what Emma found,
+       the brief. "Research what our documents say about X" is a retrieval, and sending it to a search engine would
+       spend a free budget and send his words to a third party.
+  The expensive direction is still the false positive, so each list is short and every phrase has a test both ways.
+*/
+const ASKED_TO_RESEARCH =
+  /(?:^|[.!?:;]\s+|\b(?:please|pls|can\s+you|could\s+you|would\s+you|will\s+you|i\s+(?:want|need|would\s+like|'d\s+like)\s+(?:you\s+)?to|i'd\s+like\s+(?:you\s+)?to|go\s+and|then|and)\s+)(?:please\s+)?(?:do\s+some\s+research\s+(?:on|into)|research|look\s+up|look\s+into|find\s+out(?:\s+about)?|investigate|dig\s+into)\b/i
+const CITE_IT =
+  /\b(?:cite|citing|quote|give|include|list|with|add|name)\s+(?:your|the|its|their|all\s+(?:your|the)|some|proper|real)?\s*(?:sources?|citations?|references?)\b|\bsources?\s+(?:cited|please)\b|\bwith\s+links\s+to\s+(?:your\s+)?sources\b/i
+const CURRENT =
+  /\b(?:current(?:ly)?|latest|up[-\s]to[-\s]date|today'?s|nowadays|these\s+days|right\s+now|as\s+of\s+(?:now|today|20\d\d)|this\s+year|state\s+of\s+the\s+(?:art|market|industry)|recent(?:ly)?|20[2-3]\d)\b/i
+const MARKET =
+  /\b(?:prices?|costs?|how\s+much|products?|brands?|models?|suppliers?|manufacturers?|vendors?|providers?|competitors?|market|industry|regulations?|legislation|grants?|subsid(?:y|ies)|tariffs?|statistics|stats|trends?|news|payback|best\s+\w+\s+(?:to\s+buy|on\s+the\s+market))\b/i
+const OUT_THERE =
+  /\b(?:in\s+(?:the\s+)?(?:uk|us|usa|eu|europe|britain|england|scotland|wales|ireland|america|australia|canada|world)|uk|u\.k\.|worldwide|globally|nationally|on\s+the\s+market|in\s+the\s+market)\b/i
+const OUR_OWN =
+  /\b(?:our|my|his|her|their|this\s+project'?s|the\s+project'?s)\s+(?:[\w-]+\s+){0,3}?(?:documents?|docs?|notes?|files?|material|materials|brief|briefs|records?|notebook|drive|e-?mails?|mail|inbox|chats?|conversations?|minutes|data|spreadsheets?|budget|plan|figures|numbers|sales|customers?|clients?|team|staff|suppliers?|prices?|pricing|products?|costs?|contracts?|quotes?)\b|\bthe\s+(?:project\s+)?(?:brief|briefing|notebook|documents?|notes|files|minutes|transcripts?|attachments?)\b|\bwhat\s+(?:we|our|the\s+team|you)\s+(?:have|has|hold|holds|found|said|wrote|sent|know)\b|\b(?:in|from|across|through)\s+(?:the|this|our)\s+(?:project|notebook|documents?|drive|folder|files?|brief|inbox|records?)\b|\bwhat\s+(?:the|our)\s+(?:documents?|notes?|files?|brief|notebook|records?)\s+say/i
+
+/** "what Emma found", "what Kevin said": a colleague's or a contact's words are this office's material. Case matters. */
+const SOMEBODY_HERE =
+  /\bwhat\s+[A-Z][a-z]+\s+(?:has\s+|had\s+)?(?:found|said|wrote|sent|thinks|knows|reported|put\s+together)\b/
+
+/** A request to research the world outside this office, without the word "web" (see above). */
+export const outsideResearch = (said: string): boolean => {
+  if (!ASKED_TO_RESEARCH.test(said)) return false
+  if (OUR_OWN.test(said) || SOMEBODY_HERE.test(said)) return false
+  if (CITE_IT.test(said)) return true
+  if (CURRENT.test(said) && (MARKET.test(said) || OUT_THERE.test(said))) return true
+  return MARKET.test(said) && OUT_THERE.test(said)
+}
+
+/** He named the web himself: "search the web", "look it up online", "google it". Never short-circuited as a repeat. */
+export const namesTheWeb = (text: string): boolean => {
+  const said = text.trim().replace(GOOGLE_PRODUCT, ' ')
+  return WEB_WORD.test(said) && RESEARCH_VERB.test(said)
+}
+
 export function researchRequest(text: string): ResearchRequest | null {
   const said = text.trim()
   if (said === '' || FIRST_URL.test(said)) return null
@@ -580,7 +666,8 @@ export function researchRequest(text: string): ResearchRequest | null {
   // sentence ("my Google Drive") is not the web.
   if (notebookCreateRequest(said) !== null) return null
   const withoutProducts = said.replace(GOOGLE_PRODUCT, ' ')
-  if (!WEB_WORD.test(withoutProducts) || !RESEARCH_VERB.test(withoutProducts)) return null
+  const webAsked = WEB_WORD.test(withoutProducts) && RESEARCH_VERB.test(withoutProducts)
+  if (!webAsked && !outsideResearch(withoutProducts)) return null
   /*
     `mentionsWithoutAsking` knows making verbs only, so the same three shapes are asked here about the research verb:
     a prohibition ("do not google them"), advice ("should I search the web?") and somebody else's words relayed
