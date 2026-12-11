@@ -38,6 +38,12 @@ export interface EdgeOptions {
   env: Record<string, string>
   /** Verified sessions the stand-in identity service knows: bearer token -> email. */
   authUsers?: Record<string, string>
+  /**
+   * A stand-in for named OUTSIDE hosts (an OAuth token endpoint, an API), for a proof whose function must reach one. It
+   * answers a URL by returning a Response, or declines with undefined, and a URL it declines is refused exactly as before:
+   * the default stays "the replica and nothing else". Never a pass-through to the real network.
+   */
+  elsewhere?: (url: string, init?: RequestInit) => Promise<Response> | undefined
 }
 
 export interface Edge {
@@ -79,6 +85,8 @@ export async function startEdge(o: EdgeOptions): Promise<Edge> {
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input)
     if (!url.startsWith(DB_URL)) {
+      const stood = o.elsewhere?.(url, init)
+      if (stood !== undefined) return await stood
       refusedUrls.push(url)
       throw new Error(`REFUSED: an isolated edge function may only reach the replica, not ${url}`)
     }

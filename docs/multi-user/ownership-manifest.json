@@ -856,6 +856,14 @@
       "class": "OFFICE_CARRIER",
       "why": "No NOT NULL foreign-key path to an owned table, so the schema cannot guarantee its owner by derivation."
     },
+    "microsoft_oauth_states": {
+      "class": "OFFICE_CARRIER",
+      "why": "One-time PKCE states for an office connecting ITS OWN Microsoft To Do (1191, ADR-0103); the callback finds the office from the state, so the office is carried on the row."
+    },
+    "microsoft_todo_connections": {
+      "class": "OFFICE_CARRIER",
+      "why": "One row per office that connected Microsoft To Do (1191, ADR-0103): who, when, and the last round's health. The refresh token is in the vault, never here."
+    },
     "model_prices": {
       "class": "GLOBAL",
       "why": "Published model prices used only to compute modelled cost; public data."
@@ -1359,6 +1367,17 @@
         }
       ]
     },
+    "task_list_links": {
+      "class": "OFFICE_CARRIER",
+      "why": "A provider's list as the office knows it (1190, ADR-0103). An imported list need not belong to any dashboard project (project_id nullable), so the office is carried on the row.",
+      "cross": [
+        {
+          "columns": ["project_id"],
+          "parent": "projects",
+          "constraint": "task_list_links_project_id_fkey"
+        }
+      ]
+    },
     "task_links": {
       "class": "OFFICE_DERIVED",
       "path": [
@@ -1397,6 +1416,11 @@
           "columns": ["satisfies_blocker"],
           "parent": "blockers",
           "constraint": "tasks_satisfies_blocker_fkey"
+        },
+        {
+          "columns": ["list_link_id"],
+          "parent": "task_list_links",
+          "constraint": "tasks_list_link_id_fkey"
         }
       ]
     },

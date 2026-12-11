@@ -1922,3 +1922,319 @@
     min-height: 44px;
   }
 }
+
+/*
+  ============================================================ platform health ==
+  Settings > Usage and health > Platform health (ADR-0102, migration 1188). Three group cards (Supabase, Backups,
+  Vercel) side by side where there is room, one above the other on a phone. Each metric is its level in colour, shape
+  AND word (the chip), the number against its limit, and a bar with the two thresholds drawn on it, so a bar that is
+  nearly orange looks it. The colours are the Settings tokens, so both themes follow.
+*/
+#settings .svc-board--auto > #platform-health {
+  grid-column: 1 / -1;
+}
+#settings .ph-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0 0 14px;
+  padding: 14px var(--st-pad);
+  border: 1px solid var(--st-line-2);
+  border-radius: var(--st-r-card);
+  background: var(--st-panel);
+}
+#settings .ph-summary[data-level='orange'] {
+  border-color: color-mix(in srgb, var(--st-warn) 45%, transparent);
+  background: linear-gradient(90deg, var(--st-warn-wash), transparent 70%), var(--st-panel);
+}
+#settings .ph-summary[data-level='red'] {
+  border-color: color-mix(in srgb, var(--st-bad) 50%, transparent);
+  background: linear-gradient(90deg, var(--st-bad-wash), transparent 70%), var(--st-panel);
+}
+#settings .ph-summary p {
+  flex: 1 1 240px;
+  margin: 0;
+  font: 500 15px/22px var(--st-font);
+  color: var(--st-text);
+}
+#settings .ph-when {
+  font: 400 13px/18px var(--st-font);
+  color: var(--st-text-3);
+}
+#settings .ph-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+#settings .ph-group {
+  min-width: 0;
+  border: 1px solid var(--st-line-2);
+  border-radius: var(--st-r-card);
+  background: var(--st-panel);
+  box-shadow: var(--st-shadow);
+  overflow: hidden;
+}
+#settings .ph-group > * + *,
+#settings .ph-list > * + * {
+  border-top: 1px solid var(--st-line);
+}
+/*
+  Wide: Supabase holds most of the readings, so it takes two thirds and lays them out in two columns; Backups and Vercel
+  stack in the last third. The cards then end near the same line instead of one long column beside two short ones.
+*/
+@media (min-width: 1280px) {
+  #settings .ph-groups {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-areas: 'supabase backups' 'supabase vercel';
+    grid-template-rows: auto 1fr;
+  }
+  #settings .ph-group[data-group='supabase'] {
+    grid-area: supabase;
+  }
+  #settings .ph-group[data-group='backups'] {
+    grid-area: backups;
+  }
+  #settings .ph-group[data-group='vercel'] {
+    grid-area: vercel;
+  }
+  #settings .ph-group[data-group='supabase'] .ph-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  #settings .ph-group[data-group='supabase'] .ph-list > :nth-child(2) {
+    border-top: 0;
+  }
+  #settings .ph-group[data-group='supabase'] .ph-list > :nth-child(even) {
+    border-left: 1px solid var(--st-line);
+  }
+}
+#settings .ph-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px var(--st-pad) 14px;
+  background: var(--st-panel-2);
+}
+#settings .ph-title {
+  margin: 0;
+  font: 650 17px/24px var(--st-font);
+  color: var(--st-text);
+}
+#settings .ph-src {
+  margin: 2px 0 0;
+  font: 400 13px/18px var(--st-font);
+  color: var(--st-text-3);
+}
+#settings .ph-notice {
+  margin: 0;
+  padding: 14px var(--st-pad);
+  font: 400 14px/21px var(--st-font);
+  color: var(--st-text-2);
+}
+#settings .ph-notice.warn {
+  color: var(--st-warn);
+}
+#settings .ph-m {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 14px var(--st-pad) 16px;
+}
+#settings .ph-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'name chip' 'val val';
+  align-items: center;
+  gap: 2px 10px;
+}
+#settings .ph-name {
+  grid-area: name;
+  margin: 0;
+  font: 600 15px/22px var(--st-font);
+  color: var(--st-text);
+}
+#settings .ph-top .st-chip {
+  grid-area: chip;
+}
+#settings .ph-val {
+  grid-area: val;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font: 600 14px/20px var(--st-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--st-text-2);
+}
+#settings .ph-val:empty {
+  display: none;
+}
+#settings .ph-pct {
+  margin-left: auto;
+  font: 700 14px/20px var(--st-font);
+  color: var(--st-text);
+}
+#settings .ph-m[data-level='orange'] .ph-pct {
+  color: var(--st-warn);
+}
+#settings .ph-m[data-level='red'] .ph-pct {
+  color: var(--st-bad);
+}
+#settings .ph-bar {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--st-field);
+  box-shadow: inset 0 0 0 1px var(--st-line-2);
+}
+#settings .ph-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--st-ok);
+}
+#settings .ph-m[data-level='orange'] .ph-bar > i {
+  background: var(--st-warn);
+}
+#settings .ph-m[data-level='red'] .ph-bar > i {
+  background: var(--st-bad);
+}
+#settings .ph-tick {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--st-warn) 80%, var(--st-text));
+  opacity: 0.75;
+}
+#settings .ph-tick.red {
+  background: color-mix(in srgb, var(--st-bad) 80%, var(--st-text));
+}
+#settings .ph-says,
+#settings .ph-fix {
+  margin: 0;
+  font: 400 14px/21px var(--st-font);
+  color: var(--st-text-2);
+}
+#settings .ph-fix {
+  padding: 8px 12px;
+  border-radius: var(--st-r);
+  background: var(--st-warn-wash);
+  color: var(--st-text);
+}
+#settings .ph-m[data-level='red'] .ph-fix {
+  background: var(--st-bad-wash);
+}
+#settings .ph-fix strong {
+  font-weight: 650;
+}
+#settings .ph-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  font: 400 13px/18px var(--st-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--st-text-3);
+}
+#settings .ph-parts b {
+  font-weight: 600;
+  color: var(--st-text-2);
+}
+#settings .ph-group .st-form {
+  gap: 12px;
+}
+#settings .ph-hint {
+  margin: 0;
+  font: 400 13px/18px var(--st-font);
+  color: var(--st-text-3);
+}
+#settings .ph-replace > summary,
+#settings .ph-tables > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 var(--st-pad);
+  list-style: none;
+  cursor: pointer;
+  font: 600 14px/20px var(--st-font);
+  color: var(--st-text-2);
+}
+#settings .ph-replace > summary::-webkit-details-marker,
+#settings .ph-tables > summary::-webkit-details-marker {
+  display: none;
+}
+#settings .ph-replace > summary::after,
+#settings .ph-tables > summary::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-right: 2px solid var(--st-text-3);
+  border-bottom: 2px solid var(--st-text-3);
+  transform: rotate(45deg);
+  transition: transform 160ms ease;
+}
+#settings .ph-replace[open] > summary::after,
+#settings .ph-tables[open] > summary::after {
+  transform: rotate(-135deg);
+}
+#settings .ph-tables ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 var(--st-pad) 16px 40px;
+  font: 400 14px/20px var(--st-font);
+  color: var(--st-text-2);
+}
+#settings .ph-tables li {
+  padding-left: 4px;
+}
+#settings .ph-tables li > * {
+  vertical-align: baseline;
+}
+#settings .ph-tables li b {
+  float: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 560px) {
+  #settings .ph-summary {
+    padding: 14px 16px;
+  }
+  #settings .ph-m,
+  #settings .ph-head,
+  #settings .ph-notice {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+/* Microsoft To Do (ADR-0103): the registration steps above their two boxes, and the form folded away once it is done. */
+#settings [data-mstodo-steps] {
+  margin: 0 0 20px;
+}
+#settings [data-mstodo-steps] .st-code {
+  margin-top: 6px;
+  user-select: all;
+}
+#settings .st-more {
+  margin-top: 4px;
+  border-top: 1px solid var(--st-line);
+}
+#settings .st-more > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font: 500 14px/22px var(--st-font);
+  color: var(--st-text-2);
+}
+#settings .st-more[open] > summary {
+  margin-bottom: 8px;
+}

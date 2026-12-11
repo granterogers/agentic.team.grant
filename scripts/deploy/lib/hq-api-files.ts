@@ -29,4 +29,6 @@ export const HQ_API_FILES: readonly { name: string; from: string }[] = [
   { name: 'parts.ts', from: 'src/portability/parts.ts' },
   { name: 'set-store.ts', from: 'src/portability/set-store.ts' },
   { name: 'connection-items.ts', from: 'supabase/functions/hq-api/connection-items.ts' },
+  // Platform health's API half (1188, ADR-0102).
+  { name: 'platform-health.ts', from: 'src/ops/platform-health.ts' },
 ]

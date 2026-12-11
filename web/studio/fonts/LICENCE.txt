@@ -14,7 +14,16 @@ Instrument Sans
   https://openfontlicense.org
   Variable: weight 400-700, width 75%-100%. Latin subset.
 
-Both are self-hosted rather than linked, because Chromium in the capture
+Bricolage Grotesque (bricolage-grotesque-latin.woff2)
+  Copyright 2022 The Bricolage Grotesque Project Authors
+  (https://github.com/ateliertriay/bricolage)
+  SIL Open Font Licence 1.1; the full text is OFL-bricolage-grotesque.txt.
+  Variable: optical size 12-96, weight 200-800. Latin subset, from
+  @fontsource-variable/bricolage-grotesque 5.2.10 (the "opsz" axis file).
+  Used only by the opt-in depth finish (depth.css, ADR-0104), so a person
+  who has not chosen it never downloads it.
+
+All are self-hosted rather than linked, because Chromium in the capture
 sandbox cannot reach fonts.googleapis.com — a linked font means every
 screenshot is judged in the fallback face, which is how a typography note
 becomes worthless.

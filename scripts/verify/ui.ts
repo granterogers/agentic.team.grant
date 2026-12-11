@@ -12,6 +12,9 @@
  * Replaces the earlier version, which drove the retired studio at /classic/ and captured Sample rows from production through
  * the Management API (a write-classified path this check does not need). This one runs locally against the prototype, which
  * is the product's own rendering with invented data, so it contacts nothing.
+ *
+ * `UI_FINISH=depth npm run verify:ui` measures the same screens in the opt-in depth finish (ADR-0104), which must clear
+ * the same floors before it can become the look.
  */
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -111,6 +114,10 @@ const measure = async (
   screen: string,
 ) => {
   const context = await browser.newContext(opts)
+  if (process.env.UI_FINISH === 'depth')
+    await context.addInitScript(
+      "try { localStorage.setItem('studio.finish', 'depth') } catch { /* storage blocked */ }",
+    )
   const page = await context.newPage()
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message.slice(0, 140)))

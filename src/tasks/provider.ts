@@ -43,6 +43,12 @@ export interface CanonicalTask {
   /** Where this task already lives at the provider, when it has been there. */
   readonly externalId: string | null
   readonly externalProjectId: string | null
+  /**
+   * The provider LIST this task should be in (ADR-0103), decided by the engine from the office's own mapping: the
+   * list of the task's dashboard project, else the list it already lives in, else the provider's default. Null or
+   * absent means "the provider's default list", which is what a provider without lists has always done.
+   */
+  readonly listId?: string | null
 }
 
 /** A task as a provider reports it. */
@@ -61,6 +67,11 @@ export interface RemoteTask {
   readonly detail: string
   readonly done: boolean
   readonly priority: number | null
+  /**
+   * For a provider whose scale is coarser than the office's (To Do has three steps): the range of canonical priorities
+   * the reported value stands for. A canonical value already inside it is kept (ADR-0103, migration 1190).
+   */
+  readonly priorityWithin?: readonly [number, number] | null
   readonly dueOn: string | null
   readonly externalProjectId: string
   /** The office's own mark on this task, when the provider carries one (the canonical id it was created from). */
@@ -78,19 +89,61 @@ export interface UpsertResult {
  *
  * Four verbs. Anything a provider can do beyond these is not part of keeping
  * two lists in step, and putting it here would invite the engine to use it.
+ * Lists are the one addition (ADR-0103), and they are a separate interface,
+ * `ListedTaskProvider`, so a provider without them is still a whole provider.
  */
 export interface TaskProvider {
   /** The name stored in `task_links.provider`. Lower case, stable for ever. */
   readonly name: string
   /** Create or update. Idempotent on `externalId` when one is supplied. */
   upsert(task: CanonicalTask): Promise<UpsertResult>
-  /** Remove. Removing something already gone is a success, not an error. */
-  remove(externalId: string): Promise<void>
-  /** Everything the provider holds for this office. */
-  list(): Promise<RemoteTask[]>
+  /**
+   * Remove. Removing something already gone is a success, not an error. `listId` is where the task was last seen,
+   * for a provider whose addresses need it (Microsoft Graph's do); a provider that does not need it ignores it.
+   */
+  remove(externalId: string, listId?: string | null): Promise<void>
+  /**
+   * Everything the provider holds for this office. With `lists`, the tasks of exactly those lists (ADR-0103: tasks
+   * are pulled per list); without, whatever the provider has always meant by "this office's tasks".
+   */
+  list(lists?: readonly string[]): Promise<RemoteTask[]>
   /** Is it there at all? Used to tell an outage from a disagreement. */
   reachable(): Promise<boolean>
 }
+
+/**
+ * One list at a provider (ADR-0103). Microsoft To Do calls it a list and Grant calls it a category; Vikunja calls it a
+ * project. Whatever the word there, here it is a named place tasks live in, and nothing more.
+ */
+export interface RemoteList {
+  readonly id: string
+  readonly name: string
+  /** The provider's own default list: where a task with no project and no list of its own goes. */
+  readonly isDefault: boolean
+}
+
+/**
+ * A provider that keeps LISTS as well as tasks (ADR-0103). The list engine (`src/tasks/lists.ts`) imports every list it
+ * reports and gives each live dashboard project a list of its own. A provider that has no lists simply does not
+ * implement this, and its tasks go where they always went.
+ *
+ * There is deliberately no `deleteList`: the office never deletes a list at a provider (an archived project's list is
+ * left where it is, a disconnect leaves them all).
+ */
+export interface ListedTaskProvider extends TaskProvider {
+  /** Every list the account holds that tasks can be kept in. */
+  listLists(): Promise<RemoteList[]>
+  /** The list with exactly this name, made when there is none. Idempotent: two calls never make two lists. */
+  ensureList(name: string): Promise<RemoteList>
+  /** Rename a list. A list that is gone is an error the caller handles (it re-imports). */
+  renameList(id: string, name: string): Promise<void>
+}
+
+/** Whether a provider keeps lists. A shape test, so a provider gains lists by implementing them and nothing else. */
+export const keepsLists = (p: TaskProvider): p is ListedTaskProvider =>
+  typeof (p as Partial<ListedTaskProvider>).listLists === 'function' &&
+  typeof (p as Partial<ListedTaskProvider>).ensureList === 'function' &&
+  typeof (p as Partial<ListedTaskProvider>).renameList === 'function'
 
 /** A provider that could not be reached. Never a reason to touch native data. */
 export class ProviderDownError extends Error {
@@ -112,7 +165,10 @@ export class ProviderDownError extends Error {
  * wrong cause, and the fix (a new token) is a different fix.
  */
 export class ProviderAuthError extends ProviderDownError {
-  constructor(provider: string, status: number) {
+  constructor(
+    provider: string,
+    readonly status: number,
+  ) {
     super(provider, `the token was refused (http ${String(status)})`)
     this.name = 'ProviderAuthError'
   }

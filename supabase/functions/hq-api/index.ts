@@ -63,6 +63,9 @@ import { authorizeUrl, revokeToken } from './oauth.ts'
 import { supabaseObjectStore } from './object-store.ts'
 import { discardOriginals, gatherOriginals, planOriginals, writeOriginals } from './originals.ts'
 import { SET_LIMITS } from './parts.ts'
+// Platform health's API half (ADR-0102, migration 1188): uploaded beside the entrypoint by scripts/deploy/hq.ts, from
+// src/ops/platform-health.ts. What to ask Supabase and Vercel, and how an answer becomes a metric; it holds no limit.
+import { assemblePanels, type Panel } from './platform-health.ts'
 // The storage policy (#468): what an upload must be before it is stored (not empty, under the limits, a name that can be a
 // title). Any type is accepted (the owner's decision, 15 October 2026). Uploaded beside this file.
 import { checkUpload, decodeUpload, uploadName, uploadSizeRefusal } from './policy.ts'
@@ -702,6 +705,9 @@ const SECTIONS: Readonly<
     front of it.
   */
   task_sync: { fn: 'task_sync_panel', office: true },
+  // The office's own Microsoft To Do connection, and every provider list the office has imported, grouped (ADR-0103).
+  microsoft_todo: { fn: 'hq_microsoft_todo', office: true },
+  task_lists: { fn: 'task_lists_glance', office: true },
   conversation: { fn: 'conversation_history', office: true, arg: 'p_project_id' },
   /*
     How fast the conversation is growing, and how much room is left (#204).
@@ -1358,6 +1364,14 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     by: 'p_by',
   },
   slack_link_disconnect: { fn: 'slack_link_disconnect', office: true, required: [] },
+  // 1188: the Supabase access token or the Vercel token Platform health reads, pasted in Settings > Usage and health.
+  // Shape-checked and stored in the vault by the function; the operator's office and its own person only. Never returned.
+  set_platform_token: {
+    fn: 'hq_set_platform_token',
+    office: true,
+    required: ['p_service', 'p_token'],
+    by: 'p_by',
+  },
   // `by`: connecting a Notion database is the yes to writing into it, and only a person's connecting counts (0641).
   attach: {
     fn: 'hq_attach',
@@ -2184,6 +2198,27 @@ const ACTIONS: Readonly<Record<string, ActionSpec>> = {
     by: 'p_by',
   },
   vikunja_forget: { fn: 'hq_forget_vikunja', office: true, required: [] },
+  /*
+    MICROSOFT TO DO (1191, ADR-0103). The APP registration (client id and secret) is the deployment's and is set by its
+    operator, into the vault; the CONNECTION is each office's own, so connecting and disconnecting are a person of that
+    office acting on their own account. Connecting returns Microsoft's consent address with a one-time PKCE state; the
+    callback (`microsoft-oauth`) is what stores the refresh token, never this gateway.
+  */
+  microsoft_app_set: {
+    fn: 'hq_set_microsoft_app',
+    office: true,
+    required: ['p_client_id', 'p_client_secret'],
+    by: 'p_by',
+  },
+  microsoft_todo_connect: {
+    fn: 'hq_microsoft_connect_start',
+    office: true,
+    required: [],
+    by: 'p_by',
+  },
+  microsoft_todo_disconnect: { fn: 'hq_forget_microsoft', office: true, required: [], by: 'p_by' },
+  // "Sync now": makes the office's task-sync duty due at once; the worker runs it on its next pass.
+  tasks_sync_now: { fn: 'hq_tasks_sync_now', office: true, required: [], by: 'p_by' },
 }
 
 /**
@@ -2521,10 +2556,14 @@ const OPERATOR_ONLY: ReadonlySet<string> = new Set([
   'set_slack_credentials',
   'set_slack_signing_secret',
   'slack_reconnect_begin',
+  // 1188: a token that reads the whole platform's usage.
+  'set_platform_token',
   'forget_google',
   'disconnect',
   'vikunja_connect',
   'vikunja_forget',
+  // The deployment's Microsoft app registration (client id and secret), not one office's connection (ADR-0103).
+  'microsoft_app_set',
   'register_connector',
   'revoke_connector',
   'offer_connector_tool',
@@ -2562,6 +2601,8 @@ const OPERATOR_SECTIONS: ReadonlySet<string> = new Set([
   'ci_lately',
   'ci_budget',
   'bots',
+  // The Supabase project and the Vercel account against their free tiers (1188, ADR-0102). Branched below.
+  'platform_health',
 ])
 
 /*
@@ -4001,6 +4042,8 @@ const answer = async (request: Request): Promise<Response> => {
     const BRANCHED: Readonly<Record<string, string>> = {
       project_background: 'a project’s picture; takes ?slug=',
       notebook_check: 'the state of the notebook connection',
+      platform_health:
+        'the Supabase project and the Vercel account against their free tiers; the operator only; ?fresh=1 asks the APIs again',
     }
     const doc = {
       openapi: '3.1.0',
@@ -4635,6 +4678,68 @@ const answer = async (request: Request): Promise<Response> => {
     NotebookLM's live check (issue #502, Services tiles). Only the operator's page asks the reader, because the master
     token is the deployment's. Anyone else is told it is not checked from here, rather than being refused the page.
   */
+  /*
+    PLATFORM HEALTH (1188, ADR-0102). The operator gate above has already refused anyone else (OPERATOR_SECTIONS).
+
+    The database half needs no token: app.platform_health measures it and refuses an office that is not the operator's.
+    The API half asks the Supabase Management API and Vercel with the tokens the vault holds, read HERE with the service
+    key and handed only to fetch (src/ops/platform-health.ts). The answer carries numbers and sentences, never a token.
+    A reading is kept for platform.free_tier_limits.api_cache_minutes, so opening Settings does not ask the APIs again;
+    ?fresh=1 asks again, but not within a minute of the last reading.
+  */
+  if (name === 'platform_health') {
+    if (office === null) return json({ error: 'no_office' }, 403)
+    const serviceRpc = async (fn: string, body: Record<string, unknown>): Promise<unknown> => {
+      const r = await fetch(`${DB_URL}/rest/v1/rpc/${fn}`, {
+        method: 'POST',
+        headers: {
+          apikey: SERVICE_KEY,
+          Authorization: `Bearer ${SERVICE_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      })
+      if (!r.ok) throw new Error(`${fn} ${String(r.status)}`)
+      return await r.json()
+    }
+    let base: Record<string, unknown>
+    try {
+      base = (await serviceRpc('platform_health', { p_office: office })) as Record<string, unknown>
+    } catch {
+      return json({ error: 'The platform could not be measured just now.' }, 502)
+    }
+    if (base?.ok !== true) return json({ data: base })
+    // The machine key reads the database half only: the tokens are the operator's, asked for as the operator.
+    let panels: Panel[] = []
+    if (kind === 'person' && principal !== null && principal !== '') {
+      const operator = String(principal)
+      panels = await assemblePanels(base, url.searchParams.get('fresh') === '1', {
+        token: async (service) => {
+          const v = await serviceRpc('platform_api_token', {
+            p_office: office,
+            p_operator: operator,
+            p_service: service,
+          })
+          return typeof v === 'string' ? v : ''
+        },
+        fetch,
+        put: async (source, panel) => {
+          await serviceRpc('platform_reading_put', {
+            p_office: office,
+            p_operator: operator,
+            p_source: source,
+            p_reading: panel,
+          })
+        },
+        ref: new URL(DB_URL).hostname.split('.')[0] ?? '',
+        now: new Date(),
+      })
+    }
+    // The cached readings are carried in `panels`; the raw cache is not sent twice.
+    const rest = Object.fromEntries(Object.entries(base).filter(([k]) => k !== 'readings'))
+    return json({ data: { ...rest, panels } })
+  }
+
   /*
     WHAT A CONNECTION HOLDS (21 October 2026). Notion's items are the office's: any person of the office may read them,
     with the office's own integration token. NotebookLM's are the deployment's master token's, so only an operator may.

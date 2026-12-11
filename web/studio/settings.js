@@ -337,6 +337,26 @@ export const MAIL_BODIES = { bulk: 0, held: null, messages: 0, unread: 0 }
   card says so.
 */
 export const TASK_SYNC = { configured: null, url: null, project: null, linked: 0, trouble: [], health: null }
+/*
+  This office's own Microsoft To Do (ADR-0103, migration 1191). `state` is null until the office has answered, 'ready' with
+  its answer, or 'failed': three different sentences on the card, never "not connected" for a read that did not happen.
+*/
+export const MICROSOFT_TODO = { state: null, d: null }
+export function hydrateTodo(read, done) {
+  return read('microsoft_todo')
+    .then((d) => {
+      if (d !== null && typeof d === 'object' && typeof d.app_ready === 'boolean') {
+        MICROSOFT_TODO.d = d
+        MICROSOFT_TODO.state = 'ready'
+      } else {
+        MICROSOFT_TODO.state = 'failed'
+      }
+    })
+    .catch(() => {
+      MICROSOFT_TODO.state = 'failed'
+    })
+    .then(() => done?.())
+}
 export const BEHAVIOURS = [...FALLBACK_BEHAVIOURS]
 export const STANDING = [...FALLBACK_STANDING]
 export const DECISIONS = [...FALLBACK_DECISIONS]
@@ -447,6 +467,8 @@ export function hydrateConnections(read, done) {
 }
 
 export async function hydrateSettings(read) {
+  // The Microsoft To Do card's reading, beside the payload (a write on that card redraws through here, see afterWrite).
+  const todo = hydrateTodo(read)
   // Whether THIS person's own Slack workspace is installed (ADR-0065). Null until the office has answered.
   void read('slack_link')
     .then((d) => {
@@ -594,6 +616,8 @@ export async function hydrateSettings(read) {
     settingsSource.live = true
     settingsSource.why = ''
     settingsSource.state = 'ready'
+    // It was asked in parallel with the payload, so this waits only when it is slower than everything above.
+    await todo
     if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('hq:viewer'))
     return true
   } catch (e) {

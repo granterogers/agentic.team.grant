@@ -50,6 +50,7 @@ import * as bcDictate from './bc/dockdictate.js'
 import * as plane from './plane.js'
 import * as undo from './undo.js'
 import { appearance, apply, hydrate as hydrateAppearance, saveWith, toggleScheme, activeScheme, LOOKS, GLASS, DEPTHS, TEXT_SIZES, resetToRecommended } from './appearance.js'
+import { finish, setFinish, FINISHES } from './depth.js'
 import * as canvasView from './canvas.js'
 import * as chat from './chat.js'
 import * as dictate from './dictate.js'
@@ -60,6 +61,7 @@ import { mark as markFor } from './logos/marks.js'
 import * as settingsUi from './settings-ui.js'
 import { wireCall, unwireCall, syncCallButtons, callIsLive, toggleCall } from './call.js'
 import { GROWTH, hydrateUsage, say as sayAmount, USAGE, usageSource } from './usage.js'
+import { forgetPlatform, loadPlatform, PLATFORM, platformSection, SHOWN_HERE } from './platform-health.js'
 import { MARKS } from './logos/marks.js'
 import * as workspace from './workspace.js'
 import * as panels from './panels.js'
@@ -1493,6 +1495,34 @@ document.addEventListener('click', (e) => {
       }
     },
     'Google is open in a new tab.',
+  )
+})
+/*
+  Connecting Microsoft To Do (ADR-0103), the same way: the office mints a one-time state and a PKCE verifier for this
+  verified person and answers Microsoft's consent address; the callback refuses a code that did not start here.
+*/
+document.addEventListener('click', (e) => {
+  const b = e.target.closest?.('[data-mstodo-connect]')
+  if (!b) return
+  e.preventDefault()
+  const tab = window.open('', '_blank')
+  if (tab) tab.opener = null
+  void attempt(
+    b,
+    'Opening Microsoft…',
+    async () => {
+      try {
+        const made = await act('microsoft_todo_connect', {})
+        const url = String(made?.url ?? '')
+        if (!url.startsWith('https://login.microsoftonline.com/')) throw new Error(String(made?.error ?? 'Microsoft could not be reached from here.'))
+        if (tab) tab.location.href = url
+        else window.location.href = url
+      } catch (err) {
+        if (tab) tab.close()
+        throw err
+      }
+    },
+    'Microsoft is open in a new tab.',
   )
 })
 document.addEventListener('click', (e) => {
@@ -6641,8 +6671,21 @@ function healthTab() {
     ])
   })()
 
+  /*
+    PLATFORM HEALTH (ADR-0102, migration 1188): the Supabase project and the Vercel account against their free tiers, for
+    the operator. Asked when this tab is drawn and not before, and drawn again when it lands if the tab is still open.
+    Once it has answered, the Cost card leaves out the database and storage rows, which Platform health now shows with
+    their limits, levels and what to do.
+  */
+  const operator = config.VIEWER.operator === true
+  if (canWrite() && operator && PLATFORM.state === 'idle') void loadPlatform(read, redrawHealth)
+  const platform = platformSection(ui, { operator, signedIn: canWrite() })
+  const costRows =
+    PLATFORM.state === 'ready' ? USAGE.services.filter((s) => !SHOWN_HERE.has(s.key)) : USAGE.services
+
   return [
     ui.section({ title: 'Is everything running?', body: summary }),
+    platform,
     // Usage is read when Settings is first drawn, beside the settings payload, and can land after it or fail. Until it has
     // answered for this office, the figures here are the prototype's invented ones, and a card of invented money is not shown.
     canWrite() && !usageSource.live
@@ -6657,7 +6700,7 @@ function healthTab() {
       : ui.section({
           title: 'Cost',
           note: `Spent in the last 30 days: ${sayAmount(spend?.month ?? 0, 'usd')}. The aim is about £0 a month on the free tiers. Test runs are not counted.`,
-          body: ui.card(USAGE.services.map(usageRow)),
+          body: ui.card(costRows.map(usageRow)),
         }),
     ui.advanced({
       title: 'Details for the curious',
@@ -6668,6 +6711,11 @@ function healthTab() {
         teamHealthDetails(),
     }),
   ].join('')
+}
+
+// Platform health landed: draw Settings again only if it is still open on Usage and health (a late redraw must not reopen it).
+function redrawHealth() {
+  if (state.setting === 'models' && isOpenNow($('#settings'))) settingsSheet()
 }
 
 /*
@@ -7168,6 +7216,100 @@ function connectionsTab() {
     })
   })()
 
+  /*
+    MICROSOFT TO DO (ADR-0103, migration 1191). Three stages, each saying exactly what is next:
+      the deployment's app is not registered yet - the operator gets the steps and the two boxes, everyone else is told who does it;
+      registered, not connected - one Connect, which takes this person to Microsoft and back;
+      connected - who as, how many lists, when it was last in step, Sync now and Disconnect.
+    The client secret box is a password field, cleared whatever happens, and the secret is never read back to the page.
+  */
+  const msTodoAppForm = (again) => `<form class="st-form" data-mstodo-app data-saidwrap>
+      ${again ? '' : `<ol class="st-steps" data-mstodo-steps>
+        <li>Sign in to Microsoft Entra (entra.microsoft.com) as the account that will own the app, then App registrations, then New registration.<br><a class="btn" href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener">Open App registrations</a></li>
+        <li>Name it <b>Team HQ To Do</b>. For who can use it, choose <b>Accounts in any organizational directory and personal Microsoft accounts</b>.</li>
+        <li>Under Redirect URI choose <b>Web</b>, paste this address exactly, then press Register:<code class="st-code">${esc(String(config.MICROSOFT_TODO.d?.redirect_uri ?? ''))}</code></li>
+        <li>API permissions, Add a permission, Microsoft Graph, Delegated: tick <b>Tasks.ReadWrite</b>, <b>User.Read</b> and <b>offline_access</b>. A work account (such as innergy.com) may need its administrator to grant consent.</li>
+        <li>Certificates &amp; secrets, New client secret. Copy its <b>Value</b> straight away (it is shown once), and the <b>Application (client) ID</b> from Overview.</li>
+      </ol>`}
+      <div class="st-formrow">
+        <label class="st-field"><span>Application (client) ID</span>
+          <input class="st-input" data-mstodo-client autocomplete="off" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000" aria-label="The Microsoft app's Application (client) ID" required></label>
+        <label class="st-field"><span>Client secret Value</span>
+          <input class="st-input" data-mstodo-secret type="password" autocomplete="off" placeholder="The secret's Value" aria-label="The Microsoft app's client secret Value" required></label>
+      </div>
+      <div class="st-ctl" style="justify-content:flex-start">
+        <button class="st-btn primary" type="submit">${again ? 'Replace' : 'Save'}</button>
+        <span class="st-said" data-said role="status" aria-live="polite"></span>
+      </div>
+      <p class="st-desc" style="margin:0">Kept in the office's vault. It is never shown again, here or anywhere.</p>
+    </form>`
+  const msTodo = (() => {
+    const m = config.MICROSOFT_TODO
+    const title = 'Microsoft To Do'
+    if (m.state === null && canWrite()) return ui.section({ title, body: ui.card([ui.empty('Asking…')]) })
+    if (m.state === 'failed') return ui.section({ title, body: ui.card([ui.empty('The To Do connection could not be read just now. Close Settings and open it again.')]) })
+    const d = m.d ?? {}
+    if (d.app_ready !== true) {
+      return ui.section({
+        title,
+        note: 'Every list you keep in To Do appears in My Tasks, and each project here gets a list of its own there. First, Microsoft needs to know this Team HQ: a one-time registration, about five minutes.',
+        body: ui.card([
+          canWrite() && d.may_register === true
+            ? msTodoAppForm(false)
+            : ui.empty(canWrite() ? 'Whoever runs this Team HQ registers it with Microsoft first. Then a Connect button appears here.' : 'Sign in to connect it.'),
+        ]),
+      })
+    }
+    if (d.connected !== true) {
+      return ui.section({
+        title,
+        note: 'Your tasks live here; To Do holds a copy, kept in step every quarter of an hour. Nothing in To Do is ever deleted without asking you.',
+        body: ui.card([
+          ui.row({
+            name: 'Connect your Microsoft To Do',
+            desc: 'Microsoft asks you to sign in and allow access to your tasks. Then every list you have there is brought in, and each project here gets a list of its own.',
+            wrap: true,
+            kind: 'wide',
+            control: canWrite() ? ui.button({ label: 'Connect', tone: 'primary', a: { 'data-mstodo-connect': true } }) : '',
+          }),
+          ...(canWrite() && d.may_register === true
+            ? [`<details class="st-more"><summary>Change the app registration (a new client secret)</summary>${msTodoAppForm(true)}</details>`]
+            : []),
+        ]),
+      })
+    }
+    const h = d.health
+    const down = h !== null && h !== undefined && h.state === 'down'
+    const lists = Number(d.lists ?? 0)
+    const projectLists = Number(d.project_lists ?? 0)
+    const lastOk = typeof d.last_ok_at === 'string' ? `Last in step ${when.words(d.last_ok_at)}.` : 'The first sync is on its way.'
+    const why = !down
+      ? ''
+      : h.kind === 'refused'
+        ? 'Microsoft turned the connection down (the permission was withdrawn, or the client secret expired). Nothing was changed here. Disconnect, then Connect again.'
+        : 'Microsoft is not answering. Nothing was changed here; the team tries again every quarter of an hour and this clears itself.'
+    return ui.section({
+      title,
+      body: ui.card([
+        ui.row({
+          name: d.account ? `Connected as ${String(d.account)}` : 'Connected',
+          desc: `${lists} list${lists === 1 ? '' : 's'} in step, ${projectLists} of them one per project. ${Number(d.linked ?? 0)} task${Number(d.linked ?? 0) === 1 ? '' : 's'} linked. ${lastOk}`,
+          wrap: true,
+          said: true,
+          kind: 'wide',
+          status: '',
+          control:
+            (down ? ui.chip('bad', h.kind === 'refused' ? 'Turned down' : 'Not answering') : ui.chip('ok', 'In step')) +
+            (canWrite()
+              ? ui.button({ label: 'Sync now', tone: 'quiet', a: { 'data-mstodo-sync': true } }) +
+                ui.button({ label: 'Disconnect', tone: 'quiet', a: { 'data-mstodo-off': true } })
+              : ''),
+        }),
+        ...(down ? [ui.row({ name: 'Why it stopped', desc: `What it said: ${String(h.detail ?? '')}. ${why}`, kind: 'fact', attr: { 'data-mstodo-down': h.kind ?? 'unreachable' } })] : []),
+      ]),
+    })
+  })()
+
   // Outside tool providers and the address other apps use: for people who build things.
   const providers = (config.PROVIDERS?.rows ?? []).map((p) => {
     const ok = p.last_probe_ok
@@ -7300,6 +7442,20 @@ function connectionsTab() {
         : vk.health?.state === 'down'
           ? ['bad', 'Not working']
           : ['ok', 'Connected']
+  // Microsoft To Do's word, from its own reading (1191): asking, not set up, not connected, not working, or connected.
+  const ms = config.MICROSOFT_TODO
+  const msTone =
+    ms.state === null
+      ? ['off', 'Checking…']
+      : ms.state === 'failed'
+        ? ['off', 'Not checked']
+        : ms.d?.app_ready !== true
+          ? ['off', 'Not set up']
+          : ms.d?.connected !== true
+            ? ['off', 'Not connected']
+            : ms.d?.health?.state === 'down'
+              ? ['bad', 'Not working']
+              : ['ok', 'Connected']
   const gmailMark = markFor('gmail')
   const notebookMark = markFor('notebooklm')
   /*
@@ -7368,6 +7524,19 @@ function connectionsTab() {
       word: vikunjaTone[1],
       detail: config.TASK_SYNC.configured === true ? String(config.TASK_SYNC.url ?? '') : 'Keeps your tasks in step with a copy in Vikunja.',
       body: tasks,
+    }),
+    // Microsoft To Do (ADR-0103): this office's own connection. Its tile opens the registration, Connect, or its status.
+    tile({
+      key: 'mstodo',
+      name: 'Microsoft To Do',
+      svg: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4.5 12.5l4.6 4.6L19.5 6.7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      tone: msTone[0],
+      word: msTone[1],
+      detail:
+        config.MICROSOFT_TODO.d?.connected === true
+          ? String(config.MICROSOFT_TODO.d?.account ?? 'Your To Do lists, in step.')
+          : 'Brings in every To Do list, and gives each project a list of its own.',
+      body: msTodo,
     }),
   ]
   // Everything else on this page sits in the same grid, as a full-width cell, so no block is left outside it.
@@ -7743,6 +7912,14 @@ function appearanceTab() {
           name: 'Depth',
           desc: 'How far panels and menus lift off the board.',
           control: seg('depth', DEPTHS, 'Depth'),
+        }),
+        // ADR-0104: a preview kept on this device only, so it is not part of the saved appearance.
+        ui.row({
+          name: 'Finish',
+          desc: 'A preview of lit, layered surfaces. This device only.',
+          control: `<span class="st-seg" role="group" aria-label="Finish">${FINISHES.map(
+            (f) => `<button type="button" data-finish-pick="${esc(f.id)}" aria-pressed="${finish() === f.id}" title="${esc(f.note)}">${esc(f.name)}</button>`,
+          ).join('')}</span>`,
         }),
       ]),
     }),
@@ -9069,6 +9246,76 @@ function settingsSheet() {
       await afterWrite()
     })
   }
+  /*
+    PLATFORM HEALTH (1188): measure again, and save a Supabase or Vercel token. The token goes to the gateway, which hands
+    it to a function that checks its shape and stores it in the vault; nothing here judges it. The box is emptied whatever
+    happened, because a credential left in a form is a credential in the next screenshot.
+  */
+  for (const b of v.querySelectorAll('[data-platform-refresh]')) {
+    b.addEventListener('click', () => {
+      b.disabled = true
+      void loadPlatform(read, redrawHealth, true)
+      redrawHealth()
+    })
+  }
+  for (const form of v.querySelectorAll('[data-platform-token]')) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const box = $('[data-platform-token-value]', form)
+      const value = String(box?.value ?? '').trim()
+      if (box !== null) box.value = ''
+      const btn = $('button[type="submit"]', form)
+      const done = await attempt(btn, 'Saving…', async () =>
+        await act('set_platform_token', { p_service: form.dataset.platformToken, p_token: value }),
+      'Saved. Measuring again…')
+      if (!done) return
+      forgetPlatform()
+      void loadPlatform(read, redrawHealth, true)
+      redrawHealth()
+    })
+  }
+  /*
+    Microsoft To Do (ADR-0103). The app registration goes to the office as typed (the database sorts a client ID from a
+    secret's ID from a secret's Value, and says which mistake it was); the secret box is cleared whatever happened.
+  */
+  for (const form of v.querySelectorAll('[data-mstodo-app]')) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const client = String($('[data-mstodo-client]', form)?.value ?? '').trim()
+      const secret = String($('[data-mstodo-secret]', form)?.value ?? '').trim()
+      const done = await attempt($('button[type="submit"]', form), 'Saving…', async () =>
+        await act('microsoft_app_set', { p_client_id: client, p_client_secret: secret }),
+      )
+      const box = $('[data-mstodo-secret]', form)
+      if (box !== null) box.value = ''
+      if (!done) return
+      await afterWrite()
+    })
+  }
+  for (const b of v.querySelectorAll('[data-mstodo-sync]')) {
+    b.addEventListener('click', async () => {
+      await attempt(b, 'Asking…', async () => await act('tasks_sync_now', {}), 'The team will sync within a minute or two.')
+    })
+  }
+  for (const b of v.querySelectorAll('[data-mstodo-off]')) {
+    b.addEventListener('click', async () => {
+      if (
+        !(await settingsUi.confirmDialog({
+          title: 'Disconnect Microsoft To Do?',
+          body:
+            'Every task stays here, and nothing is deleted in To Do: your lists there stay as they are. ' +
+            'The permission you gave is removed from this office; reconnecting asks Microsoft again.',
+          confirmLabel: 'Disconnect',
+          danger: true,
+        }))
+      ) {
+        return
+      }
+      const done = await attempt(b, 'Disconnecting…', async () => await act('microsoft_todo_disconnect', {}))
+      if (!done) return
+      await afterWrite()
+    })
+  }
   for (const b of v.querySelectorAll('[data-vikunja-off]')) {
     b.addEventListener('click', async () => {
       if (
@@ -9352,6 +9599,13 @@ function wireAppearance(v) {
   }
   for (const b of v.querySelectorAll('[data-text-size-pick]')) {
     b.addEventListener('click', () => pick('textSize', b.dataset.textSizePick))
+  }
+  for (const b of v.querySelectorAll('[data-finish-pick]')) {
+    b.addEventListener('click', () => {
+      setFinish(b.dataset.finishPick)
+      settingsSheet()
+      sheet(v, true)
+    })
   }
   // One press restores the recommended appearance; the redraw shows the ticks moving to it.
   for (const b of v.querySelectorAll('[data-appearance-reset]')) {
@@ -14760,6 +15014,36 @@ function cameBackFromGoogle() {
   } catch {
     return false
   }
+  /*
+    Back from Microsoft's consent screen (ADR-0103): one word from the callback, used only to SAY something. Whether To Do
+    is connected is read from the office when Settings opens, so a typed address cannot make it look connected.
+  */
+  const msWord = said.get('microsoft')
+  if (msWord !== null && ['connected', 'refused', 'failed'].includes(msWord)) {
+    const why = (said.get('why') ?? '').slice(0, 160)
+    const as = (said.get('as') ?? '').slice(0, 120)
+    state.setting = 'connections'
+    state.settingsPane = 'detail'
+    state.svcOpen = 'mstodo'
+    googleSaid =
+      msWord === 'connected'
+        ? { tone: 'good', text: `Microsoft To Do is connected${as === '' ? '' : ` as ${as}`}. Your lists arrive within a few minutes, and each project gets a list of its own there.` }
+        : {
+            tone: 'warn',
+            text:
+              msWord === 'refused'
+                ? `Microsoft To Do was not connected${why === '' ? '' : ` — ${why}`}. Nothing changed.`
+                : `That did not finish${why === '' ? '' : ` — ${why}`}. Nothing changed, so trying again is safe.`,
+          }
+    try {
+      const clean = new URL(location.href)
+      for (const k of ['microsoft', 'as', 'why']) clean.searchParams.delete(k)
+      history.replaceState({}, '', clean.pathname + clean.search)
+    } catch {
+      /* A page opened from a file has no history to write to. The banner still shows. */
+    }
+    return true
+  }
   const outcome = said.get('google')
   if (outcome === null) {
     /*
@@ -15288,6 +15572,12 @@ const bcContext = {
   },
   /* The open repeating reminders, or null while they are still coming; a failed read draws nothing (see needRepeating). */
   myRepeating: () => (Array.isArray(mine.repeating) ? mine.repeating : null),
+  /* The task apps' lists, grouped (ADR-0103), or null until read; a failed read is null too (see needTaskLists). */
+  taskLists: () => (taskLists.data !== null && typeof taskLists.data === 'object' ? taskLists.data : null),
+  askTaskLists: () => {
+    if (!canWrite()) return
+    queueMicrotask(() => void needTaskLists())
+  },
   /*
     The unified activity ledger's rows, worded (see ledgerLine), or null: switched off, not answered, or nothing it could draw. Team HQ's
     Activity screen uses these in place of the per-project lists only when this is an array, so with the ledger off nothing changes.
@@ -15315,6 +15605,7 @@ const bcContext = {
   },
   /* After a tick or a stop on My Tasks: the kept lists are behind, so forget them and read again. */
   refreshMyTasks: async () => {
+    taskLists.data = undefined
     await Promise.all([reloadMine(), refresh()])
   },
   canWrite: () => canWrite(),
@@ -16589,6 +16880,24 @@ async function needRepeating() {
       : 'trouble'
   } catch {
     mine.repeating = 'trouble'
+  }
+  render()
+}
+
+/*
+  EVERY LIST THE OFFICE KEEPS IN STEP WITH A TASK APP (ADR-0103): Microsoft To Do's lists (Grant's "categories"), and
+  Vikunja's projects, grouped, for My Tasks and a project's to-do page. Undefined until asked, null while asked, then the
+  answer or 'trouble'. A failed read draws nothing: this is a glance, and the record is the lists above it.
+*/
+const taskLists = { data: undefined }
+async function needTaskLists() {
+  if (taskLists.data !== undefined) return
+  taskLists.data = null
+  try {
+    const d = await settles(read('task_lists'))
+    taskLists.data = d !== null && typeof d === 'object' && Array.isArray(d.lists) ? d : 'trouble'
+  } catch {
+    taskLists.data = 'trouble'
   }
   render()
 }

@@ -1,6 +1,6 @@
 {
   "name": "ai-team-hq",
-  "version": "0.234.0",
+  "version": "0.235.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -232,6 +232,7 @@
     "deploy:worker": "tsx scripts/deploy/worker.ts",
     "release:services": "tsx scripts/release/bundle-manifest.ts",
     "deploy:google": "tsx scripts/deploy/google.ts",
+    "deploy:microsoft": "tsx scripts/deploy/microsoft.ts",
     "telegram:login": "tsx scripts/telegram/login.ts",
     "telegram:bots": "tsx scripts/telegram/bots.ts",
     "verify:mail": "tsx scripts/verify/mail.ts",
@@ -500,6 +501,7 @@
     "verify:basecamp-todos": "tsx scripts/verify/basecamp-todos.ts",
     "verify:qa-1207-saves": "tsx scripts/verify/qa-1207-saves.ts",
     "verify:qa-1207-f25": "tsx scripts/verify/qa-1207-f25-activity.ts",
+    "verify:platform-health": "tsx scripts/verify/platform-health-ui.ts",
     "verify:qa-1207-f06": "tsx scripts/verify/qa-1207-f06-health.ts",
     "verify:qa-1207-w1c": "tsx scripts/verify/qa-1207-w1c-chips.ts",
     "verify:qa-1207-f31": "tsx scripts/verify/qa-1207-f31-search.ts",

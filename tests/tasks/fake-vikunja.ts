@@ -34,15 +34,48 @@ export interface Fault {
   readonly times?: number
 }
 
+/** A Vikunja project, which is what a list is there (ADR-0103). */
+export interface FakeProject {
+  id: number
+  title: string
+  description: string
+  hex_color: string
+  is_archived: boolean
+}
+
 export class FakeVikunja {
   readonly tasks = new Map<number, FakeTask>()
+  readonly projects = new Map<number, FakeProject>()
   readonly calls: string[] = []
   faults: Fault[] = []
   /** What the server caps `per_page` at (`service.maxitemsperpage`). */
   maxPerPage = 50
   private next = 1
+  private nextProject = 100
   private clock = 0
-  constructor(readonly projectId = 1) {}
+  constructor(readonly projectId = 1) {
+    this.projects.set(projectId, {
+      id: projectId,
+      title: 'Inbox',
+      description: '',
+      hex_color: '',
+      is_archived: false,
+    })
+  }
+
+  /** A project a person made in Vikunja directly. */
+  seedProject(title: string, extra: Partial<FakeProject> = {}): FakeProject {
+    const p: FakeProject = {
+      id: this.nextProject++,
+      title,
+      description: '',
+      hex_color: '',
+      is_archived: false,
+      ...extra,
+    }
+    this.projects.set(p.id, p)
+    return p
+  }
 
   private stamp(): string {
     this.clock += 1
@@ -112,14 +145,48 @@ export class FakeVikunja {
       init?.body === undefined ? {} : (JSON.parse(String(init.body)) as Partial<FakeTask>)
 
     if (method === 'GET' && path === '/info') return json({ version: 'v2.6.0' })
-    const list = /^\/projects\/(\d+)\/tasks$/.exec(path)
-    if (list !== null) {
-      if (Number(list[1]) !== this.projectId)
-        return json({ code: 3001, message: 'no project' }, {}, 404)
+    // The lists (ADR-0103): /projects lists, makes, reads and updates them. Archived ones are hidden, as Vikunja does.
+    if (path === '/projects') {
       if (method === 'GET') {
         const per = Math.min(Number(u.searchParams.get('per_page') ?? 50), this.maxPerPage)
         const page = Number(u.searchParams.get('page') ?? 1)
-        const all = [...this.tasks.values()].filter((t) => t.project_id === this.projectId)
+        const all = [...this.projects.values()].filter((p) => !p.is_archived)
+        return json(all.slice((page - 1) * per, page * per), {
+          'x-pagination-total-pages': String(Math.max(1, Math.ceil(all.length / per))),
+        })
+      }
+      if (method === 'PUT') {
+        const pb = body as unknown as Partial<FakeProject>
+        return json(this.seedProject(String(pb.title ?? '')), {}, 201)
+      }
+    }
+    const proj = /^\/projects\/(\d+)$/.exec(path)
+    if (proj !== null) {
+      const p = this.projects.get(Number(proj[1]))
+      if (p === undefined) return json({ code: 3001, message: 'no project' }, {}, 404)
+      if (method === 'GET') return json(p)
+      if (method === 'POST') {
+        // Vikunja binds the whole project: a field left out becomes its zero value.
+        const pb = body as unknown as Partial<FakeProject>
+        const next: FakeProject = {
+          id: p.id,
+          title: String(pb.title ?? ''),
+          description: String(pb.description ?? ''),
+          hex_color: String(pb.hex_color ?? ''),
+          is_archived: pb.is_archived === true,
+        }
+        this.projects.set(p.id, next)
+        return json(next)
+      }
+    }
+    const list = /^\/projects\/(\d+)\/tasks$/.exec(path)
+    if (list !== null) {
+      const pid = Number(list[1])
+      if (!this.projects.has(pid)) return json({ code: 3001, message: 'no project' }, {}, 404)
+      if (method === 'GET') {
+        const per = Math.min(Number(u.searchParams.get('per_page') ?? 50), this.maxPerPage)
+        const page = Number(u.searchParams.get('page') ?? 1)
+        const all = [...this.tasks.values()].filter((t) => t.project_id === pid)
         return json(all.slice((page - 1) * per, page * per), {
           'x-pagination-total-pages': String(Math.max(1, Math.ceil(all.length / per))),
           'x-pagination-result-count': String(all.length),
@@ -131,6 +198,7 @@ export class FakeVikunja {
           done: body.done ?? false,
           due_date: body.due_date ?? '0001-01-01T00:00:00Z',
           priority: body.priority ?? 0,
+          project_id: pid,
         })
         return json(made, {}, 201)
       }
@@ -152,6 +220,11 @@ export class FakeVikunja {
           done: body.done ?? false,
           due_date: body.due_date ?? '0001-01-01T00:00:00Z',
           priority: body.priority ?? 0,
+          // Moving a task between projects is an update of its project_id.
+          project_id:
+            typeof body.project_id === 'number' && this.projects.has(body.project_id)
+              ? body.project_id
+              : t.project_id,
         })
         return json(this.tasks.get(id))
       }

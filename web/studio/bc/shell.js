@@ -1284,6 +1284,7 @@ const tasksSurface = (whole) => {
     <p class="bcpmeta bcprose bcgap-l">
       Everything this project has committed to, by list. Your own tasks live in My Tasks.
     </p>
+    ${linkedLists(p.slug)}
     <form class="bcaddform" data-bc-listform hidden>
       ${input({ id: 'bc-list-name', label: 'What is this list called', name: 'name', autocomplete: 'off', hint: 'A stage, a workstream, a module — whatever the work actually divides into.' })}
       <div class="bcrow">
@@ -3599,6 +3600,73 @@ const zoneWords = (z) => {
   return city === '' || city === z ? String(z) : `${city} time`
 }
 
+/*
+  THE TASK APPS' LISTS, AT A GLANCE (ADR-0103). Grant: "the various categories in To Do are imported, so that you can see
+  them all at a glance". One shelf per app: his own lists first (the default, then the ones he made there), then the list
+  each dashboard project has there, each with what is open on it. Read-only on purpose: every task shown is a task here
+  too, ticked where it lives (My Tasks, or its project), and the shelf only says which list it belongs to.
+*/
+const PROVIDER_WORDS = { microsoft: 'Microsoft To Do', vikunja: 'Vikunja' }
+const providerWords = (p) => PROVIDER_WORDS[p] ?? String(p)
+const listShelf = (provider, lists) => {
+  const own = lists.filter((l) => l.project === null || l.project === undefined)
+  const projects = lists.filter((l) => l.project !== null && l.project !== undefined)
+  const column = (l) => {
+    const tasks = Array.isArray(l.tasks) ? l.tasks : []
+    const open = Number(l.open ?? tasks.length)
+    const where = l.project
+      ? `<button type="button" class="bclistcol__where" data-bc-go="${esc(at(`/p/${l.project.slug}/tasks`))}" aria-label="${esc(`Open the to-dos of ${l.project.name}`)}">${l.project.status === 'archived' ? 'The project is archived; its list is kept' : 'Open the project’s to-dos'}</button>`
+      : `<span class="bclistcol__where bclistcol__where--plain">${l.is_default ? 'Your default list' : 'Your list'}</span>`
+    return `<section class="bclistcol" data-bc-listcol data-provider="${esc(provider)}" aria-label="${esc(`${l.name}, ${open} open`)}">
+      <header class="bclistcol__head">
+        <h3 class="bclistcol__name">${esc(l.name)}</h3>
+        <span class="bclistcol__count">${open === 0 ? 'clear' : `${open} open`}</span>
+      </header>
+      ${where}
+      ${
+        tasks.length === 0
+          ? `<p class="bclistcol__none">Nothing open.</p>`
+          : `<ul class="bclistcol__items">${tasks
+              .slice(0, 6)
+              .map(
+                (t) => `<li class="bclistcol__item"><span class="bclistcol__mark" data-pri="${Number(t.priority) <= 20 ? 'high' : 'normal'}" aria-hidden="true"></span><span class="bclistcol__title">${esc(t.title)}</span>${
+                  bcMini.dueWords(t) === '' ? '' : `<span class="bclistcol__due">${esc(bcMini.dueWords(t))}</span>`
+                }</li>`,
+              )
+              .join('')}</ul>${open > 6 ? `<p class="bclistcol__more">and ${open - 6} more</p>` : ''}`
+      }
+    </section>`
+  }
+  return `<h2 class="bcsubhead" data-bc-shelf="${esc(provider)}">Your lists in ${esc(providerWords(provider))}</h2>
+    <p class="bcpmeta bcprose bcgap-l">Every list you keep there, brought in and kept in step every quarter of an hour. Each project here has a list of its own there, named after it.</p>
+    ${own.length === 0 ? '' : `<div class="bclistshelf">${own.map(column).join('')}</div>`}
+    ${
+      projects.length === 0
+        ? ''
+        : `<p class="bclistshelf__label">One for each project</p><div class="bclistshelf">${projects.map(column).join('')}</div>`
+    }`
+}
+const otherLists = () => {
+  ctx.askTaskLists?.()
+  const g = ctx.taskLists?.()
+  if (g === null || g === undefined || !Array.isArray(g.lists) || g.lists.length === 0) return ''
+  const providers = [...new Set(g.lists.map((l) => String(l.provider)))]
+  return providers.map((p) => listShelf(p, g.lists.filter((l) => l.provider === p))).join('')
+}
+/* A project's own list in a task app, said on its to-do page (ADR-0103). Nothing when it has none, or before the read. */
+const linkedLists = (slug) => {
+  ctx.askTaskLists?.()
+  const g = ctx.taskLists?.()
+  const mine = (g?.lists ?? []).filter((l) => l.project?.slug === slug)
+  if (mine.length === 0) return ''
+  return `<p class="bclinked bcgap-l" data-bc-linked-list>${mine
+    .map(
+      (l) =>
+        `<span class="bclinked__one"><span class="bclinked__mark" data-provider="${esc(l.provider)}" aria-hidden="true"></span>Kept in step with the list <b>${esc(l.name)}</b> in ${esc(providerWords(l.provider))}.</span>`,
+    )
+    .join('')} Add or tick a to-do in either place; it arrives in the other within a quarter of an hour.</p>`
+}
+
 const myTasks = () => {
   /*
     THREE ANSWERS, AND THEY ARE NOT THE SAME ANSWER.
@@ -3851,7 +3919,8 @@ const myTasks = () => {
               </div>`,
             )
             .join('')}</div>`
-    }`
+    }
+    ${signedIn && !trouble ? otherLists() : ''}`
 }
 
 const allActivity = () => {

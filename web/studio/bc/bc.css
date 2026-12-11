@@ -1984,3 +1984,71 @@
   background-image: radial-gradient(circle at center, color-mix(in srgb, var(--bc-text-muted) 38%, transparent) 0 1.1px, transparent 1.8px);
   background-size: 24px 24px;
 }
+
+/*
+  THE TASK APPS' LISTS (ADR-0103): a shelf of short columns, one per list, read like index cards pinned side by side. The
+  ink along each column's top edge says which app it lives in; the list's name and what is open on it do the rest.
+*/
+.bclistshelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 236px), 1fr));
+  align-items: start;
+  gap: var(--bc-3);
+  margin: 0 0 var(--bc-6);
+}
+.bclistshelf__label {
+  margin: var(--bc-2) 0 var(--bc-2);
+  font: 600 12px/16px var(--bc-font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bc-text-muted);
+}
+.bclistcol {
+  --bclist-ink: var(--bc-mod-tasks);
+  display: grid;
+  align-content: start;
+  gap: var(--bc-1);
+  min-width: 0;
+  padding: var(--bc-4) var(--bc-4) var(--bc-3);
+  border-radius: 14px;
+  background: var(--bc-surface);
+  border: 1px solid var(--bc-border-subtle);
+  box-shadow: inset 0 3px 0 var(--bclist-ink), 0 1px 0 color-mix(in srgb, var(--bc-shadow-ink) 6%, transparent);
+}
+.bclistcol[data-provider='vikunja'] { --bclist-ink: var(--bc-mod-board); }
+.bclistcol__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--bc-2); min-width: 0; }
+.bclistcol__name { margin: 0; min-width: 0; font: 600 16px/22px var(--bc-font); color: var(--bc-text-strong); overflow-wrap: anywhere; }
+.bclistcol__count { flex: none; font: 500 12px/16px var(--bc-font); color: var(--bc-text-muted); font-variant-numeric: tabular-nums; }
+.bclistcol__where {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -6px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 500 13px/18px var(--bc-font);
+  color: var(--bc-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--bc-accent) 40%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.bclistcol__where--plain { min-height: 0; margin: 0 0 var(--bc-2); color: var(--bc-text-muted); text-decoration: none; cursor: default; }
+.bclistcol__where:not(.bclistcol__where--plain):focus-visible { outline: 2px solid var(--bc-accent); outline-offset: 2px; border-radius: 4px; }
+.bclistcol__items { list-style: none; margin: 0; padding: var(--bc-2) 0 0; display: grid; gap: 7px; border-top: 1px solid var(--bc-border-subtle); }
+.bclistcol__item { display: grid; grid-template-columns: 12px minmax(0, 1fr); column-gap: var(--bc-2); align-items: baseline; font: var(--bc-compact); color: var(--bc-text); }
+.bclistcol__mark { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--bclist-ink); transform: translateY(1px); }
+.bclistcol__mark[data-pri='high'] { background: var(--bclist-ink); }
+.bclistcol__title { min-width: 0; overflow-wrap: anywhere; }
+/* The date under the title, in the title's column: a long title no longer breaks around it. */
+.bclistcol__due { grid-column: 2; font: 500 12px/16px var(--bc-font); color: var(--bc-text-muted); }
+/* The shelf follows the open work above it with the same air a section heading always has (the first h2 of a page loses it). */
+[data-experience='basecamp'] .bcsubhead[data-bc-shelf] { margin-top: var(--bc-8); }
+.bclistcol__none, .bclistcol__more { margin: 0; padding-top: var(--bc-2); font: 400 13px/18px var(--bc-font); color: var(--bc-text-muted); }
+.bclistcol__none { border-top: 1px solid var(--bc-border-subtle); }
+.bclinked { display: grid; gap: var(--bc-1); font: var(--bc-compact); color: var(--bc-text-muted); }
+.bclinked__one { display: block; color: var(--bc-text); }
+.bclinked__mark { display: inline-block; width: 9px; height: 9px; margin-right: var(--bc-2); border-radius: 3px; background: var(--bc-mod-tasks); }
+.bclinked__mark[data-provider='vikunja'] { background: var(--bc-mod-board); }

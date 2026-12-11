@@ -344,6 +344,11 @@ export const EXTENDED: readonly Proof[] = [
     "Settings > Messaging reads a channel as struggling only while nothing has got past its failure: Slack with one invalid_auth followed by sent deliveries is not degraded and does not say 'refusing', and still reports the day's failure (1, invalid_auth); a failure after the last sent delivery reads degraded, 'refusing messages'; a Slack delivery does not get past Telegram's failure; only failures read degraded; red without 1182",
   ),
   p(
+    'platform-health-1188',
+    27,
+    'Settings > Usage and health > Platform health reads the platform against platform.free_tier_limits: Storage 60% green, 75% orange, 86% red, per bucket, and a changed limit changes the level; the SQL lines agree with levelFor; an interrupted backup run is orange with its bytes and a run being written is not counted; a refused prune is orange with its own sentence and nights running; cron failures orange from 1, red from 5; the heartbeat red with none, orange at 10 minutes; another office is refused operator_required with no figure; only service_role reaches the doors; the token setter refuses wrong shapes and other offices, stores a right one and drops the cache; the token door serves only the operator as their own office; the cache refuses a credential; a platform_level that never says red is caught (control); red without 1188 (ADR-0102)',
+  ),
+  p(
     'slack-reconnect-1179',
     28,
     "the office owner reconnects the deployment's Slack app through Slack's consent screen: through the REAL slack-oauth callback a state minted for the operator's office stores the new bot token in the vault, re-enables the credentials row and teaches the workspace its bot user, with the token in no redirect; a replay, a forged state, an expired state, another workspace and another app change nothing; begin refuses a person's office, someone who is not the office's person and a missing Client ID; a person's state still installs their own workspace (0891 unchanged); the signing secret alone is stored cleaned and refused empty, as a token, the wrong length and non-hex, each with its reason, and only by the office's person; only the service role may call the doors; red without 1179",
@@ -431,6 +436,11 @@ export const EXTENDED: readonly Proof[] = [
   p('telegram-link', 14, 'Telegram link: connect and disconnect for a non-operator'),
   p('vault-export-door', 4, 'the vault export door refuses everyone but the operator'),
   p('vikunja-health', 19, 'Vikunja health is reported honestly'),
+  p(
+    'mstodo-lists',
+    36,
+    'Microsoft To Do (ADR-0103): app registration, PKCE connect through the real callback, every list imported, one list per live project (adopted, made, renamed, archived left alone), no duplicates on re-run, office isolation, Vikunja parity, disconnect',
+  ),
   p('sample-dates', 8, "the Sample's dates stay believable"),
   p('sample-gateway', 26, 'the Sample is read-only through the gateway'),
   p('sample-office', 37, 'the Sample office is built and refuses writes'),

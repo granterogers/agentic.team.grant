@@ -9,12 +9,14 @@
  * starts one, registers a user, mints a scoped API token and drives the whole
  * two-way contract through the HTTP API.
  */
+import { markerOf, plainText, withMark } from './mark.ts'
 import {
   type CanonicalTask,
+  type ListedTaskProvider,
   ProviderAuthError,
   ProviderDownError,
+  type RemoteList,
   type RemoteTask,
-  type TaskProvider,
   type UpsertResult,
 } from './provider.ts'
 
@@ -113,44 +115,11 @@ interface VikunjaTask {
   readonly updated?: string
 }
 
-/**
- * The office's own mark on a task it wrote: the canonical id, in the description.
- *
- * The recorded crash hazard is a crash between the remote create and `app.task_pushed`: the task then has no
- * `external_id`, the next round creates it again, and the board holds two. A mark the office can read back turns that
- * second create into an adoption (the round looks for its own mark before it creates). It is stripped when a task is
- * read, so the detail Grant sees and the detail compared on a pull are what he wrote, not what the mark adds.
- */
-const MARK = /\s*\[agentic:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]\s*/i
-export const markerOf = (description: string | undefined): string | null =>
-  MARK.exec(String(description ?? ''))?.[1]?.toLowerCase() ?? null
-export const withMark = (detail: string, id: string): string =>
-  `${detail.replace(MARK, ' ').trim()}\n\n[agentic:${id.toLowerCase()}]`.trim()
-
-/**
- * A description as plain text, keeping what a person wrote.
- *
- * Vikunja's editor writes HTML; the API stores whatever it is sent. Two things must both hold: HTML from the editor
- * becomes readable text (block ends become line breaks, entities are decoded), and PLAIN text the office pushed comes
- * back exactly as it went. The first version collapsed every run of whitespace, so a two-paragraph note was one line
- * after its first round trip and the flattened copy was then written back over the original; and it removed anything
- * between a "<" and a ">", so "stock < 5 and price > 3" lost its middle. Only something shaped like a tag is a tag.
- */
-export const plainText = (description: string | undefined): string =>
-  String(description ?? '')
-    .replace(MARK, ' ')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|h[1-6]|tr|blockquote|pre)\s*>/gi, '\n')
-    .replace(/<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/gi, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
+/*
+  The office's mark and the plain-text reader are provider-neutral and live in `./mark.ts` (ADR-0103); they are
+  re-exported here so every caller and suite reads them where it always did.
+*/
+export { markerOf, plainText, withMark } from './mark.ts'
 
 /** The shape of one Vikunja task, as this office reads it. */
 export const readTask = (t: VikunjaTask): RemoteTask => ({
@@ -175,7 +144,10 @@ export interface VikunjaOptions {
   readonly baseUrl: string
   /** A scoped API token. NEVER logged, never returned in an error. */
   readonly token: string
-  /** The Vikunja project every task of this office lives in. */
+  /**
+   * The Vikunja project the office was connected to: its DEFAULT list (ADR-0103). A task with no dashboard project and no
+   * list of its own goes here, as every task did before lists.
+   */
   readonly projectId: number
   /** Injectable for the suite; the real one is `globalThis.fetch`. */
   readonly fetch?: typeof fetch
@@ -186,7 +158,14 @@ export interface VikunjaOptions {
 const PER_PAGE = 50
 const MAX_PAGES = 100
 
-export class VikunjaProvider implements TaskProvider {
+interface VikunjaProject {
+  readonly id?: number
+  readonly title?: string
+  readonly is_archived?: boolean
+  readonly [k: string]: unknown
+}
+
+export class VikunjaProvider implements ListedTaskProvider {
   readonly name = 'vikunja'
   private readonly api: string
   private readonly token: string
@@ -267,12 +246,19 @@ export class VikunjaProvider implements TaskProvider {
   }
 
   async upsert(task: CanonicalTask): Promise<UpsertResult> {
+    /*
+      The list it belongs in (ADR-0103), as a Vikunja project id. Sent on an update too, because in Vikunja moving a task
+      between projects IS an update of its project_id: a task Grant moved to another dashboard project moves here.
+    */
+    const into = Number(task.listId ?? '')
+    const projectId = Number.isInteger(into) && into > 0 ? into : this.projectId
     const body = {
       title: task.title.slice(0, 250),
       description: withMark(task.detail, task.id),
       done: task.done,
       due_date: dueOut(task.dueOn),
       priority: priorityOut(task.priority),
+      project_id: projectId,
     }
     /*
       The external id decides create-or-update, and it comes from
@@ -288,30 +274,91 @@ export class VikunjaProvider implements TaskProvider {
       is the safe direction.
     */
     const creating = task.externalId === null || task.externalId === ''
-    const adopted = creating ? await this.alreadyMine(task.id) : null
+    const adopted = creating ? await this.alreadyMine(task.id, String(projectId)) : null
     const target = creating ? adopted : task.externalId
     const got =
       target === null || target === ''
-        ? await this.call('PUT', `/projects/${String(this.projectId)}/tasks`, body)
+        ? await this.call('PUT', `/projects/${String(projectId)}/tasks`, body)
         : await this.call('POST', `/tasks/${target}`, body)
     const t = (got ?? {}) as VikunjaTask
     return {
       externalId: String(t.id ?? task.externalId ?? ''),
       externalRevision: String(t.updated ?? ''),
-      externalProjectId: String(t.project_id ?? this.projectId),
+      externalProjectId: String(t.project_id ?? projectId),
     }
   }
 
-  private mine: Map<string, string> | null = null
-  private async alreadyMine(id: string): Promise<string | null> {
-    if (this.mine === null) {
-      this.mine = new Map()
-      for (const r of await this.list()) {
-        if (r.canonicalId !== null && r.canonicalId !== undefined)
-          this.mine.set(r.canonicalId, r.externalId)
+  /*
+    THE LISTS (ADR-0103). In Vikunja a list is a project. Every project the token can see is a list, bar the pseudo
+    projects with negative ids (Favorites, saved filters), which hold no tasks of their own, and archived ones, which
+    Vikunja itself hides. The project the office was connected to is the default.
+
+    A token minted before lists, with no permission to list projects, still works: it is answered with the one project
+    it was connected to, exactly as before, rather than with an outage that would stop the tasks syncing too.
+  */
+  async listLists(): Promise<RemoteList[]> {
+    const out: RemoteList[] = []
+    try {
+      for (let page = 1; page <= MAX_PAGES; page += 1) {
+        const { json: got, pages } = await this.callRaw(
+          'GET',
+          `/projects?per_page=${String(PER_PAGE)}&page=${String(page)}`,
+        )
+        if (!Array.isArray(got) || got.length === 0) break
+        for (const p of got as VikunjaProject[]) {
+          const id = Number(p.id ?? 0)
+          if (!Number.isInteger(id) || id <= 0 || p.is_archived === true) continue
+          out.push({
+            id: String(id),
+            name: String(p.title ?? ''),
+            isDefault: id === this.projectId,
+          })
+        }
+        if (pages !== null ? page >= pages : got.length < PER_PAGE) break
       }
+    } catch (error) {
+      if (!(error instanceof ProviderAuthError)) throw error
+      return [{ id: String(this.projectId), name: '', isDefault: true }]
     }
-    return this.mine.get(id.toLowerCase()) ?? null
+    if (!out.some((l) => l.isDefault))
+      out.push({ id: String(this.projectId), name: '', isDefault: true })
+    return out
+  }
+
+  async ensureList(name: string): Promise<RemoteList> {
+    const want = name.trim().slice(0, 250)
+    const had = (await this.listLists()).find((l) => l.name === want)
+    if (had !== undefined) return had
+    const made = (await this.call('PUT', '/projects', { title: want })) as VikunjaProject | null
+    const id = Number(made?.id ?? 0)
+    if (!Number.isInteger(id) || id <= 0) throw new Error('vikunja made no project for that list')
+    return { id: String(id), name: String(made?.title ?? want), isDefault: false }
+  }
+
+  /*
+    Vikunja's update binds the WHOLE project: a field left out is written as its zero value, so a rename that sent only
+    the title would wipe the description and colour Grant gave it. Read it, change the title, write it back.
+  */
+  async renameList(id: string, name: string): Promise<void> {
+    const had = (await this.call('GET', `/projects/${id}`)) as VikunjaProject | null
+    if (had === null || typeof had !== 'object')
+      throw new Error('vikunja refused: http 404 no project')
+    await this.call('POST', `/projects/${id}`, { ...had, title: name.trim().slice(0, 250) })
+  }
+
+  // The office's own marks, per project read (one listing per project per provider instance, and only on a create).
+  private readonly mine = new Map<string, Map<string, string>>()
+  private async alreadyMine(id: string, project: string): Promise<string | null> {
+    let held = this.mine.get(project)
+    if (held === undefined) {
+      held = new Map()
+      for (const r of await this.listOne(project)) {
+        if (r.canonicalId !== null && r.canonicalId !== undefined)
+          held.set(r.canonicalId, r.externalId)
+      }
+      this.mine.set(project, held)
+    }
+    return held.get(id.toLowerCase()) ?? null
   }
 
   async remove(externalId: string): Promise<void> {
@@ -327,18 +374,29 @@ export class VikunjaProvider implements TaskProvider {
     }
   }
 
-  async list(): Promise<RemoteTask[]> {
+  async list(lists?: readonly string[]): Promise<RemoteTask[]> {
     /*
       Per PROJECT, not `/tasks/all`, which answers http 400 to an API token —
       established by asking the real server rather than by reading the docs.
-      It is also the right question: this office syncs one Vikunja project and
-      has no business reading the rest of somebody's account.
+      It is also the right question: the office reads the projects it was told
+      to keep in step (its default, or the lists the engine imported, ADR-0103)
+      and nothing else of somebody's account.
     */
+    const ids =
+      lists === undefined || lists.length === 0
+        ? [String(this.projectId)]
+        : [...new Set(lists)].filter((x) => /^\d+$/.test(x))
+    const out: RemoteTask[] = []
+    for (const id of ids) out.push(...(await this.listOne(id)))
+    return out
+  }
+
+  private async listOne(project: string): Promise<RemoteTask[]> {
     const out: RemoteTask[] = []
     for (let page = 1; page <= MAX_PAGES; page += 1) {
       const { json: got, pages } = await this.callRaw(
         'GET',
-        `/projects/${String(this.projectId)}/tasks?per_page=${String(PER_PAGE)}&page=${String(page)}`,
+        `/projects/${project}/tasks?per_page=${String(PER_PAGE)}&page=${String(page)}`,
       )
       /*
         The end is an EMPTY page (or the server's own page count), never a short one: `service.maxitemsperpage` can cap

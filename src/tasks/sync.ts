@@ -32,6 +32,7 @@
  * refused task must not stop the other forty.
  */
 import type { SqlExecutor } from '../db/executor.ts'
+import { type ListMap, listFor } from './lists.ts'
 import {
   type CanonicalTask,
   ProviderAuthError,
@@ -95,12 +96,15 @@ interface Pushable {
   due_on: string | null
   external_id: string | null
   external_project_id: string | null
+  /** 1190 (ADR-0103): the task's dashboard project and imported list, which decide the provider list it goes in. */
+  project_id?: string | null
+  list_link_id?: string | null
 }
 
 interface Deletable {
   id: string
   title: string
-  links: { provider?: string; external_id?: string }[]
+  links: { provider?: string; external_id?: string; external_project_id?: string | null }[]
 }
 
 /**
@@ -110,7 +114,16 @@ export async function syncOnce(
   db: SqlExecutor,
   provider: TaskProvider,
   gate: SyncGate,
-  opts: { readonly office: string; readonly limit?: number },
+  opts: {
+    readonly office: string
+    readonly limit?: number
+    /**
+     * The provider's lists, from `syncLists` (ADR-0103). With it, each task is pushed into the list it belongs in, the
+     * pull reads every list, and a pulled task is placed in the project or imported list it was found in. Without it, the
+     * round is what it always was: one place per provider.
+     */
+    readonly lists?: ListMap
+  },
 ): Promise<SyncReport> {
   const name = provider.name
   let pushed = 0
@@ -152,7 +165,7 @@ export async function syncOnce(
         continue
       }
       try {
-        await provider.remove(ext)
+        await provider.remove(ext, link?.external_project_id ?? null)
       } catch (error) {
         if (error instanceof ProviderDownError) throw error
         // One refused delete must not stop the other forty tasks syncing. The tombstone stays, so it is offered again.
@@ -183,6 +196,7 @@ export async function syncOnce(
         dueOn: t.due_on,
         externalId: t.external_id,
         externalProjectId: t.external_project_id,
+        listId: listFor(opts.lists, t),
       }
       try {
         const got = await provider.upsert(task)
@@ -210,7 +224,9 @@ export async function syncOnce(
     }
 
     // --- 3. what the provider has to say -------------------------------------
-    for (const r of await provider.list()) {
+    for (const r of await (opts.lists === undefined
+      ? provider.list()
+      : provider.list(opts.lists.all))) {
       const fields: Record<string, unknown> = {
         title: r.title,
         detail: r.detail,
@@ -228,6 +244,9 @@ export async function syncOnce(
         would read as "clear it" and demote a task Grant marked urgent here.
       */
       if (r.priority !== null) fields.priority = r.priority
+      // A coarser scale's band (To Do has three steps): a canonical priority already inside it is kept (1190).
+      if (r.priority !== null && r.priorityWithin !== null && r.priorityWithin !== undefined)
+        fields.priority_within = r.priorityWithin
       const said = asJson(
         (
           await db.execute(`
@@ -246,7 +265,7 @@ export async function syncOnce(
           continue
         }
         try {
-          await provider.remove(r.externalId)
+          await provider.remove(r.externalId, r.externalProjectId)
         } catch (error) {
           if (error instanceof ProviderDownError) throw error
           failed += 1
@@ -259,6 +278,17 @@ export async function syncOnce(
         pulled += 1
         if (said.created === true) created += 1
         if (said.conflict === true) conflicts += 1
+        /*
+          WHERE IT WAS FOUND (ADR-0103): a task in a project's list belongs to that project, one in an imported list to
+          that list's group. The database decides, and never against a change made here since the last sync.
+        */
+        if (opts.lists !== undefined && r.externalProjectId !== '') {
+          await db.execute(
+            `select app.task_list_placed(${lit(opts.office)}::uuid, ${lit(name)}, ${lit(r.externalId)}, ${lit(
+              r.externalProjectId,
+            )})`,
+          )
+        }
       }
     }
   } catch (error) {

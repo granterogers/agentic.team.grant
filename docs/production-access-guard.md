@@ -341,6 +341,7 @@ a `verify:*`/`poc:*`/`e2e`/`gate` verification suite, checks by the choke points
 | `verify:shapes` | suite | Management API (SQL, vault); Management API (admin); deployed gateway/functions; deployed pages / Vercel | executor / fetch guard (checks) + `suite-guard` (heavy needs writes) |
 | `setup:python` | none | - | - |
 | `deploy:mcp` | WRITES | Management API (SQL, vault); Management API (admin); deployed gateway/functions | entry `require-production-writes` (both flags) + executor + fetch guard |
+| `deploy:microsoft` | WRITES | Management API (SQL, vault); Management API (admin); deployed gateway/functions | entry `require-production-writes` (both flags) + executor + fetch guard |
 | `mcp:revoke` | WRITES | Management API (SQL, vault); Management API (admin); deployed gateway/functions | entry `require-production-writes` (both flags) + executor + fetch guard |
 | `verify:mcp` | suite | Management API (SQL, vault); Management API (admin); deployed gateway/functions | executor / fetch guard (checks) + `suite-guard` (heavy needs writes) |
 | `work` | WRITES | Management API (SQL, vault); Management API (admin); deployed gateway/functions; deployed pages / Vercel | entry `require-production-writes` (both flags) + executor + fetch guard |

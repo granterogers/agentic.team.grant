@@ -1,0 +1,707 @@
+/*
+  THE DEPTH FINISH (ADR-0104). An opt-in preview of Team HQ as lit, physical objects.
+
+  Grant, 11 December 2026: *"make it really pop, look super amazing, really smooth and just really super modern ...
+  beautiful drop shadows and nice glass and transparency, and almost like it was a 3D game"*.
+
+  EVERY RULE HERE IS SCOPED to `:root[data-finish='depth'][data-experience='basecamp']`, so nothing changes for anyone who
+  has not chosen it (Settings > Appearance > Materials > Finish, or `?finish=depth`). Last in the stylesheet chain, so its
+  own scope wins inside itself without !important, except where an earlier sheet used one.
+
+  The idea, in one sentence: one key light above the page, and every surface answers it. Raised things are lit on their
+  top edge, shaded on their lower one, and cast a shadow made of three layers (contact, key, ambient) that grows with
+  their height. Only what FLOATS (the top bar, sheets, menus, the phone's tab bar) is glass, because glass is how you
+  tell a floating thing from a placed one; glass everywhere is glass nowhere (the frontend spec's "glassmorphism
+  everywhere" ban). Display type is Bricolage Grotesque, whose optical-size axis cuts tighter, sharper letters as it grows,
+  so a 56px heading is drawn for 56px rather than scaled up from 14px. Text stays Instrument Sans.
+
+  It inherits the person's look and accent (bc/refine.css, bc/tokens.css): every colour here is mixed from those
+  tokens, so Slate & Silver in depth is still Slate & Silver, and the corporate palette never comes into it.
+
+  Reduced motion: no tilt, no arrival, no lift on hover. Reduced transparency, or Frosted menus set to Solid: no glass.
+*/
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   TYPE. Bricolage Grotesque: variable, optical size 12-96 and weight 200-800, OFL (fonts/LICENCE.txt). Declared here, not
+   in fonts/fonts.css, and used only under the finish, so the standard finish never downloads it.
+   --------------------------------------------------------------------------------------------------------------------- */
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('/fonts/bricolage-grotesque-latin.woff2') format('woff2-variations'),
+    url('/fonts/bricolage-grotesque-latin.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+}
+
+/* Registered so it interpolates: the primary button's sheen is a gradient stop, and a transition on it moves the light
+   across the button rather than jumping. Only on hover of one small button, so its repaint is cheap. */
+/* The tilt angles are written by depth.js on one card per frame; not inherited, so only that card's style is recomputed. */
+@property --dp-rx {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+@property --dp-ry {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+@property --dp-sheen {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: -30%;
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   TOKENS. Light first; dark below. Everything a component reads is here.
+   --------------------------------------------------------------------------------------------------------------------- */
+:root[data-finish='depth'][data-experience='basecamp'] {
+  --dp-display: 'Bricolage Grotesque', var(--bc-font);
+  --dp-text: var(--bc-font);
+
+  /* The type scale. Display sizes are fluid between a phone and a 1440 screen; text sizes are fixed. */
+  --dp-t-hero: 700 clamp(36px, 2.2rem + 1.8vw, 60px) / 1.02 var(--dp-display);
+  --dp-t-title: 720 clamp(30px, 1.6rem + 1vw, 42px) / 1.06 var(--dp-display);
+  --dp-t-section: 680 21px/1.2 var(--dp-display);
+  --dp-t-card: 650 19px/1.2 var(--dp-display);
+  --dp-t-label: 640 15px/1.25 var(--dp-display);
+  --dp-track-hero: -0.038em;
+  --dp-track-title: -0.03em;
+  --dp-track-section: -0.018em;
+
+  /* Light. The key light is white and slightly cool; shadows are not black but the canvas's own hue, darkened, which is
+     what a real shadow on a coloured surface is (and why black shadows on a light page look like dirt). */
+  --dp-ink: color-mix(in oklab, var(--bc-canvas) 30%, #0b1322);
+  --dp-s1: color-mix(in srgb, var(--dp-ink) 11%, transparent);
+  --dp-s2: color-mix(in srgb, var(--dp-ink) 10%, transparent);
+  --dp-s3: color-mix(in srgb, var(--dp-ink) 19%, transparent);
+  --dp-s4: color-mix(in srgb, var(--dp-ink) 26%, transparent);
+  --dp-rim: rgb(255 255 255 / 0.92);
+  --dp-under: color-mix(in srgb, var(--dp-ink) 7%, transparent);
+  --dp-line: color-mix(in srgb, var(--dp-ink) 11%, transparent);
+  --dp-line-strong: color-mix(in srgb, var(--dp-ink) 18%, transparent);
+  --dp-glow: color-mix(in srgb, var(--bc-accent) 30%, transparent);
+
+  /* MATERIALS. Solid is the canvas; raised is a face lit from above (a few percent lighter at the top than the bottom);
+     glass is a face the board shows through, for floating layers only. */
+  --dp-face-top: color-mix(in oklab, var(--bc-surface) 70%, white);
+  --dp-face: var(--bc-surface);
+  --dp-face-low: color-mix(in oklab, var(--bc-surface) 97%, var(--dp-ink));
+  --dp-raised: linear-gradient(180deg, var(--dp-face-top) 0%, var(--dp-face) 44%, var(--dp-face-low) 100%);
+  --dp-glass: color-mix(in oklab, var(--bc-surface) 70%, transparent);
+  --dp-glass-blur: blur(22px) saturate(1.7);
+  --dp-well: color-mix(in oklab, var(--bc-canvas) 55%, var(--bc-surface));
+
+  /* ELEVATION. Five heights. Each is a contact shadow (tight and dark, where the object meets the board), a key shadow
+     (offset down, from the light above) and an ambient one (wide and faint), and the rim: a one-pixel highlight on the
+     top edge and a shade on the bottom one. Higher means a longer, softer key and a wider ambient. */
+  --dp-rim-in: inset 0 1px 0 0 var(--dp-rim), inset 0 -1px 0 0 var(--dp-under);
+  --dp-e0: 0 0 0 0 transparent;
+  --dp-e1: 0 1px 1px var(--dp-s1), 0 2px 6px -2px var(--dp-s2);
+  --dp-e2: 0 1px 1px var(--dp-s1), 0 4px 10px -4px var(--dp-s2), 0 18px 34px -14px var(--dp-s3);
+  --dp-e3: 0 1px 2px var(--dp-s1), 0 8px 18px -8px var(--dp-s2), 0 30px 60px -22px var(--dp-s3), 0 60px 110px -50px var(--dp-s4);
+  --dp-e4: 0 2px 3px var(--dp-s1), 0 14px 28px -12px var(--dp-s3), 0 44px 90px -30px var(--dp-s4), 0 90px 160px -60px var(--dp-s4);
+
+  /* LIGHTING on the canvas: the key light's pool at the top, a bounce of the accent from the lower right and a shade in
+     the lower left. Drawn in soft-light with the stone texture (see THE CANVAS below), so white lifts, black deepens and
+     transparent leaves the canvas as it was. Static: an animated full-screen gradient repaints the whole page every
+     frame, which on a phone is the one cost not worth paying. */
+  --dp-ambient:
+    radial-gradient(120% 75% at 50% -20%, rgb(255 255 255 / 0.9), transparent 64%),
+    radial-gradient(70% 60% at 104% 110%, color-mix(in srgb, var(--bc-accent) 40%, transparent), transparent 70%),
+    radial-gradient(70% 60% at -8% 110%, rgb(0 0 0 / 0.22), transparent 70%);
+
+  /* MOTION. One house curve for things arriving (fast out, long settle) and a spring for things pressed. */
+  --dp-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --dp-spring: linear(0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%, 0.849 31.5%, 0.937 38.1%, 0.968 41.8%,
+      0.991 45.7%, 1.006 50.1%, 1.015 55%, 1.017 63.9%, 1.001 85.9%, 1);
+  --dp-t-quick: 160ms;
+  --dp-t-settle: 520ms;
+
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-optical-sizing: auto;
+}
+
+/* Dark. The key light becomes a cool glow of the accent; shadows go to near-black and are much stronger, because a dark
+   surface only reads as raised when the shadow under it is darker than the board. The rim does more work here. */
+:root[data-finish='depth'][data-experience='basecamp'][data-scheme='dark'] {
+  --dp-ink: #000;
+  --dp-s1: rgb(0 0 0 / 0.42);
+  --dp-s2: rgb(0 0 0 / 0.34);
+  --dp-s3: rgb(0 0 0 / 0.44);
+  --dp-s4: rgb(0 0 0 / 0.5);
+  --dp-rim: rgb(255 255 255 / 0.085);
+  --dp-under: rgb(0 0 0 / 0.35);
+  --dp-line: rgb(255 255 255 / 0.065);
+  --dp-line-strong: rgb(255 255 255 / 0.12);
+  --dp-glow: color-mix(in srgb, var(--bc-accent) 38%, transparent);
+  --dp-face-top: color-mix(in oklab, var(--bc-surface) 95%, white);
+  --dp-face-low: color-mix(in oklab, var(--bc-surface) 86%, black);
+  --dp-glass: color-mix(in oklab, var(--bc-surface) 62%, transparent);
+  --dp-well: color-mix(in oklab, var(--bc-surface) 45%, var(--bc-canvas));
+  --dp-ambient:
+    radial-gradient(115% 80% at 50% -24%, color-mix(in srgb, color-mix(in srgb, var(--bc-accent) 45%, white) 95%, transparent), transparent 68%),
+    radial-gradient(70% 60% at 106% 112%, color-mix(in srgb, var(--bc-accent) 45%, transparent), transparent 70%),
+    radial-gradient(80% 60% at -10% 112%, rgb(0 0 0 / 0.6), transparent 70%);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-finish='depth'][data-experience='basecamp']:not([data-scheme]) {
+    --dp-ink: #000;
+    --dp-s1: rgb(0 0 0 / 0.42);
+    --dp-s2: rgb(0 0 0 / 0.34);
+    --dp-s3: rgb(0 0 0 / 0.44);
+    --dp-s4: rgb(0 0 0 / 0.5);
+    --dp-rim: rgb(255 255 255 / 0.085);
+    --dp-under: rgb(0 0 0 / 0.35);
+    --dp-line: rgb(255 255 255 / 0.065);
+    --dp-line-strong: rgb(255 255 255 / 0.12);
+    --dp-glow: color-mix(in srgb, var(--bc-accent) 38%, transparent);
+    --dp-face-top: color-mix(in oklab, var(--bc-surface) 95%, white);
+    --dp-face-low: color-mix(in oklab, var(--bc-surface) 86%, black);
+    --dp-glass: color-mix(in oklab, var(--bc-surface) 62%, transparent);
+    --dp-well: color-mix(in oklab, var(--bc-surface) 45%, var(--bc-canvas));
+    --dp-ambient:
+      radial-gradient(115% 80% at 50% -24%, color-mix(in srgb, color-mix(in srgb, var(--bc-accent) 45%, white) 95%, transparent), transparent 68%),
+      radial-gradient(70% 60% at 106% 112%, color-mix(in srgb, var(--bc-accent) 45%, transparent), transparent 70%),
+      radial-gradient(80% 60% at -10% 112%, rgb(0 0 0 / 0.6), transparent 70%);
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   THE CANVAS: the person's look, lit.
+
+   bc/refine.css draws the stone texture as a fixed layer (the shell's ::before) blended in soft-light over a solid
+   canvas. The light goes into that same layer, under the stone: it is fixed to the viewport like the stone, so it stays
+   put while the page scrolls under it. Three placements were measured (ADR-0104), scrolling a phone at 4x CPU for 2.4s:
+     - `background-attachment: fixed` on the shell: 1.45s of paint and raster (the whole page repainted every frame);
+     - the light as the shell's own scrolling background: 1.54s (the fixed, blended stone re-blends over a backdrop that
+       moves under it, every frame);
+     - here, in the fixed layer: the backdrop under the blend is a flat colour that never changes, so nothing repaints.
+   The one consequence: the light follows the project's texture strength (Project settings, Appearance), as the stone does.
+   --------------------------------------------------------------------------------------------------------------------- */
+:root[data-finish='depth'][data-experience='basecamp'] #root.shell:not([data-bg-page])::before {
+  background-image: var(--dp-ambient), var(--bc-stone-tex);
+  background-size: 100% 100%, 1024px 1024px;
+  background-repeat: no-repeat, repeat;
+}
+:root[data-finish='depth'][data-experience='basecamp'] body {
+  font-kerning: normal;
+  font-variant-ligatures: common-ligatures contextual;
+}
+:root[data-finish='depth'][data-experience='basecamp'] :is(time, .bccountw, .bcmodmeta, .bctaskdue, .bcitemdue, .bccount, .bcdaywhen, .bceventat) {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   THE TOP BAR floats over the page, so it is glass: the board slides under it, blurred, when the page scrolls. At rest
+   on an unscrolled page it is clear; a scroll-driven animation (where supported) fades the glass and its shadow in over
+   the first 64px of scroll, so the bar only becomes an object when there is something under it.
+   --------------------------------------------------------------------------------------------------------------------- */
+/* `#root.shell` in the selector because bc/refine.css sets the bar's background with one ("ONE MATERIAL"). */
+:root[data-finish='depth'][data-experience='basecamp'] #root.shell .bctop {
+  background: color-mix(in oklab, var(--bc-canvas) 55%, transparent);
+  -webkit-backdrop-filter: var(--dp-glass-blur);
+  backdrop-filter: var(--dp-glass-blur);
+  box-shadow: inset 0 -1px 0 var(--dp-line), 0 10px 30px -24px var(--dp-s4);
+}
+/* Where the browser can tie an animation to the scroll, the bar is clear at rest (no band across the top of the canvas)
+   and the glass arrives over the first 64px. A page too short to scroll has no timeline, so its bar stays clear. */
+@supports (animation-timeline: scroll()) {
+  :root[data-finish='depth'][data-experience='basecamp'] #root.shell .bctop {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    animation: dp-bar linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0 64px;
+  }
+  @keyframes dp-bar {
+    from {
+      background-color: transparent;
+      -webkit-backdrop-filter: blur(0) saturate(1);
+      backdrop-filter: blur(0) saturate(1);
+      box-shadow: inset 0 -1px 0 transparent, 0 10px 30px -24px transparent;
+    }
+    to {
+      background-color: color-mix(in oklab, var(--bc-canvas) 55%, transparent);
+      -webkit-backdrop-filter: var(--dp-glass-blur);
+      backdrop-filter: var(--dp-glass-blur);
+      box-shadow: inset 0 -1px 0 var(--dp-line), 0 10px 30px -24px var(--dp-s4);
+    }
+  }
+}
+/* The project's name in the bar is the page's title, so it is set as one. */
+:root[data-finish='depth'][data-experience='basecamp'] .bchere-link {
+  font: 700 17px/1.1 var(--dp-display);
+  letter-spacing: -0.02em;
+  background: var(--dp-raised);
+  border: 1px solid var(--dp-line);
+  border-radius: 12px;
+  box-shadow: var(--dp-rim-in), var(--dp-e1);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bchere-link:hover {
+  box-shadow: var(--dp-rim-in), var(--dp-e2);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   BUTTONS are pressable: raised at rest, lifted under the pointer, pushed in when pressed. The primary one carries a
+   glow of its own colour and a sheen that crosses it on hover.
+   --------------------------------------------------------------------------------------------------------------------- */
+:root[data-finish='depth'][data-experience='basecamp'] .bcbtn--primary {
+  --dp-btn: var(--bc-accent);
+  background:
+    linear-gradient(105deg, transparent calc(var(--dp-sheen) - 18%), rgb(255 255 255 / 0.28) var(--dp-sheen), transparent calc(var(--dp-sheen) + 18%)),
+    linear-gradient(180deg, color-mix(in oklab, var(--dp-btn) 78%, white) 0%, var(--dp-btn) 55%, color-mix(in oklab, var(--dp-btn) 88%, black) 100%);
+  border: 1px solid color-mix(in oklab, var(--dp-btn) 70%, black);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    inset 0 -1px 0 rgb(0 0 0 / 0.12),
+    0 1px 2px var(--dp-s1),
+    0 8px 20px -8px color-mix(in srgb, var(--dp-btn) 70%, transparent);
+  transition: transform var(--dp-t-quick) var(--dp-ease), box-shadow var(--dp-t-quick) var(--dp-ease), --dp-sheen 700ms var(--dp-ease);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcbtn--primary:hover {
+  --dp-sheen: 130%;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.5),
+    inset 0 -1px 0 rgb(0 0 0 / 0.12),
+    0 2px 3px var(--dp-s1),
+    0 14px 28px -10px color-mix(in srgb, var(--dp-btn) 80%, transparent);
+}
+/* A list's own "Add a task" stays a quiet word beside its heading: raising every button would raise none. */
+:root[data-finish='depth'][data-experience='basecamp'] .bcbtn:not(.bcicon, .bcmic, .bcbtn--primary, :is(.bctasklisthead, .bclisthead) *) {
+  background: var(--dp-raised);
+  border-color: var(--dp-line-strong);
+  box-shadow: var(--dp-rim-in), var(--dp-e1);
+}
+:root[data-finish='depth'][data-experience='basecamp'] :is(.bcbtn, .bcplusbtn, .bcschemebtn, .bcpagemenu):active {
+  transform: translateY(1px) scale(0.985);
+  box-shadow: inset 0 2px 4px var(--dp-s2);
+  transition-duration: 60ms;
+}
+:root[data-finish='depth'][data-experience='basecamp'] :is(.bcschemebtn, .bcpagemenu, .bcplusbtn) {
+  background: var(--dp-raised);
+  border: 1px solid var(--dp-line);
+  box-shadow: var(--dp-rim-in), var(--dp-e1);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   HOME: the project tiles. The one place in Team HQ where a hand rests near a big object with nothing else to do, so it
+   is the one place that is properly three-dimensional: each tile is a lit slab that leans towards the pointer (depth.js
+   writes --dp-rx/--dp-ry/--dp-gx/--dp-gy), its mark and name stand off the face at different depths, a highlight
+   follows the pointer across it, and it casts a shadow tinted by the project's own colour.
+   --------------------------------------------------------------------------------------------------------------------- */
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj {
+  gap: 14px;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-title {
+  font: var(--dp-t-hero);
+  letter-spacing: var(--dp-track-hero);
+  text-wrap: balance;
+  color: var(--bc-text-strong);
+  /* Lit from above: the letters are a shade brighter at the top than at the foot. */
+  background: linear-gradient(180deg, var(--bc-text-strong) 30%, color-mix(in oklab, var(--bc-text-strong) 72%, var(--bc-canvas)) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  padding-bottom: 0.06em;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-lede {
+  font: 400 16px/1.55 var(--dp-text);
+  text-wrap: balance;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-grid {
+  gap: 20px;
+  margin-top: 22px;
+  width: min(880px, 100%);
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+}
+/* Perspective belongs to the parent of the thing that tilts, and each tile has its own vanishing point. */
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-grid > li {
+  perspective: 900px;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card {
+  --dp-hue: var(--bc-accent);
+  position: relative;
+  isolation: isolate;
+  min-height: 172px;
+  padding: 20px 20px 18px;
+  gap: 14px;
+  border: 1px solid var(--dp-line);
+  border-radius: 20px;
+  background:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--dp-hue) 16%, transparent), transparent 60%),
+    var(--dp-raised);
+  box-shadow:
+    var(--dp-rim-in),
+    0 1px 1px var(--dp-s1),
+    0 10px 20px -10px var(--dp-s2),
+    0 34px 60px -30px color-mix(in srgb, var(--dp-hue) 32%, var(--dp-s4));
+  transform-style: preserve-3d;
+  transform: rotateX(var(--dp-ry, 0deg)) rotateY(var(--dp-rx, 0deg));
+  /*
+    Everything that moves on hover is a transform or an opacity, so the compositor does it without repainting: the lift
+    is `translate`, the deeper shadow is a second layer (::before) faded in, and the highlight (::after) is faded in.
+    Transitioning the box-shadow itself repainted a 90px blur every frame (ADR-0104 measurements).
+  */
+  transition:
+    transform var(--dp-t-settle) var(--dp-ease),
+    translate var(--dp-t-settle) var(--dp-ease),
+    border-color var(--dp-t-quick) ease;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    0 18px 30px -14px var(--dp-s3),
+    0 50px 90px -36px color-mix(in srgb, var(--dp-hue) 46%, var(--dp-s4));
+  opacity: 0;
+  transition: opacity var(--dp-t-settle) var(--dp-ease);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card:has(.p-moss) { --dp-hue: oklch(0.66 0.14 148); }
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card:has(.p-slate) { --dp-hue: oklch(0.66 0.13 248); }
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card:has(.p-amber) { --dp-hue: oklch(0.76 0.14 80); }
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card:has(.p-clay) { --dp-hue: oklch(0.64 0.13 35); }
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card:has(.p-plum) { --dp-hue: oklch(0.6 0.13 320); }
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card:has(.p-teal) { --dp-hue: oklch(0.66 0.11 190); }
+/* The highlight that follows the pointer: a soft specular spot, invisible at rest. */
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(60% 70% at var(--dp-gx, 30%) var(--dp-gy, 0%), rgb(255 255 255 / 0.22), transparent 70%);
+  mix-blend-mode: soft-light;
+  opacity: 0;
+  transition: opacity var(--dp-t-settle) var(--dp-ease);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card:hover,
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card:focus-visible {
+  translate: 0 -6px;
+  border-color: color-mix(in srgb, var(--dp-hue) 40%, var(--dp-line-strong));
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card:hover {
+  will-change: transform;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card:is(:hover, :focus-visible)::before,
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card:is(:hover, :focus-visible)::after {
+  opacity: 1;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--bc-accent) 60%, transparent);
+  outline-offset: 3px;
+}
+/* While the pointer is on it the tilt follows the hand directly, written once per frame with no transition (a short
+   transition restarted every frame ran an animation on the main thread for nothing); the long settle is only for
+   letting go. */
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card[data-dp-lean] {
+  transition:
+    translate var(--dp-t-settle) var(--dp-ease),
+    border-color var(--dp-t-quick) ease;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-mark {
+  transform: translateZ(34px);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card .bcprojmark {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  font: 700 24px/1 var(--dp-display);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.35),
+    0 1px 1px var(--dp-s1),
+    0 10px 18px -8px color-mix(in srgb, var(--dp-hue) 55%, var(--dp-s3));
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-name {
+  font: var(--dp-t-card);
+  letter-spacing: -0.02em;
+  transform: translateZ(20px);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-open {
+  transform: translateZ(12px);
+  color: color-mix(in oklab, var(--dp-hue) 55%, var(--bc-text-muted));
+}
+@media (max-width: 640px) {
+  :root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-grid { gap: 14px; margin-top: 14px; }
+  :root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card { min-height: 84px; padding: 14px 16px; border-radius: 18px; }
+  :root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card .bcprojmark { width: 48px; height: 48px; border-radius: 14px; font-size: 21px; }
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   THE PROJECT BOARD. The board is a shallow well pressed into the canvas; the modules are slabs standing on it, lit on
+   top and casting a shadow onto it. Titles are set in the display face, in sentence case.
+   --------------------------------------------------------------------------------------------------------------------- */
+:root[data-finish='depth'][data-experience='basecamp'] .bcpanes {
+  border-color: var(--dp-line);
+  box-shadow: inset 0 2px 8px -2px var(--dp-s2), inset 0 0 0 1px var(--dp-line);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bccomp--c .bcmod {
+  border-color: var(--dp-line);
+  border-radius: 18px;
+  box-shadow: var(--dp-rim-in), var(--dp-e2);
+  transition: box-shadow var(--dp-t-settle) var(--dp-ease), border-color var(--dp-t-quick) ease;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bccomp--c .bcmod:hover,
+:root[data-finish='depth'][data-experience='basecamp'] .bccomp--c .bcmod:focus-within {
+  box-shadow: var(--dp-rim-in), var(--dp-e3);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bccomp--c .bcmod::before {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.05), transparent 90px),
+    var(--dp-raised);
+}
+/*
+  A tinted module (Grant, 15 October 2026: "a module's background is neutral, its colour lives in the border glow, its
+  title and its icon"). Kept, and lit: the face is neutral and lit from above, the module's colour is a thin rim and a
+  faint wash of light across the top of the face, as if a coloured lamp sat just above the module, and the glow that was
+  a halo round all four sides becomes a coloured cast in the shadow below it. bc/refine.css sets this with !important,
+  so this has to as well.
+*/
+:root[data-finish='depth'][data-experience='basecamp'] .bccomp--c .bcmod.bcmod--tinted {
+  border-color: color-mix(in srgb, var(--bc-tint) 34%, var(--dp-line));
+  background:
+    radial-gradient(130% 70% at 50% -12%, color-mix(in srgb, var(--bc-tint) 13%, transparent), transparent 62%),
+    var(--dp-raised) !important;
+  box-shadow:
+    var(--dp-rim-in),
+    0 1px 1px var(--dp-s1),
+    0 6px 14px -6px var(--dp-s2),
+    0 22px 40px -18px var(--dp-s3),
+    0 30px 50px -34px color-mix(in srgb, var(--bc-tint) 50%, transparent) !important;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bccomp--c .bcmod.bcmod--tinted:is(:hover, :focus-within) {
+  box-shadow:
+    var(--dp-rim-in),
+    0 2px 2px var(--dp-s1),
+    0 10px 20px -8px var(--dp-s2),
+    0 32px 60px -24px var(--dp-s3),
+    0 40px 64px -40px color-mix(in srgb, var(--bc-tint) 60%, transparent) !important;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcmodtitle {
+  font: var(--dp-t-label);
+  letter-spacing: -0.012em;
+  text-transform: none;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcmodhead {
+  border-bottom-color: var(--dp-line);
+}
+/* The module's icon is a small lit gem in its own colour: the one solid piece of the module's hue, and the thing the eye
+   finds first when looking for "the schedule". */
+:root[data-finish='depth'][data-experience='basecamp'] .bcmodtitle .bcmodicon {
+  box-sizing: content-box;
+  padding: 5px;
+  border-radius: 9px;
+  color: color-mix(in oklab, var(--bc-tint, var(--bc-accent)) 85%, var(--bc-text-strong));
+  background: linear-gradient(180deg,
+      color-mix(in srgb, var(--bc-tint, var(--bc-accent)) 30%, transparent),
+      color-mix(in srgb, var(--bc-tint, var(--bc-accent)) 14%, transparent));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    inset 0 0 0 1px color-mix(in srgb, var(--bc-tint, var(--bc-accent)) 30%, transparent),
+    0 4px 10px -4px color-mix(in srgb, var(--bc-tint, var(--bc-accent)) 60%, transparent);
+}
+/* Cards inside a module (the card table, documents) are a second, lower height: placed on the module, not floating. */
+:root[data-finish='depth'][data-experience='basecamp'] :is(.bcminicard, .bcdocpress, .bctask, .bcitem) {
+  border-color: var(--dp-line);
+  box-shadow: var(--dp-rim-in), var(--dp-e1);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcminicard {
+  background: var(--dp-raised);
+  border-radius: 10px;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcpostit {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.6), 0 1px 1px rgb(0 0 0 / 0.12), 0 14px 22px -12px rgb(60 40 0 / 0.45), 0 30px 40px -30px rgb(60 40 0 / 0.4);
+  transform: rotate(-1.2deg);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   A RECORD PAGE (the chat, the to-dos): a sheet of the same lit material laid on the canvas, with the page's title set
+   large in the display face.
+   --------------------------------------------------------------------------------------------------------------------- */
+:root[data-finish='depth'][data-experience='basecamp'] .bcmain:not(:has(.bccomp--c)):not(:has(.bcnoproj)) {
+  background: var(--dp-raised);
+  border: 1px solid var(--dp-line);
+  border-radius: 24px;
+  box-shadow: var(--dp-rim-in), var(--dp-e3);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcrecordhead h1 {
+  font: var(--dp-t-title);
+  letter-spacing: var(--dp-track-title);
+  background: linear-gradient(180deg, var(--bc-text-strong) 35%, color-mix(in oklab, var(--bc-text-strong) 70%, var(--bc-surface)) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  padding-bottom: 0.06em;
+}
+:root[data-finish='depth'][data-experience='basecamp'] :is(.bctasklisthead h2, .bclisthead :is(h2, h3)):not(.bcmod *) {
+  font: var(--dp-t-section);
+  letter-spacing: var(--dp-track-section);
+}
+/* Inside a module the same headings keep their size and take the display face. */
+:root[data-finish='depth'][data-experience='basecamp'] .bcmod .bclisthead :is(h3, h4) {
+  font-family: var(--dp-display);
+  font-weight: 680;
+  letter-spacing: -0.012em;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bctask {
+  background: var(--dp-raised);
+  border-radius: 16px;
+  transition: box-shadow var(--dp-t-quick) var(--dp-ease), transform var(--dp-t-quick) var(--dp-ease);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bctask:hover {
+  box-shadow: var(--dp-rim-in), var(--dp-e2);
+  transform: translateY(-2px);
+}
+
+/* THE CHAT. What you said sits on the accent; what the team said sits on the face; the composer is a raised tray with
+   a glowing edge when it has focus. */
+:root[data-finish='depth'][data-experience='basecamp'] .bcchat--full .bcsaid {
+  background: var(--dp-raised);
+  border-color: var(--dp-line);
+  border-radius: 18px;
+  box-shadow: var(--dp-rim-in), var(--dp-e1);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcchat--full .bcsaid--mine {
+  background:
+    linear-gradient(180deg, color-mix(in oklab, var(--bc-accent) 16%, var(--dp-face-top)), color-mix(in oklab, var(--bc-accent) 10%, var(--dp-face)));
+  border-color: color-mix(in srgb, var(--bc-accent) 30%, transparent);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcsaybox {
+  background: var(--dp-well);
+  border-color: var(--dp-line-strong);
+  border-radius: 20px;
+  box-shadow: inset 0 2px 6px -2px var(--dp-s2), 0 1px 0 var(--dp-rim);
+  transition: box-shadow var(--dp-t-quick) var(--dp-ease), border-color var(--dp-t-quick) ease;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcsaybox:focus-within {
+  border-color: color-mix(in srgb, var(--bc-accent) 55%, transparent);
+  box-shadow: inset 0 2px 6px -2px var(--dp-s2), 0 0 0 4px color-mix(in srgb, var(--bc-accent) 18%, transparent), 0 12px 30px -14px var(--dp-glow);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   WHAT FLOATS: sheets, menus, the command bar and the phone's tab bar. Glass, the highest elevation, and a rim that
+   catches the light all round.
+   --------------------------------------------------------------------------------------------------------------------- */
+/*
+  Menus are the exception: solid, raised to the highest elevation. They hang from the top bar, and the bar's own glass
+  makes it the "backdrop root" for everything inside it, so a menu's backdrop blur would see only the bar and never the
+  page: a glass menu there is a transparent menu, with the board's words read straight through its own (measured in the
+  first capture of this finish, and fixed here).
+*/
+:root[data-finish='depth'][data-experience='basecamp'] :is(.bcmenu, .bcmenupanel) {
+  background: var(--dp-raised);
+  border: 1px solid var(--dp-line-strong);
+  border-radius: 18px;
+  box-shadow: var(--dp-rim-in), var(--dp-e4);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcsheet {
+  background: var(--dp-glass);
+  -webkit-backdrop-filter: var(--dp-glass-blur);
+  backdrop-filter: var(--dp-glass-blur);
+  border: 1px solid var(--dp-line-strong);
+  border-radius: 22px;
+  box-shadow: var(--dp-rim-in), var(--dp-e4);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcsheet :is(.bcjumphead, .bcjumpresults) {
+  background: transparent;
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcsheet .bcinput {
+  background: var(--dp-well);
+  border-color: var(--dp-line-strong);
+  border-radius: 14px;
+  box-shadow: inset 0 2px 5px -2px var(--dp-s2);
+}
+:root[data-finish='depth'][data-experience='basecamp'] .bcjumpgroup {
+  font: 650 12px/1.2 var(--dp-display);
+  letter-spacing: 0.08em;
+  color: var(--bc-text-muted);
+}
+/* The scrim is a tint, not a blur: a full-screen backdrop blur cost a dropped frame in five while typing in the sheet
+   (ADR-0104 measurements), and the sheet's own glass already says "this floats". */
+:root[data-finish='depth'][data-experience='basecamp'] .bcscrim {
+  background: color-mix(in srgb, var(--dp-ink) 40%, transparent);
+}
+@media (max-width: 760px) {
+  /* The tab bar's labels sit over scrolling text, so its glass is nearly opaque: the board is felt moving under it,
+     never read through it. At 88% the words of the board were still legible behind the labels in a capture (the
+     blur does not reach through every ancestor), so it is 95%. */
+  :root[data-finish='depth'][data-experience='basecamp'] .bctray {
+    background: color-mix(in oklab, var(--bc-canvas) 95%, transparent);
+    -webkit-backdrop-filter: blur(24px) saturate(1.6);
+    backdrop-filter: blur(24px) saturate(1.6);
+    border-top-color: var(--dp-line-strong);
+    box-shadow: inset 0 1px 0 var(--dp-rim), 0 -12px 30px -18px var(--dp-s4);
+  }
+}
+
+/* The person who asked for no glass, or whose system asks for less transparency, gets the same objects in solid. */
+:root[data-finish='depth'][data-experience='basecamp'][data-glass='off'] :is(.bcsheet, .bcmenu, .bcmenupanel, .bctray) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-finish='depth'][data-experience='basecamp'][data-glass='off'] {
+  --dp-glass: var(--bc-surface);
+}
+:root[data-finish='depth'][data-experience='basecamp'][data-glass='off'] #root.shell .bctop {
+  animation: none;
+  background: var(--bc-canvas);
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-finish='depth'][data-experience='basecamp'] {
+    --dp-glass: var(--bc-surface);
+  }
+  :root[data-finish='depth'][data-experience='basecamp'] #root.shell .bctop {
+    animation: none;
+    background: var(--bc-canvas);
+  }
+  :root[data-finish='depth'][data-experience='basecamp'] :is(.bcsheet, .bcmenu, .bcmenupanel, .bctray) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   ARRIVAL. On the first paint of a session the surfaces rise into place, nearest first. Keyed to data-finish-arrive,
+   which depth.js removes after 1.6s, because the page redraws #root after every write and an entrance keyed to the
+   elements would replay on every tick of a checkbox. Opacity and transform only: both are composited.
+   --------------------------------------------------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-finish='depth'][data-finish-arrive][data-experience='basecamp'] :is(.bcnoproj-title, .bcnoproj-lede, .bcrecordhead) {
+    animation: dp-rise 700ms var(--dp-ease) both;
+  }
+  :root[data-finish='depth'][data-finish-arrive][data-experience='basecamp'] .bcnoproj-grid > li {
+    animation: dp-rise 820ms var(--dp-ease) both;
+  }
+  :root[data-finish='depth'][data-finish-arrive][data-experience='basecamp'] .bcnoproj-grid > li:nth-child(2) { animation-delay: 70ms; }
+  :root[data-finish='depth'][data-finish-arrive][data-experience='basecamp'] .bcnoproj-grid > li:nth-child(3) { animation-delay: 140ms; }
+  :root[data-finish='depth'][data-finish-arrive][data-experience='basecamp'] .bcnoproj-grid > li:nth-child(n + 4) { animation-delay: 200ms; }
+  :root[data-finish='depth'][data-finish-arrive][data-experience='basecamp'] :is(.bcchat--full .bcsaid, .bctasklist) {
+    animation: dp-rise 640ms var(--dp-ease) both;
+  }
+  @keyframes dp-rise {
+    from {
+      opacity: 0;
+      transform: translateY(14px) scale(0.985);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-finish='depth'][data-experience='basecamp'] :is(.bcnoproj-card, .bctask, .bcbtn, .bcbtn--primary),
+  :root[data-finish='depth'][data-experience='basecamp'] :is(.bcnoproj-card, .bctask, .bcbtn, .bcbtn--primary):is(:hover, :active) {
+    transition: none;
+    transform: none;
+    translate: none;
+  }
+  :root[data-finish='depth'][data-experience='basecamp'] .bcnoproj-card :is(.bcnoproj-mark, .bcnoproj-name, .bcnoproj-open) {
+    transform: none;
+  }
+}

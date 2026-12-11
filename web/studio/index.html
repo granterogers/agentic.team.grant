@@ -42,6 +42,26 @@
 <link rel="stylesheet" href="/bc/refine.css">
 <link rel="stylesheet" href="/bc/identity.css">
 <link rel="stylesheet" href="/bc/ux-quick.css">
+<!--
+  THE DEPTH FINISH (ADR-0104): an opt-in preview, last in the chain and scoped throughout to
+  [data-finish="depth"], so it cannot reach the page of anyone who has not chosen it. The few lines below put the
+  attribute on before the first paint, so a person who chose it never sees the standard finish flash first; depth.js
+  (imported by app.js) owns the choice from then on.
+-->
+<link rel="stylesheet" href="/depth.css">
+<script>
+  try {
+    var q = new URLSearchParams(location.search)
+    var f = q.get('finish') || (q.get('look') === 'depth' ? 'depth' : null) || localStorage.getItem('studio.finish')
+    if (f === 'depth') {
+      document.documentElement.setAttribute('data-finish', 'depth')
+      var l = document.createElement('link')
+      l.rel = 'preload'; l.as = 'font'; l.type = 'font/woff2'; l.crossOrigin = 'anonymous'
+      l.href = '/fonts/bricolage-grotesque-latin.woff2'
+      document.head.appendChild(l)
+    }
+  } catch (e) { /* storage blocked: the standard finish */ }
+</script>
 </head>
 <body>
 <div id="root" class="shell"></div>

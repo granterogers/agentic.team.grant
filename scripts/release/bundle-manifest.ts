@@ -46,6 +46,7 @@ export const LISTED_SERVICES: Readonly<Record<string, readonly string[]>> = {
   ],
   'slack-oauth': ['supabase/functions/slack-oauth/index.ts', 'src/slack/oauth.ts'],
   'google-oauth': ['supabase/functions/google-oauth/index.ts'],
+  'microsoft-oauth': ['supabase/functions/microsoft-oauth/index.ts'],
 }
 
 /** The Team HQ page is every tracked file `deploy:hq-page` sends (config.js is generated and untracked, so it is not here). */

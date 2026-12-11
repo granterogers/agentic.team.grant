@@ -16,10 +16,10 @@ export const lit = (v: string): string => `'${v.replace(/'/g, "''")}'`
 export const json = (v: unknown): Record<string, unknown> =>
   (typeof v === 'string' ? JSON.parse(v) : (v ?? {})) as Record<string, unknown>
 
-const GRANT_EMAIL = 'grant.e.rogers@gmail.com'
-const HARNESS_EMAIL = 'verify.operator@example.com'
-const S_GRANT = `aaa.bbb.${'g'.repeat(70)}`
-const S_HARNESS = `aaa.bbb.${'h'.repeat(70)}`
+export const GRANT_EMAIL = 'grant.e.rogers@gmail.com'
+export const HARNESS_EMAIL = 'verify.operator@example.com'
+export const S_GRANT = `aaa.bbb.${'g'.repeat(70)}`
+export const S_HARNESS = `aaa.bbb.${'h'.repeat(70)}`
 export const TOKEN = 'isolated-hq-token'
 
 export interface World {
