@@ -200,8 +200,14 @@ describe('the hand-off is the fan-out that actually happens', () => {
         expression, which changed the moment the duplicate decision moved
         above it. Sixth instance of artefact-not-property in this file's
         neighbourhood.
+
+        A third gate since the live test of 11 December 2026 (bug 1): a turn the web search takes convenes nobody. The
+        expression no longer fits on one line, so the property is matched across the formatter's line breaks.
       */
-      /for \(const other of aboutTheWork[^)]*\? \[\] : who\.alsoConvened\)/,
+      /for \(const other of aboutTheWork[^)]*\?\s*\[\]\s*:\s*who\.alsoConvened\)/,
+    )
+    expect(withoutComments).toMatch(
+      /for \(const other of aboutTheWork \|\| alreadyOnFromState !== null \|\| theWebTakesIt\s/,
     )
   })
 

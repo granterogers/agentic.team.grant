@@ -110,6 +110,12 @@ export const EXTENDED: readonly Proof[] = [
     { timeoutS: 300 },
   ),
   p(
+    'live-1211-notebook-plan',
+    14,
+    "live test of 11 December 2026: a notebook plan names and makes the notebook first, is started without a go-ahead only at dial act on a person's own turn (the executor re-checks; a forged by_dial is refused), still asks before generating, and stops when the notebook cannot be made",
+    { timeoutS: 300 },
+  ),
+  p(
     'duplicate-while-running',
     3,
     'a repeat of work already running starts no second piece of work, identical or paraphrased; a paraphrase the matcher calls different work does start one (the control)',

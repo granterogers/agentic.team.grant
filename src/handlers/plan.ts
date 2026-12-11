@@ -46,11 +46,24 @@ const EXTERNAL_STEPS: ReadonlySet<string> = new Set([
   'add_source',
   'generate',
   'ask',
+  'new_notebook',
+  'push_document',
+])
+
+/** The steps the dial may start without a go-ahead; the same list `runsOnTheDial` in plan.ts holds the say-back to. */
+const DIAL_STEPS: ReadonlySet<string> = new Set([
+  'new_notebook',
+  'push_document',
+  'generate',
+  'add_source',
+  'ask',
+  'bring_back',
 ])
 
 import { callerArgs } from '../jobs/fence.ts'
 import type { Handler, HandlerOutput, Job } from '../jobs/worker.ts'
 import { NotebookActions } from '../notebook/actions.ts'
+import { makeNotebookForProject, type NotebookMaker } from '../notebook/make-for-project.ts'
 import { checkApproval, mayStart, refusedApproval } from './approval-gate.ts'
 import {
   ATTACH_NO,
@@ -106,7 +119,11 @@ const recordChannelAuthority = async (
     .catch(() => undefined)
 }
 
-export function planHandler(db: SqlExecutor): Handler {
+export function planHandler(
+  db: SqlExecutor,
+  /** The seam a replica proof uses for the notebook a `new_notebook` step makes; production reads the Vault. */
+  opts: { readonly notebookMaker?: () => Promise<NotebookMaker | null> } = {},
+): Handler {
   return {
     kind: 'office.execute_plan',
     handle: async (job: Job): Promise<HandlerOutput> => {
@@ -123,7 +140,32 @@ export function planHandler(db: SqlExecutor): Handler {
         other effect goes through. A plan that changed between the question and the answer does not run.
       */
       const approval = await checkApproval(db, job.jobId)
-      const start = await mayStart(db, job, approval, 'notebook.write')
+      /*
+        OR THE DIAL, ASKED AGAIN HERE (live test of 11 December 2026, bug 5). A plan the conversation started without a
+        question (`by_dial`) runs only when, at this moment, every step is one the dial may start, the project's dial is
+        `act`, and the turn that made this job is a person's own (`app.person_provenance`, read from the parent job's
+        origin). The payload's `by_dial` is a claim, never evidence: with any of the three false this is "nothing has
+        been approved", exactly as before. An approval that exists is checked as it always was.
+      */
+      const dialStarts =
+        approval.state === 'none' &&
+        payload.by_dial === true &&
+        job.projectId !== null &&
+        steps.every((s) => DIAL_STEPS.has(String(s.kind)))
+          ? await db
+              .execute(`
+                select (app.autonomy_for_in(j.office_id, j.project_id) = 'act'
+                        and app.person_provenance(null, j.parent_job_id) is not null) as ok
+                  from public.jobs j
+                 where j.job_id = ${lit(job.jobId)}::uuid
+                   and j.office_id = app.job_office(${lit(job.jobId)}::uuid)
+                   and j.project_id = ${lit(job.projectId)}::uuid`)
+              .then((r) => (r.rows[0] as { ok?: boolean } | undefined)?.ok === true)
+              .catch(() => false)
+          : false
+      const start = dialStarts
+        ? ({ ok: true } as const)
+        : await mayStart(db, job, approval, 'notebook.write')
       if (!start.ok) {
         return await refusedApproval(db, job, 'carry out this plan', start.why)
       }
@@ -140,6 +182,8 @@ export function planHandler(db: SqlExecutor): Handler {
         projectName: string
         said: string[]
         references: string[]
+        /** Why the plan stopped part way, in words, when a step could not do its part: nothing after it is started. */
+        blocked?: string
       }
       const stateBefore = (done: Readonly<Record<string, Outcome>>, index: number): Acc => {
         for (let i = index - 1; i >= 0; i -= 1) {
@@ -251,8 +295,94 @@ export function planHandler(db: SqlExecutor): Handler {
             }
 
             if (acc.projectId === null) throw new Error('no project to carry this plan out in')
+            // A step that could not do its part stops the plan: generating into a notebook that was never made is
+            // the failure this exists to prevent.
+            if (acc.blocked !== undefined) return { outcome: acc as unknown as Outcome }
 
             switch (step.kind) {
+              case 'new_notebook': {
+                if (step.existing !== undefined) {
+                  acc.said.push('used this project’s notebook rather than make a second')
+                  acc.references.push(`notebooklm:${step.existing}`)
+                  break
+                }
+                const named = (
+                  await db.execute(`
+                    select name from public.projects
+                     where office_id = app.job_office(${lit(job.jobId)}::uuid)
+                       and project_id = ${lit(acc.projectId)}::uuid`)
+                ).rows[0] as { name?: string } | undefined
+                const title = step.title ?? String(named?.name ?? 'Project notebook')
+                // Reads his notebooks before it creates, uses one of the same name, and attaches it as the project's
+                // home notebook when it has none: the same door the single-step request uses (B2-13).
+                const made = await makeNotebookForProject(
+                  db,
+                  job.jobId,
+                  acc.projectId,
+                  title,
+                  opts.notebookMaker,
+                )
+                if (!/\bIt is attached to\b/.test(made)) {
+                  acc.blocked = made
+                  break
+                }
+                const link = /https:\/\/notebooklm\.google\.com\/notebook\/\S+/.exec(made)?.[0]
+                acc.said.push(
+                  /^You already have/.test(made)
+                    ? `used your existing notebook “${title}”${link === undefined ? '' : ` (${link})`} and attached it here`
+                    : `made the notebook “${title}”${link === undefined ? '' : ` (${link})`} and attached it here`,
+                )
+                if (link !== undefined) acc.references.push(link)
+                break
+              }
+
+              case 'push_document': {
+                /*
+                  "From the briefing": the newest document of THIS project whose title carries his words, in play and with
+                  text. Put in by `notebook.push_document`, which asks its own boundary (`governEffect`). None found is
+                  said, and the plan carries on: a notebook with no source is still a notebook he asked for.
+                */
+                const words = step.phrase
+                  .toLowerCase()
+                  .replace(/[^a-z0-9 -]/g, ' ')
+                  .split(/\s+/)
+                  .filter((w) => w.length > 2)
+                const found =
+                  words.length === 0
+                    ? undefined
+                    : ((
+                        await db.execute(`
+                          select d.document_id::text as id, d.title
+                            from public.documents d
+                           where d.office_id = app.job_office(${lit(job.jobId)}::uuid)
+                             and d.project_id = ${lit(acc.projectId)}::uuid
+                             and coalesce(d.content_chars, 0) > 0
+                             and app.document_in_play(d.state, d.origin, d.project_id, d.connector, d.external_parent_ref)
+                             and ${words.map((w) => `d.title ilike ${lit(`%${w}%`)}`).join(' and ')}
+                           order by d.updated_at desc nulls last, d.created_at desc
+                           limit 1`)
+                      ).rows[0] as { id: string; title: string } | undefined)
+                if (found === undefined) {
+                  acc.said.push(
+                    `found no document called “${step.phrase}” in this project, so nothing was put into the notebook from it`,
+                  )
+                  break
+                }
+                await child(db, job, acc.projectId, 'notebook.push_document', {
+                  document_id: found.id,
+                })
+                acc.said.push(`sending “${found.title}” to the notebook`)
+                acc.references.push(`document:${found.id}`)
+                break
+              }
+
+              case 'bring_back': {
+                acc.said.push(
+                  'it comes back into this project when it is ready (the file, or its link when NotebookLM gives no file)',
+                )
+                break
+              }
+
               case 'attach': {
                 /*
                   A WRITE-CAPABLE ATTACHMENT IS ASKED ABOUT AT THE MOMENT OF DOING (#393).
@@ -412,6 +542,13 @@ export function planHandler(db: SqlExecutor): Handler {
         said: [],
         references: [],
       }) as unknown as Acc
+      if (acc.blocked !== undefined) {
+        return done(
+          `${acc.blocked}\n\nI stopped the plan there, so nothing after it was started` +
+            (acc.said.length === 0 ? '.' : ` (before it I ${acc.said.join(', ')}).`),
+          acc.references.length > 0 ? acc.references : [`job:${job.jobId}`],
+        )
+      }
       const list =
         acc.said.length === 1
           ? (acc.said[0] as string)

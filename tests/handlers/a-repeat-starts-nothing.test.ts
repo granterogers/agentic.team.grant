@@ -84,6 +84,9 @@ describe('and nothing new starts work without deciding about this', () => {
     'office.instruction',
     'office.notion_adopt',
     'office.notion_import',
+    // A plan started by the dial (live test of 11 December 2026, bug 5). Started only when no repeat was found
+    // (`alreadyOn === null` in the `byDial` condition); a repeat falls back to the say-back, which starts nothing.
+    'office.execute_plan',
     'office.pursue',
     'web.research',
   ])

@@ -208,6 +208,7 @@ import {
   describePlan,
   needsGrantToChoose,
   type Plan,
+  runsOnTheDial,
   type Step,
 } from '../agents/plan.ts'
 import { projectCreateReplyFor } from '../agents/project-create.ts'
@@ -2700,6 +2701,35 @@ async function offerRule(
  * "AI Learning" and "AI learning" are the same notebook to a person, and a
  * matcher that disagreed would recreate the exact defect this exists to close.
  */
+/**
+ * A `new_notebook` step, against the project as it is (live test of 11 December 2026, bug 5): a project that already
+ * has a notebook uses it, so the say-back promises no second one and the generation goes where its notebook is.
+ */
+async function resolveNotebook(
+  db: SqlExecutor,
+  plan: Plan,
+  jobId: string,
+  projectId: string | null,
+): Promise<Plan> {
+  if (projectId === null || !plan.steps.some((s) => s.kind === 'new_notebook')) return plan
+  const { rows } = await db.execute(`
+    select a.external_ref
+      from public.project_attachments a
+      join public.projects p
+        on p.project_id = a.project_id and p.office_id = app.job_office(${lit(jobId)}::uuid)
+     where a.project_id = ${lit(projectId)}::uuid
+       and a.connector = 'notebooklm' and a.enabled
+     order by (a.role = 'home') desc
+     limit 1
+  `)
+  const ref = (rows[0] as { external_ref?: string } | undefined)?.external_ref
+  if (ref === undefined) return plan
+  return {
+    ...plan,
+    steps: plan.steps.map((s) => (s.kind === 'new_notebook' ? { ...s, existing: String(ref) } : s)),
+  }
+}
+
 async function resolveProjects(db: SqlExecutor, plan: Plan, jobId: string): Promise<Plan> {
   const named = plan.steps.filter((s) => s.kind === 'project')
   if (named.length === 0) return plan
@@ -3948,7 +3978,71 @@ export function instructionHandler(outer: InstructionDeps): Handler {
 
       const unresolved = entitled.plan(turn.kept)
       const plan =
-        unresolved === null ? null : await resolveProjects(deps.db, unresolved, job.jobId)
+        unresolved === null
+          ? null
+          : await resolveNotebook(
+              deps.db,
+              await resolveProjects(deps.db, unresolved, job.jobId),
+              job.jobId,
+              job.projectId,
+            )
+      /*
+        THE DIAL DECIDES WHETHER A PLAN WAITS (live test of 11 December 2026, bug 5). Every plan used to be held for a
+        go-ahead, even in a project whose dial he had set to act, so the dial decided nothing for the most common
+        multi-step request. Now a plan made only of steps the dial may start (`runsOnTheDial`), on a person's own turn
+        (`app.person_provenance`, from the job's origin in the database, never from the payload), in a project whose dial
+        is `act`, is started at once. Anything else is asked exactly as before. `office.execute_plan` checks the same
+        facts again before it runs a step, and a generation inside the plan still waits for his yes (0083).
+      */
+      const byDial =
+        plan !== null &&
+        job.projectId !== null &&
+        !isBranch &&
+        alreadyOn === null &&
+        runsOnTheDial(plan)
+          ? await deps.db
+              .execute(`
+                select (app.autonomy_for_in(app.job_office(${lit(job.jobId)}::uuid), ${lit(job.projectId)}::uuid) = 'act'
+                        and app.person_provenance(null, ${lit(job.jobId)}::uuid) is not null) as ok`)
+              .then((r) => (r.rows[0] as { ok?: boolean } | undefined)?.ok === true)
+              .catch(() => false)
+          : false
+      if (plan !== null && byDial && job.projectId !== null) {
+        // raw-sql[2]: keyed by the claimed job; it sets one column of the job the worker holds.
+        await deps.db.execute(`
+          update public.jobs
+             set pinned_config = pinned_config
+                   || jsonb_build_object('plan_steps', ${lit(JSON.stringify(plan.steps))}::jsonb)
+           where job_id = ${lit(job.jobId)}::uuid
+        `)
+        await deps.db.execute(`
+          select app.enqueue_child(
+            app.job_office(${lit(job.jobId)}::uuid), ${lit(job.jobId)}::uuid, 'office.execute_plan',
+            jsonb_build_object(
+              'plan_steps', ${lit(JSON.stringify(plan.steps))}::jsonb,
+              'by_dial', true,
+              'origin_channel', ${lit(String(payload.origin_channel ?? 'teamhq'))},
+              'command_id', ${lit(String(payload.command_id ?? ''))}
+            ),
+            interval '0', true, ${lit(job.projectId)}::uuid${callerArgs(job)}
+          )`)
+        return {
+          body: [
+            heardText,
+            resolved.changed ? `↳ Taking that as: “${resolved.instruction}”` : null,
+            who.slug === 'chief-of-staff' ? null : `↳ Giving this to ${who.name} — ${who.reason}.`,
+            describePlan(plan, { byDial: true }),
+          ]
+            .filter((part) => part !== null)
+            .join('\n\n'),
+          confidence: 'high',
+          evidence: 'verified',
+          sources: [`job:${job.jobId}`],
+          contradictions: null,
+          path: await howComposed(deps.db, job.jobId),
+          model: null,
+        } satisfies HandlerOutput
+      }
       if (plan !== null) {
         /*
           A clause we could not plan is a typed impediment, not just an apology.
