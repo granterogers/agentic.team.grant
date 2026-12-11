@@ -21,11 +21,14 @@
  *                 truthfully. A made document is a draft until approved; the script approves it the way the page's
  *                 Approve button does (`app.approve_document`) so it shows in Docs & Files, and records that it did.
  *   C  NotebookLM "Create a NotebookLM notebook for this project from the briefing ..."
- *                 Expected to fail (the NotebookLM writer's master token is rejected). The test is that the office says so
- *                 honestly: no claim of a notebook it has no record of. If one is made, it must be attached to the project.
+ *                 With 1192 the TEST office reaches NotebookLM, so a notebook may really be made; if the writer's master
+ *                 token is rejected it fails. Either way the office must say what happened honestly: no claim of a notebook
+ *                 it has no record of, and a notebook that was made is attached to the project.
  *   shots         1440x900 at deviceScaleFactor 2 to .out/live-agent-*.png: the project's documents, the chat, the document.
  *   cleanup       Only after the shots. Live jobs cancelled, the project purged through the product's own purge, its stored
  *                 files removed, the dial row and the commands removed, and a check that nothing of the run is left live.
+ *                 A NotebookLM notebook the run made cannot be removed by the product (NotebookActions has no way to
+ *                 delete a notebook), so its address is printed with the instruction to delete it by hand.
  *
  *   A3            (diagnostic, run only when named: --turn=A3) a narrower question that names the web, to separate "the
  *                 web search does not work" from "the sentence never reached it".
@@ -38,15 +41,18 @@
  *
  * It refuses to start for any office but the TEST office. Every write names `app.test_office()` itself.
  *
- * WHAT A SCRIPT CANNOT PROVE (first run, 11 December 2026). A command inserted through the Management API is stamped
- * `synthetic` (0541, `app.stamp_synthetic_inbound`: only PostgREST is a production door), so every job it starts is
- * harness work. Containment then does exactly its job: `web.research` refuses to search ("contained: this work did not
- * come from a production door"), NotebookLM writes are cancelled ("contained: harness work may not write to NotebookLM",
- * src/jobs/containment.ts), and `app.conversation_history` hides harness turns, so the chat shows none of them. The
- * harness member cannot get round that through the composer either: `app.authority_refusal` lets a test principal speak
- * only in a fixture project, which is harness by definition. So this script proves the turn's routing, its honesty and the
- * dial; outward reach (search, NotebookLM) needs a real person's turn through Team HQ. Also: a 'paused' project is not
- * offered on the home board and its /p/<slug> address falls back to "Choose a project".
+ * THE TEST OFFICE HAS FULL ABILITIES (1192, ADR-0105). A command inserted through the Management API is stamped
+ * `synthetic` (0541: only PostgREST is a production door), so every job it starts is harness work. On the first run
+ * (11 December 2026) containment stopped all of it: web.research refused to search, NotebookLM writes were cancelled, the
+ * chat hid the turns, and the harness member could speak only in a fixture project. Grant then decided: "give the test
+ * office full abilities". While system_config `test.office_full_abilities` is true (1192 inserts it on; only the owner
+ * changes it), the TEST office's own work reaches the outside world as any office's does, with the TEST office's own
+ * connections, the harness member may speak in any non-fixture TEST project, and those turns show in its chat. This script
+ * says at the start which it is. Every other office is unchanged.
+ *
+ * The project is made ACTIVE (with an upload attachment in the same statement, as Team HQ's own creation does, because an
+ * active project needs one: ADR-0014), so it is on the home board and /p/<slug> opens it. A 'paused' project is not
+ * offered on the board and its address falls back to "Choose a project".
  */
 import '../../src/safety/require-production-writes.ts'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -162,12 +168,19 @@ const makeProject = async (): Promise<State> => {
   const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ')
   const name = `Live agent run ${stamp} ${run}: home solar batteries`
   const slug = `live-agent-${run}`
+  // ACTIVE, so it is on the home board and /p/<slug> opens it. An active project must be attached to something
+  // (ADR-0014, a deferred check): an upload attachment in the same statement, as app.hq_create_project makes one.
   const projectId = String(
     (
       await one(`
-        insert into public.projects (office_id, name, slug, purpose, description, status)
-        values (app.test_office(), ${lit(name)}, ${lit(slug)}, ${lit(BRIEF)}, ${lit(BRIEF)}, 'paused')
-        returning project_id::text as id`)
+        with p as (
+          insert into public.projects (office_id, name, slug, purpose, description, status)
+          values (app.test_office(), ${lit(name)}, ${lit(slug)}, ${lit(BRIEF)}, ${lit(BRIEF)}, 'active')
+          returning project_id),
+        a as (
+          insert into public.project_attachments (project_id, connector, external_ref, display_name, role)
+          select project_id, 'upload', ${lit(slug)}, 'Uploads', 'source' from p)
+        select project_id::text as id from p`)
     ).id ?? '',
   )
   if (projectId === '') throw new Error('the project was not made')
@@ -873,8 +886,10 @@ const cleanup = async (s: State): Promise<void> => {
     `${JSON.stringify(live)}, ${String(filesLeft)} file(s) left`,
   )
   if (notebooks.length > 0) {
+    // The product has no way to delete a NotebookLM notebook (NotebookActions offers sources and artifacts only), so
+    // what this run made there is named, with its address, for a person to delete.
     console.log(
-      `     NOTE: NotebookLM notebook(s) made by this run are still in NotebookLM: ${notebooks.map((n) => `${String(n.name)} ${String(n.ref)}`).join(', ')}`,
+      `     NOTE: NotebookLM notebook(s) made by this run are still in NotebookLM; the product cannot delete a notebook, so delete each by hand (open it, then the notebook's menu > Delete):\n${notebooks.map((n) => `       ${String(n.name)}: https://notebooklm.google.com/notebook/${String(n.ref)}`).join('\n')}`,
     )
   }
   s.cleaned = true
@@ -885,6 +900,17 @@ const cleanup = async (s: State): Promise<void> => {
 console.log(
   `agent work on the TEST office (${testOffice.slice(0, 8)}…), phases ${phases.join(', ')}`,
 )
+{
+  // 1192 (ADR-0105): whether the TEST office reaches outside on this run. Off (or a database before 1192), it is contained.
+  const full = await one('select app.test_office_full_abilities(app.test_office()) as on').catch(
+    () => ({ on: null }),
+  )
+  console.log(
+    full.on === true
+      ? '  the TEST office has full abilities (system_config test.office_full_abilities is on): web search, NotebookLM and the rest reach outside'
+      : '  the TEST office is CONTAINED on this run (test.office_full_abilities is off, or 1192 is not applied): outward reach will be refused',
+  )
+}
 try {
   for (const p of phases) {
     phaseNow = p

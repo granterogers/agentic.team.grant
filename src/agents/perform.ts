@@ -53,6 +53,7 @@ import {
 import { raiseBlocker } from '../inference/record.ts'
 import { fingerprint, type Outcome, type Paused, type Step } from '../jobs/checkpoint.ts'
 import { type Claimed, callerArgs } from '../jobs/fence.ts'
+import { hasFullAbilities } from '../jobs/full-abilities.ts'
 import {
   isUntrusted,
   type MailHit,
@@ -1556,7 +1557,12 @@ export const EXECUTORS: Readonly<Record<string, Executor>> = {
         )
         .catch(() => ({ rows: [] as Record<string, unknown>[] }))
       // Containment BEFORE anything leaves the building; an unreadable answer is not a production door.
-      if ((rows[0] as { harness?: unknown } | undefined)?.harness !== false) {
+      // 1192 (ADR-0105): the TEST office's own work is not contained while the owner's switch is on (office checked in
+      // code too, src/jobs/full-abilities.ts); every other office's harness work still is.
+      if (
+        (rows[0] as { harness?: unknown } | undefined)?.harness !== false &&
+        !(await hasFullAbilities(db, jobId))
+      ) {
         return nothing(
           'web.search',
           'this work did not come from a production door, so nothing was sent to a search engine',

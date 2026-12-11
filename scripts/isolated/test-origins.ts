@@ -214,12 +214,32 @@ check(
   (await origin(String(sTest.job))) === 'harness',
   String((await keyOf(sTest.command)).k),
 )
-check(
-  'and it cannot post to a real project channel',
-  (await claim(String(sTest.job), `o381:s:${String(sTest.job)}`, REAL_SLACK, 'slack')).outcome !==
-    'claimed',
-  'refused',
-)
+/*
+  1192 (ADR-0105): this declared turn is the TEST office's (the isolated workspace and REAL_SLACK's project are the TEST
+  office's own), and the TEST office has full abilities while the owner's switch is on. So, the new rule: with the switch
+  on it may post in its OWN office's project channel; with the switch off it is refused as before. (Grant's chat, held by
+  another office, is refused to it above whatever the switch says.)
+*/
+{
+  const on = await claim(String(sTest.job), `o381:s:${String(sTest.job)}`, REAL_SLACK, 'slack')
+  check(
+    '1192: with the TEST office switch on, it may post in its own office project channel',
+    on.outcome === 'claimed',
+    `${String(on.outcome)} ${String(on.why)}`,
+  )
+  await db.execute(
+    `update public.system_config set value = 'false'::jsonb where key = 'test.office_full_abilities'`,
+  )
+  const off = await claim(String(sTest.job), `o381:s-off:${String(sTest.job)}`, REAL_SLACK, 'slack')
+  check(
+    'and with the switch off it cannot post to a real project channel',
+    off.outcome !== 'claimed',
+    `${String(off.outcome)} ${String(off.why)}`,
+  )
+  await db.execute(
+    `update public.system_config set value = 'true'::jsonb where key = 'test.office_full_abilities'`,
+  )
+}
 check(
   'Grant in Slack at the same moment is trusted',
   (await origin(String(sReal.job))) === 'trusted',

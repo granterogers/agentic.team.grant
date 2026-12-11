@@ -197,10 +197,28 @@ check(
   (await claim(missDoor)) === 'suppressed',
   'suppressed',
 )
+/*
+  1192 (ADR-0105): `doc` writes in the TEST office, which has full abilities while the owner's switch is on. So, the new
+  rule: with the switch on that office's harness-document work reaches a channel no office holds; with it off the #379
+  guard refuses it, as before. The rest of this proof runs with the switch off. Every other office is unchanged.
+*/
+const docOn = await claim(missDoc, 'slack', 'C0BV7ULTCJ1')
 check(
-  'the guard refuses work a harness-added document started (#379, was a known miss)',
-  (await claim(missDoc, 'slack', 'C0BV7ULTCJ1')) === 'suppressed',
-  'suppressed',
+  "1192: with the TEST office switch on, the TEST office's harness-document work reaches a channel no office holds",
+  docOn === 'claimed',
+  docOn,
+)
+await db.execute(
+  `update public.system_config set value = 'false'::jsonb where key = 'test.office_full_abilities'`,
+)
+await db.execute(
+  `delete from public.deliveries where dedupe_key = ${lit(`${run}:${missDoc}:slack`)}`,
+)
+const docOff = await claim(missDoc, 'slack', 'C0BV7ULTCJ1')
+check(
+  'the guard refuses work a harness-added document started (#379, was a known miss), with the switch off',
+  docOff === 'suppressed',
+  docOff,
 )
 // THE SABOTAGE: break the guard's origin question, send both, and the witnesses must see them.
 await db.execute(`create or replace function app.job_origin(p_job_id uuid) returns text

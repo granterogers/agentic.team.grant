@@ -38,6 +38,7 @@
  * separately, rather than making every harness instruction impossible.
  */
 import type { SqlExecutor } from '../db/executor.ts'
+import { hasFullAbilities } from './full-abilities.ts'
 
 export type Reach =
   /** Writes only to this office's own database; sends only through the delivery layer. */
@@ -175,6 +176,15 @@ export const containmentRefusal = async (
     }
   }
   if (origin === 'trusted' || origin === 'internal') return null
+  /*
+    THE TEST OFFICE, WHILE THE OWNER'S SWITCH IS ON (1192, ADR-0105). Harness or unattributed work in the TEST office is
+    not contained: Grant, 11 December 2026, "give the test office full abilities". Asked only of work that would
+    otherwise be refused, decided by `app.job_has_full_abilities` AND checked here against the job's own office
+    (src/jobs/full-abilities.ts), so no other office's harness work ever passes. A question that cannot be answered is
+    still a refusal (origin null stays below).
+  */
+  if ((origin === 'harness' || origin === 'unknown') && (await hasFullAbilities(db, job.jobId)))
+    return null
   if (origin === 'harness') return `contained: harness work may not write to ${to}`
   if (origin === 'unknown')
     return `contained: no production door or office process made this work, so it may not write to ${to}`

@@ -344,6 +344,11 @@ export const EXTENDED: readonly Proof[] = [
     "Settings > Messaging reads a channel as struggling only while nothing has got past its failure: Slack with one invalid_auth followed by sent deliveries is not degraded and does not say 'refusing', and still reports the day's failure (1, invalid_auth); a failure after the last sent delivery reads degraded, 'refusing messages'; a Slack delivery does not get past Telegram's failure; only failures read degraded; red without 1182",
   ),
   p(
+    'test-office-full-abilities-1192',
+    44,
+    "the TEST office has full abilities while the owner's switch (system_config test.office_full_abilities, inserted on, not self-adjustable) is on: its synthetic work passes the worker's containment (NotebookLM, Slack, Drive, calendar), the web-search doors, the NotebookLM and Google credentials and a delivery to a chat no office holds, never Grant's chat; a fixture TEST project, Grant's office and another person's office stay contained at every door; the harness member decides in a non-fixture TEST project (never Grant's) and the turn shows in its chat; off, missing or not JSON true restores containment; the SQL predicate without its office check leaks in SQL (detector) and the worker's own office check still refuses; red without 1192 (ADR-0105)",
+  ),
+  p(
     'platform-health-1188',
     27,
     'Settings > Usage and health > Platform health reads the platform against platform.free_tier_limits: Storage 60% green, 75% orange, 86% red, per bucket, and a changed limit changes the level; the SQL lines agree with levelFor; an interrupted backup run is orange with its bytes and a run being written is not counted; a refused prune is orange with its own sentence and nights running; cron failures orange from 1, red from 5; the heartbeat red with none, orange at 10 minutes; another office is refused operator_required with no figure; only service_role reaches the doors; the token setter refuses wrong shapes and other offices, stores a right one and drops the cache; the token door serves only the operator as their own office; the cache refuses a credential; a platform_level that never says red is caught (control); red without 1188 (ADR-0102)',

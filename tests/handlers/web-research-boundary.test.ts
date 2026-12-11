@@ -217,9 +217,65 @@ describe('(c) a harness or fixture job never reaches a real destination', () => 
     expect(s.calls).toEqual([])
     expect(out.body).toMatch(/contained/)
     expect(out.announce).toBe(false)
-    // one read of the job row, and nothing that writes: no ledger note, no checkpoint, no page kept
-    expect(statements).toHaveLength(1)
+    // one read of the job row, one read of the TEST office's switch (1192), and nothing that writes: no ledger note, no
+    // checkpoint, no page kept
+    expect(statements).toHaveLength(2)
     expect(statements[0]).toMatch(/harness_browsing/)
+    expect(statements[1]).toMatch(/app\.job_has_full_abilities/)
+    expect(statements.join('\n')).not.toMatch(/insert|update|delete|browser_note|checkpoint/i)
+  })
+
+  /*
+    1192 (ADR-0105): the TEST office's own harness work is not contained while the owner's switch is on. The database
+    says so (app.job_has_full_abilities) AND the job's office is the TEST office (checked in code). It then goes on to
+    the dial exactly as real work does; here the dial refuses, so nothing is touched either way.
+  */
+  const fullDb = (office: string, full: unknown) =>
+    ({
+      execute: async (sql: string) => {
+        if (sql.includes('job_has_full_abilities'))
+          return { rows: [{ full, testOffice: '11111111-1111-4111-8111-111111111111', office }] }
+        if (sql.includes('authorize_effect'))
+          return {
+            rows: [
+              { d: { action_level: 1, because: 'dial', tool: 'web.read', verdict: 'refuse' } },
+            ],
+          }
+        return {
+          rows: [
+            { harness: true, pinned_config: { question: 'what do widgets cost' }, project: 'p' },
+          ],
+        }
+      },
+    }) as unknown as SqlExecutor
+  const runWith = async (db: SqlExecutor) => {
+    const s = spy()
+    const out = await webResearchHandler({
+      adapter: s.adapter,
+      db,
+      download: s.download,
+      projectRef: 'x',
+      search: s.search,
+      serviceKey: '',
+      store: s.store,
+    }).handle(job(), db)
+    return { out, calls: s.calls }
+  }
+  it('1192: the TEST office with the switch on passes containment and goes on to the dial', async () => {
+    const { out, calls } = await runWith(fullDb('11111111-1111-4111-8111-111111111111', true))
+    expect(out.body).not.toMatch(/contained/)
+    expect(out.body).toMatch(/Autonomy for this project does not let me read the web/)
+    expect(calls).toEqual([])
+  })
+  it("1192: another office's harness job stays contained even if the database said true", async () => {
+    const { out, calls } = await runWith(fullDb('22222222-2222-4222-8222-222222222222', true))
+    expect(out.body).toMatch(/contained/)
+    expect(calls).toEqual([])
+  })
+  it('1192: the switch off restores containment', async () => {
+    const { out, calls } = await runWith(fullDb('11111111-1111-4111-8111-111111111111', false))
+    expect(out.body).toMatch(/contained/)
+    expect(calls).toEqual([])
   })
 
   it('an unreadable job row is treated as contained, never as real', async () => {

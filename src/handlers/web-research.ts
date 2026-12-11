@@ -57,6 +57,7 @@ import { defaultSearchProvider, type SearchProvider } from '../browser/search.ts
 import type { SqlExecutor } from '../db/executor.ts'
 import { filePath, putFile } from '../files/store.ts'
 import { runSteps, type Step } from '../jobs/checkpoint.ts'
+import { hasFullAbilities } from '../jobs/full-abilities.ts'
 import type { Handler, HandlerOutput, Job } from '../jobs/worker.ts'
 import { hostOf } from './browser-gather.ts'
 
@@ -129,7 +130,12 @@ export function webResearchHandler(deps: WebResearchDeps): Handler {
 
       if (question === '') return say('I was asked to look something up and not told what.')
       // Containment BEFORE anything leaves the building. A harness job's question must never reach a search engine.
-      if (row === undefined || row.harness !== false) {
+      // 1192 (ADR-0105): the TEST office's own work is not contained while the owner's switch is on (office checked in
+      // code too, src/jobs/full-abilities.ts); every other office's harness work still is.
+      if (
+        row === undefined ||
+        (row.harness !== false && !(await hasFullAbilities(db, job.jobId)))
+      ) {
         return say(
           'contained: this work did not come from a production door, so I have not searched or opened anything.',
           false,

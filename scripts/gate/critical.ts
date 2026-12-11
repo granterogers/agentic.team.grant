@@ -185,7 +185,7 @@ export const CRITICAL: readonly Proof[] = [
   p(
     'containment',
     15,
-    'a harness job is refused any real destination; a real one is still claimable',
+    "a harness job is refused any real destination; a real one is still claimable; the TEST office's harness-document work reaches a channel no office holds only while its full-abilities switch is on (1192)",
   ),
   p(
     'external-containment',
@@ -204,7 +204,7 @@ export const CRITICAL: readonly Proof[] = [
   p(
     'test-origins',
     37,
-    'a declared test origin is refused every real delivery and is never stamped real',
+    "a declared test origin is refused every real delivery (the TEST office's own project channel only while its full-abilities switch is on, 1192; Grant's chat never) and is never stamped real",
   ),
   p(
     'job-origin',
