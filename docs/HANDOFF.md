@@ -1,3 +1,22 @@
+> ## 2026-12-11 - platform health, Microsoft To Do, a depth finish, and storage taken back (0.235.0)
+>
+> - **Storage was close to the free 1 GB (856 MB).** The nightly prune had refused for two nights (the 4-week amendment
+>   made its plan longer than its 3-a-night limit). With Grant's approval the attended prune removed 6 out-of-policy and
+>   7 interrupted backups: Storage is 510.7 MB. Details in docs/ops/backup-retention-policy.md.
+> - **Platform health (ADR-0102, migration 1188):** Settings > Usage and health measures the database, Storage, backups
+>   and the prune, connections, cache, cron and the heartbeat against the free tiers, and with the vaulted
+>   `supabase.management_token` and `vercel.api_token` (stored 11 December with Grant's approval) the Supabase services,
+>   disk, requests and advisors and Vercel's 30-day usage. Operator only.
+> - **Microsoft To Do (ADR-0103, migrations 1190, 1191, function microsoft-oauth v1):** every To Do list is imported into
+>   My Tasks, and every live dashboard project gets its own list; Vikunja the same. Not usable until Grant registers the
+>   Azure app and saves its client id and secret in Settings (docs/ops/microsoft-todo-setup.md). Nothing was tested
+>   against a real Microsoft account.
+> - **Depth finish (ADR-0104):** an opt-in look (Settings > Appearance > Finish, or `?finish=depth`) built on plain CSS
+>   with a self-hosted display face. The stack stays hand-written HTML and CSS; the assessment is
+>   docs/design/ui-depth-assessment-2026-12-11.md.
+> - **NotebookLM writer is down:** the deploy probe answers `MasterTokenError` (the vaulted master token is rejected).
+>   Reading notebooks works. Re-bootstrapping the master token needs Grant's Google sign-in.
+>
 > ## 2026-12-10 (night) - every "not proven" capability is built and proven (0.234.0)
 >
 > Grant asked for the capability list's reds to be turned green. Four pieces, each with replica proofs shown able to fail:
