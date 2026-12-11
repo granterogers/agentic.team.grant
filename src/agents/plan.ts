@@ -89,6 +89,24 @@ export type Step =
   | { readonly kind: 'attach'; readonly link: FoundLink }
   | { readonly kind: 'generate'; readonly artifact: RequestedKind }
   | { readonly kind: 'ask'; readonly question: string }
+  /**
+   * A new NotebookLM notebook for the project the conversation is in (live test of 11 December 2026, bug 5).
+   *
+   * "Create a NotebookLM notebook for this project from the briefing and generate a briefing doc / audio-free report
+   * in it, then bring the result back here." The say-back listed the report and left the notebook out, so the plan he
+   * was asked to approve would have generated into a notebook that did not exist. `title` is the name he gave it, or
+   * null for the project's own name. `existing` is set by the resolver when the project already has a notebook: it is
+   * used, never a second one beside it (`makeNotebookForProject` reads before it creates for the same reason).
+   */
+  | { readonly kind: 'new_notebook'; readonly title: string | null; readonly existing?: string }
+  /** A document this project already holds, put into the notebook as a source ("from the briefing"). */
+  | { readonly kind: 'push_document'; readonly phrase: string }
+  /**
+   * "Then bring the result back here." Nothing is scheduled for it: a generated artifact is collected into the project
+   * by the collector chain (`notebook.collect`), as the file when NotebookLM gives one and as its link when it does
+   * not. The step exists so the say-back names it instead of silently dropping a clause he said.
+   */
+  | { readonly kind: 'bring_back' }
 
 export interface Plan {
   readonly steps: readonly Step[]
@@ -216,6 +234,23 @@ const CALL_IT = new RegExp(
 )
 
 /*
+  A NOTEBOOK FOR THIS PROJECT, inside a multi-step instruction (live test of 11 December 2026, bug 5). "Create a NotebookLM
+  notebook for this project ..." names no new project, so `NEW_PROJECT` does not read it, and the single-step reader
+  (`notebook-create.ts`) wants a name. The name is optional here; without one the notebook is called after the project.
+*/
+const NOTEBOOK_FOR_THIS_PROJECT =
+  /\b(?:create|make|start|set\s+up|open|spin\s+up)\s+(?:me\s+|us\s+)?(?:a|an|one)\s+(?:new\s+)?(?:google\s+)?(?:notebook\s*lm(?:\s+notebook)?|notebook)\b(?:\s+(?:called|named|titled)\s+["“']?([^"”'.,;]{1,60}?)["”']?)?\s+(?:for|in|on)\s+(?:this|the|our|my)\s+project\b/i
+/** "a new notebook project called X" makes a project: the `project` step's, never a notebook for this project. */
+const A_NEW_PROJECT =
+  /\bnotebook\s+project\b|\bnew\s+project\b|\bproject\s+(?:called|named|titled)\b/i
+/** "from the briefing", "from our project brief": a document the project holds, which the new notebook is made from. */
+const FROM_A_DOCUMENT =
+  /\bfrom\s+(?:the|our|my|this|that)\s+((?:[a-z0-9-]+\s+){0,3}?(?:briefing|brief|document|doc|report|notes|summary|proposal|plan|memo|write-?up))\b/i
+/** "then bring the result back here", "save it back into this project". */
+const BRING_IT_BACK =
+  /\b(?:bring|put|save|file|send|pull)\s+(?:the\s+)?(?:result|results|it|them|that|output|report|file)\s+back\b|\bback\s+(?:here|into\s+(?:this|the)\s+project)\b/i
+
+/*
   Things he asks for that this planner cannot represent.
 
   Each is a real request with no job kind behind it, and each was silently
@@ -304,6 +339,16 @@ export function readPlan(instruction: string): Plan | null {
   const steps: Step[] = []
 
   /*
+    A notebook FOR THIS PROJECT is read before a project name (live test of 11 December 2026, bug 5; the B2-13 class).
+    "Create a notebook called Battery research for this project and ..." names a notebook, not a project: read as a
+    project it became one called "Battery research for this project", to be found or created. "A new notebook project
+    called X" is still the project step's: the reader below does not match "notebook project".
+  */
+  const forThisProject = A_NEW_PROJECT.test(instruction)
+    ? null
+    : NOTEBOOK_FOR_THIS_PROJECT.exec(instruction)
+
+  /*
     The name, from wherever in the instruction it is.
 
     `CALL_IT` is a fallback and only when a project was asked for — see its
@@ -311,13 +356,27 @@ export function readPlan(instruction: string): Plan | null {
     "call it X" later in the message.
   */
   const found =
-    NEW_PROJECT.exec(instruction) ??
-    NAMED_PROJECT.exec(instruction) ??
-    (WANTS_A_PROJECT.test(instruction) ? CALL_IT.exec(instruction) : null)
+    forThisProject !== null
+      ? null
+      : (NEW_PROJECT.exec(instruction) ??
+        NAMED_PROJECT.exec(instruction) ??
+        (WANTS_A_PROJECT.test(instruction) ? CALL_IT.exec(instruction) : null))
   const projectName = found === null ? null : String(found[1]).trim()
   // `project`, not `create_project`. Whether it exists is a fact about the
   // world and this function does not touch the world.
   if (projectName !== null) steps.push({ kind: 'project', name: projectName })
+
+  /*
+    The notebook first, then what it is made from: generating into a notebook that does not exist yet, or one with
+    nothing in it, is the plan he would have approved in the live test. Only when no project was named: "a new notebook
+    project called X" is the `project` step's, which makes its own notebook.
+  */
+  if (forThisProject !== null) {
+    const title = forThisProject[1] === undefined ? '' : String(forThisProject[1]).trim()
+    steps.push({ kind: 'new_notebook', title: title === '' ? null : title })
+    const from = FROM_A_DOCUMENT.exec(instruction)
+    if (from !== null) steps.push({ kind: 'push_document', phrase: String(from[1]).trim() })
+  }
 
   const links = linkRequest(instruction)
   if (links !== null && links.intent !== 'discuss') {
@@ -342,10 +401,20 @@ export function readPlan(instruction: string): Plan | null {
     steps.push({ kind: 'ask', question: askablePart(instruction) })
   }
 
+  // Last, and only when something will produce a result to bring back.
+  if (steps.some((s) => s.kind === 'generate') && BRING_IT_BACK.test(instruction)) {
+    steps.push({ kind: 'bring_back' })
+  }
+
   // One intention is not a plan. Creating a project is scaffolding for whatever
-  // follows, so it does not earn its own step towards the threshold.
+  // follows, so it does not earn its own step towards the threshold; nor does
+  // bringing the result back, which the collector does anyway.
   const substantive = steps.filter(
-    (s) => s.kind !== 'project' && s.kind !== 'create_project' && s.kind !== 'use_project',
+    (s) =>
+      s.kind !== 'project' &&
+      s.kind !== 'create_project' &&
+      s.kind !== 'use_project' &&
+      s.kind !== 'bring_back',
   )
   if (substantive.length < 2) return null
 
@@ -366,7 +435,7 @@ export function readPlan(instruction: string): Plan | null {
  * checking a plan against his memory of what he said thirty seconds ago into a
  * phone.
  */
-export function describePlan(plan: Plan): string {
+export function describePlan(plan: Plan, how: { readonly byDial?: boolean } = {}): string {
   const lines = plan.steps.map((step, i) => {
     const n = `${String(i + 1)}.`
     switch (step.kind) {
@@ -408,13 +477,26 @@ export function describePlan(plan: Plan): string {
         const subject =
           plan.project !== null
             ? `from “${plan.project}”`
-            : plan.steps.some((x) => x.kind === 'add_source' || x.kind === 'attach')
+            : plan.steps.some(
+                  (x) =>
+                    x.kind === 'add_source' || x.kind === 'attach' || x.kind === 'push_document',
+                )
               ? 'from what we put in'
-              : 'from the sources in that notebook'
+              : plan.steps.some((x) => x.kind === 'new_notebook')
+                ? 'in that notebook'
+                : 'from the sources in that notebook'
         return `${n} Make ${KIND_LABEL[step.artifact]} ${subject}. I will ask you before I do.`
       }
       case 'ask':
         return `${n} Read what it says and answer you here.`
+      case 'new_notebook':
+        return step.existing !== undefined
+          ? `${n} Use this project’s notebook: it already has one, so I will not make a second.`
+          : `${n} Make a new NotebookLM notebook${step.title === null ? '' : ` called “${step.title}”`} for this project and attach it here.`
+      case 'push_document':
+        return `${n} Put this project’s “${step.phrase}” into the notebook as its source.`
+      case 'bring_back':
+        return `${n} Bring the result back into this project when it is ready: the file, or its link when NotebookLM gives no file.`
       default:
         return `${n} —`
     }
@@ -447,6 +529,24 @@ export function describePlan(plan: Plan): string {
             'left out rather than guessed at.',
         ]
 
+  /*
+    THE DIAL SAYS ACT (live test of 11 December 2026, bug 5). A plan the dial lets run is not held for a go-ahead he has
+    already given by setting it; it is started, and said back as what is being done. A generation in it still waits for
+    his yes (0083), and the say-back says so rather than implying otherwise.
+  */
+  if (how.byDial === true) {
+    const generates = plan.steps.some((s) => s.kind === 'generate')
+    return [
+      'Your dial for this project is set to act, so I have started. Doing:\n',
+      ...lines,
+      ...missed,
+      '',
+      generates
+        ? 'Making it in NotebookLM still waits for your yes: I will ask you before I generate anything.'
+        : 'Say stop if I have it wrong.',
+    ].join('\n')
+  }
+
   return [
     `Let me say that back. You want:\n`,
     ...lines,
@@ -457,6 +557,27 @@ export function describePlan(plan: Plan): string {
       : 'Say go ahead for the part I did understand, or tell me how to do the rest.',
   ].join('\n')
 }
+
+/**
+ * Whether a plan is made only of steps the dial may start without a go-ahead (live test of 11 December 2026, bug 5).
+ *
+ * Every step here either acts for the project the conversation is in, on his own explicit words, or is itself gated
+ * where it acts: a generation always asks (0083), a source added or a document pushed goes through `governEffect`. A
+ * step that decides WHICH project the work is for (`project`, `create_project`, `ambiguous_project`, `use_project`) or
+ * attaches something the office will write to later (`attach`, #393) is never started on the dial: those are the
+ * steps the say-back exists to check.
+ */
+export const runsOnTheDial = (plan: Plan): boolean =>
+  plan.steps.length > 0 &&
+  plan.steps.every(
+    (s) =>
+      s.kind === 'new_notebook' ||
+      s.kind === 'push_document' ||
+      s.kind === 'generate' ||
+      s.kind === 'add_source' ||
+      s.kind === 'ask' ||
+      s.kind === 'bring_back',
+  )
 
 /** True when the plan will create something in Grant's Google account. */
 export const createsSomething = (plan: Plan): boolean =>

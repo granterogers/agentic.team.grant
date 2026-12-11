@@ -104,6 +104,18 @@ export const EXTENDED: readonly Proof[] = [
     'a repeat of work that already completed is answered with its result and starts nothing; a repeat the matcher calls different work starts a new piece (the control)',
   ),
   p(
+    'live-1211-research-door',
+    20,
+    'live test of 11 December 2026: outside-world research goes to the web and convenes nobody, an unread citation is taken out, "search the web for that" is never a repeat, and "write that up" after a search writes from its kept pages (each with its control)',
+    { timeoutS: 300 },
+  ),
+  p(
+    'live-1211-notebook-plan',
+    14,
+    "live test of 11 December 2026: a notebook plan names and makes the notebook first, is started without a go-ahead only at dial act on a person's own turn (the executor re-checks; a forged by_dial is refused), still asks before generating, and stops when the notebook cannot be made",
+    { timeoutS: 300 },
+  ),
+  p(
     'duplicate-while-running',
     3,
     'a repeat of work already running starts no second piece of work, identical or paraphrased; a paraphrase the matcher calls different work does start one (the control)',

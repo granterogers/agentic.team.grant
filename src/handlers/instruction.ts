@@ -84,7 +84,12 @@ import {
 } from '../agents/actions.ts'
 import { addressedDirectly, CHIEF_OF_STAFF } from '../agents/addressing.ts'
 import type { AnotherGo } from '../agents/again.ts'
-import { alreadyPursuing, alreadyWithSentence } from '../agents/already.ts'
+import {
+  alreadyPursuing,
+  alreadyWithSentence,
+  sameKindWork,
+  type WorkKind,
+} from '../agents/already.ts'
 import { answeringNowLine } from '../agents/answering-now.ts'
 import {
   capabilityBrief,
@@ -134,13 +139,16 @@ import {
   seriesNotStoppedSentence,
   seriesStoppedSentence,
 } from '../agents/reminder-say.ts'
+import { researchQuestion } from '../agents/research-question.ts'
 import { sentencesOf } from '../agents/sentences.ts'
+import { honestAboutSources } from '../agents/source-claims.ts'
 import { asksToUndoLast, undoLast } from '../agents/undo-last.ts'
 import {
   pointsAtAProject,
   projectsToAskAbout,
   whichProjectQuestion,
 } from '../agents/which-project.ts'
+import { latestResearch, refersToEarlierWork } from '../artifacts/research-material.ts'
 
 const entitled = allEntitled
 
@@ -200,6 +208,7 @@ import {
   describePlan,
   needsGrantToChoose,
   type Plan,
+  runsOnTheDial,
   type Step,
 } from '../agents/plan.ts'
 import { projectCreateReplyFor } from '../agents/project-create.ts'
@@ -2692,6 +2701,35 @@ async function offerRule(
  * "AI Learning" and "AI learning" are the same notebook to a person, and a
  * matcher that disagreed would recreate the exact defect this exists to close.
  */
+/**
+ * A `new_notebook` step, against the project as it is (live test of 11 December 2026, bug 5): a project that already
+ * has a notebook uses it, so the say-back promises no second one and the generation goes where its notebook is.
+ */
+async function resolveNotebook(
+  db: SqlExecutor,
+  plan: Plan,
+  jobId: string,
+  projectId: string | null,
+): Promise<Plan> {
+  if (projectId === null || !plan.steps.some((s) => s.kind === 'new_notebook')) return plan
+  const { rows } = await db.execute(`
+    select a.external_ref
+      from public.project_attachments a
+      join public.projects p
+        on p.project_id = a.project_id and p.office_id = app.job_office(${lit(jobId)}::uuid)
+     where a.project_id = ${lit(projectId)}::uuid
+       and a.connector = 'notebooklm' and a.enabled
+     order by (a.role = 'home') desc
+     limit 1
+  `)
+  const ref = (rows[0] as { external_ref?: string } | undefined)?.external_ref
+  if (ref === undefined) return plan
+  return {
+    ...plan,
+    steps: plan.steps.map((s) => (s.kind === 'new_notebook' ? { ...s, existing: String(ref) } : s)),
+  }
+}
+
 async function resolveProjects(db: SqlExecutor, plan: Plan, jobId: string): Promise<Plan> {
   const named = plan.steps.filter((s) => s.kind === 'project')
   if (named.length === 0) return plan
@@ -3361,9 +3399,20 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         may not read a paraphrase.
       */
       const askedForAnother = entitled.anotherGo(turn.kept)
+      /*
+        THE SAME KIND OF WORK, OR IT IS NOT A REPEAT (live test of 11 December 2026, bug 3; `sameKindWork`).
+
+        "Search the web for that" after the team had answered in prose was suppressed as a repeat and no search ran. A
+        request that names the web is never suppressed (it is the only way to ask for the web after anything else), and a
+        request the web door will take is weighed only against a web search that kept its sources. Anything else is
+        weighed against all the conversation's work, as before.
+      */
+      const namedTheWeb = entitled.namesTheWeb(turn.kept)
+      const wantedKind: WorkKind = entitled.research(turn.kept) !== null ? 'web.research' : 'other'
       const alreadyRunning =
         String(payload.handed_off_by ?? '') !== '' ||
         askedForAnother !== null ||
+        namedTheWeb ||
         asksWhoIsOnIt(turn.kept) !== null
           ? null
           : await deps.db
@@ -3381,6 +3430,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                     about?: string
                     who?: string
                     project?: string | null
+                    kind?: string | null
                   }[]
                   recently_done?: {
                     job?: string
@@ -3389,6 +3439,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                     answer?: string
                     hit_trouble?: boolean
                     project?: string | null
+                    kind?: string | null
                   }[]
                 } | null
                 /*
@@ -3403,14 +3454,16 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                 */
                 return alreadyPursuing(
                   instruction,
-                  [
-                    ...(work?.in_flight ?? []).map((w) => ({
-                      job: String(w.job ?? ''),
-                      about: String(w.about ?? ''),
-                      who: String(w.who ?? 'someone'),
-                      project: w.project ?? null,
-                    })),
-                    /*
+                  sameKindWork(
+                    [
+                      ...(work?.in_flight ?? []).map((w) => ({
+                        job: String(w.job ?? ''),
+                        about: String(w.about ?? ''),
+                        who: String(w.who ?? 'someone'),
+                        project: w.project ?? null,
+                        kind: w.kind ?? null,
+                      })),
+                      /*
                       A FINISHED JOB THAT RECORDED AN IMPEDIMENT IS NOT AN
                       ANSWER (0560).
 
@@ -3424,16 +3477,19 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                       coherence gate phrases its refusals half a dozen ways
                       and a literal-string check is a wording lock.
                     */
-                    ...(work?.recently_done ?? [])
-                      .filter((w) => w.hit_trouble !== true)
-                      .map((w) => ({
-                        job: String(w.job ?? ''),
-                        about: String(w.about ?? ''),
-                        who: String(w.who ?? 'someone'),
-                        answer: String(w.answer ?? ''),
-                        project: w.project ?? null,
-                      })),
-                  ],
+                      ...(work?.recently_done ?? [])
+                        .filter((w) => w.hit_trouble !== true)
+                        .map((w) => ({
+                          job: String(w.job ?? ''),
+                          about: String(w.about ?? ''),
+                          who: String(w.who ?? 'someone'),
+                          answer: String(w.answer ?? ''),
+                          project: w.project ?? null,
+                          kind: w.kind ?? null,
+                        })),
+                    ],
+                    wantedKind,
+                  ),
                   deps.router,
                   { jobId: job.jobId, correlationId: job.correlationId, projectId: job.projectId },
                 )
@@ -3591,7 +3647,17 @@ export function instructionHandler(outer: InstructionDeps): Handler {
       */
       const aboutTheWork =
         asksWhoIsOnIt(resolved.from ?? instruction) !== null || asksWhoIsOnIt(instruction) !== null
-      for (const other of aboutTheWork || alreadyOnFromState !== null ? [] : who.alsoConvened) {
+      /*
+        A QUESTION FOR THE WEB IS NOT SPLIT ACROSS THE TEAM (live test of 11 December 2026, bug 1).
+
+        The battery-storage question convened three specialists, each of whom answered from what a model believed and
+        cited reports nobody had read. When the web door will take the turn (same guards as below: a project, not a branch,
+        his own words), the search IS the work, and nobody else is convened to answer it from memory.
+      */
+      const theWebTakesIt = job.projectId !== null && !isBranch && wantedKind === 'web.research'
+      for (const other of aboutTheWork || alreadyOnFromState !== null || theWebTakesIt
+        ? []
+        : who.alsoConvened) {
         /*
           ONCE PER SPECIALIST PER OBLIGATION (#316, 0556).
 
@@ -3907,7 +3973,71 @@ export function instructionHandler(outer: InstructionDeps): Handler {
 
       const unresolved = entitled.plan(turn.kept)
       const plan =
-        unresolved === null ? null : await resolveProjects(deps.db, unresolved, job.jobId)
+        unresolved === null
+          ? null
+          : await resolveNotebook(
+              deps.db,
+              await resolveProjects(deps.db, unresolved, job.jobId),
+              job.jobId,
+              job.projectId,
+            )
+      /*
+        THE DIAL DECIDES WHETHER A PLAN WAITS (live test of 11 December 2026, bug 5). Every plan used to be held for a
+        go-ahead, even in a project whose dial he had set to act, so the dial decided nothing for the most common
+        multi-step request. Now a plan made only of steps the dial may start (`runsOnTheDial`), on a person's own turn
+        (`app.person_provenance`, from the job's origin in the database, never from the payload), in a project whose dial
+        is `act`, is started at once. Anything else is asked exactly as before. `office.execute_plan` checks the same
+        facts again before it runs a step, and a generation inside the plan still waits for his yes (0083).
+      */
+      const byDial =
+        plan !== null &&
+        job.projectId !== null &&
+        !isBranch &&
+        alreadyOn === null &&
+        runsOnTheDial(plan)
+          ? await deps.db
+              .execute(`
+                select (app.autonomy_for_in(app.job_office(${lit(job.jobId)}::uuid), ${lit(job.projectId)}::uuid) = 'act'
+                        and app.person_provenance(null, ${lit(job.jobId)}::uuid) is not null) as ok`)
+              .then((r) => (r.rows[0] as { ok?: boolean } | undefined)?.ok === true)
+              .catch(() => false)
+          : false
+      if (plan !== null && byDial && job.projectId !== null) {
+        // raw-sql[2]: keyed by the claimed job; it sets one column of the job the worker holds.
+        await deps.db.execute(`
+          update public.jobs
+             set pinned_config = pinned_config
+                   || jsonb_build_object('plan_steps', ${lit(JSON.stringify(plan.steps))}::jsonb)
+           where job_id = ${lit(job.jobId)}::uuid
+        `)
+        await deps.db.execute(`
+          select app.enqueue_child(
+            app.job_office(${lit(job.jobId)}::uuid), ${lit(job.jobId)}::uuid, 'office.execute_plan',
+            jsonb_build_object(
+              'plan_steps', ${lit(JSON.stringify(plan.steps))}::jsonb,
+              'by_dial', true,
+              'origin_channel', ${lit(String(payload.origin_channel ?? 'teamhq'))},
+              'command_id', ${lit(String(payload.command_id ?? ''))}
+            ),
+            interval '0', true, ${lit(job.projectId)}::uuid${callerArgs(job)}
+          )`)
+        return {
+          body: [
+            heardText,
+            resolved.changed ? `↳ Taking that as: “${resolved.instruction}”` : null,
+            who.slug === 'chief-of-staff' ? null : `↳ Giving this to ${who.name} — ${who.reason}.`,
+            describePlan(plan, { byDial: true }),
+          ]
+            .filter((part) => part !== null)
+            .join('\n\n'),
+          confidence: 'high',
+          evidence: 'verified',
+          sources: [`job:${job.jobId}`],
+          contradictions: null,
+          path: await howComposed(deps.db, job.jobId),
+          model: null,
+        } satisfies HandlerOutput
+      }
       if (plan !== null) {
         /*
           A clause we could not plan is a typed impediment, not just an apology.
@@ -5334,7 +5464,7 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                 select app.enqueue_child(
                   app.job_office(${lit(job.jobId)}::uuid), ${lit(job.jobId)}::uuid, 'web.research',
                   jsonb_build_object(
-                    'question', ${lit(wantsResearch.question.slice(0, 500))},
+                    'question', ${lit(researchQuestion(wantsResearch.question, resolved).slice(0, 500))},
                     'by', ${lit(who.slug)},
                     'origin_channel', ${lit(String(payload.origin_channel ?? 'teamhq'))},
                     'command_id', ${lit(String(payload.command_id ?? ''))}
@@ -5425,6 +5555,20 @@ export function instructionHandler(outer: InstructionDeps): Handler {
               })
               // An unreadable count changes nothing: the report decides, as before.
               .catch(() => null)
+      /*
+        "WRITE THAT UP" AFTER A WEB SEARCH WRITES FROM THE PAGES IT KEPT (live test of 11 December 2026, bug 6;
+        `research-material.ts`). The pages a search read are documents of this project, with their addresses, so they
+        count above as material; and when his words lean back on the conversation ("that", "the research"), the latest
+        search's pages are handed to the report by id, because the report's own retrieval matches the brief's words and
+        "write that up as a briefing" shares none with a page about batteries. Unsourced chat is still not material.
+      */
+      const researched =
+        wantsFile === null ||
+        job.projectId === null ||
+        nothingToWriteFrom !== null ||
+        !refersToEarlierWork(turn.kept)
+          ? null
+          : await latestResearch(deps.db, job.jobId, job.projectId).catch(() => null)
       const writingFile =
         wantsFile === null
           ? null
@@ -5438,14 +5582,17 @@ export function instructionHandler(outer: InstructionDeps): Handler {
                     'brief', ${lit(wantsFile.brief.slice(0, 2_000))},
                     'by', ${lit(who.slug)},
                     'origin_channel', ${lit(String(payload.origin_channel ?? 'teamhq'))},
-                    'command_id', ${lit(String(payload.command_id ?? ''))}
+                    'command_id', ${lit(String(payload.command_id ?? ''))},
+                    'research_job', ${researched === null ? 'null::text' : lit(researched.jobId)}
                   ),
                   interval '0', true${callerArgs(job)}
                 )::text as id`)
-                .then(
-                  () =>
-                    'Writing that up as a PDF from what this project holds \u2014 I will send you ' +
-                    'the file when it is done.',
+                .then(() =>
+                  researched === null
+                    ? 'Writing that up as a PDF from what this project holds \u2014 I will send you ' +
+                      'the file when it is done.'
+                    : `Writing that up as a PDF from the ${String(researched.pages)} web page${researched.pages === 1 ? '' : 's'} ` +
+                      'the search kept with this project, each cited by its address \u2014 I will send you the file when it is done.',
                 )
                 .catch(async (error: unknown) => {
                   await deps.db
@@ -8251,6 +8398,31 @@ export function instructionHandler(outer: InstructionDeps): Handler {
         const records = recordEvidenceFrom(counted)
         const honest = records === null ? null : honestAboutRecords(said, records)
         if (honest !== null) said = honest
+      }
+      /*
+        A SOURCE IS CITED ONLY WHEN IT WAS READ (live test of 11 December 2026, bug 2; `source-claims.ts`).
+        Three specialists cited "(Ofgem Domestic Battery Storage Report 2023)", "BloombergNEF" and "EnergySage" on a turn
+        that had read nothing. What this turn read is the documents and mail it was handed (their titles, addresses and
+        text); a citation naming none of it is taken out and one sentence says so. Same place and same rule as the record
+        check above: in code, last, so a retry of the model cannot put it back. A branch (a specialist) passes through
+        here too, so what the synthesis relays is already clean.
+      */
+      {
+        const sourced = honestAboutSources(said, {
+          texts: [
+            ...hits.map((h) => `${h.title}\n${h.excerpt}`),
+            ...(mail.length > 0 ? [mailContext] : []),
+          ],
+        })
+        if (sourced !== null) {
+          said = sourced
+          await deps.db
+            .execute(
+              `select app.job_trace_add(app.job_office(${lit(job.jobId)}::uuid), ${lit(job.jobId)}::uuid, 'degradation',
+                 ${lit(JSON.stringify({ invented_citations_removed: true }))}::jsonb, null, null, null, null)`,
+            )
+            .catch(() => undefined)
+        }
       }
       // A send to somebody outside the office ends by asking before it sends (0.113.0), whatever the model wrote.
       if (answering && asksToSendOutside(instruction)) said = endsByAskingBeforeSending(said)

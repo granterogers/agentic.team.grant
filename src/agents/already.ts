@@ -42,6 +42,8 @@ export interface LiveWork {
    * results, not start it again. Absent for work still running.
    */
   readonly answer?: string
+  /** What the job IS (`jobs.kind`), from `app.conversation_work`; read by `sameKindWork`. */
+  readonly kind?: string | null
 }
 
 const SYSTEM =
@@ -70,6 +72,42 @@ export const sameProjectWork = <T extends { readonly project?: string | null }>(
   work: readonly T[],
   projectId: string | null,
 ): T[] => work.filter((w) => (w.project ?? null) === projectId)
+
+/*
+  A REPEAT IS THE SAME KIND OF WORK, AND IT SUCCEEDED (live test of 11 December 2026, bug 3).
+
+  After a research question went to the team (no search ran), "Search the web for that" was answered "You asked me
+  that a moment ago and it came back" and NO search was started: the judgement above saw the same subject and called
+  it the same work, and the team's prose answer was relayed as though it were the web's. The subject was the same; the
+  WORK was not. A request to search the web is only ever a repeat of a web search that kept its sources.
+
+  So for a web search the candidates are narrowed BEFORE the model is asked, in code, by what each job IS (`kind`, from
+  `app.conversation_work`), never by its wording: only a web search is offered, and a finished one only when its answer
+  cites what it read (a `[browser:<id>]` or an address). Any other request is weighed against every candidate, exactly as
+  before the guard knew kinds: a document or team request repeated after team work is still answered from its result
+  (`duplicate-after-completion`). And a request that NAMES the web ("search the web for that") is never short-circuited
+  at all: the caller does not ask.
+*/
+export type WorkKind = 'web.research' | 'other'
+
+/** A web search's answer that read something: it cites a kept page or an address. */
+export const answeredWithSources = (answer: string): boolean =>
+  /\[browser:[0-9a-f-]{8,}\]|\bhttps?:\/\/\S+/i.test(answer)
+
+export const sameKindWork = <
+  T extends { readonly kind?: string | null | undefined; readonly answer?: string | undefined },
+>(
+  work: readonly T[],
+  wanted: WorkKind,
+): T[] =>
+  wanted !== 'web.research'
+    ? [...work]
+    : work.filter(
+        (w) =>
+          (w.kind ?? null) === 'web.research' &&
+          // Finished work must have succeeded at being that work: a search that read nothing is no answer to repeat.
+          (w.answer === undefined || answeredWithSources(w.answer)),
+      )
 
 export async function alreadyPursuing(
   request: string,

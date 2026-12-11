@@ -14,8 +14,9 @@
 > - **Depth finish (ADR-0104):** an opt-in look (Settings > Appearance > Finish, or `?finish=depth`) built on plain CSS
 >   with a self-hosted display face. The stack stays hand-written HTML and CSS; the assessment is
 >   docs/design/ui-depth-assessment-2026-12-11.md.
-> - **NotebookLM writer is down:** the deploy probe answers `MasterTokenError` (the vaulted master token is rejected).
->   Reading notebooks works. Re-bootstrapping the master token needs Grant's Google sign-in.
+> - **NotebookLM writer:** the 0.235.0 deploy probe answered `MasterTokenError` once; the same probe re-run two hours
+>   later answered 200 with 3 notebooks through the write path. The vaulted master token (20 October) is good; it was a
+>   transient refusal from Google, not a broken connection.
 >
 > ## 2026-12-10 (night) - every "not proven" capability is built and proven (0.234.0)
 >

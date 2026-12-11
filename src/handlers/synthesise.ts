@@ -37,6 +37,7 @@
  */
 
 import { howComposed } from '../agents/provenance.ts'
+import { inventedCitations } from '../agents/source-claims.ts'
 import {
   type Conflict,
   conflictSentence,
@@ -511,8 +512,17 @@ export function synthesiseHandler(deps: SynthesiseDeps): Handler {
             .map((x) => ({ agent: x.o.agent, name: x.o.name })),
         ],
       )
+      /*
+        Nor a source nobody on the team cited (live test of 11 December 2026, bug 2). The branches' own answers already
+        passed `honestAboutSources` against what each read, so a citation the drawn-together answer adds that none of
+        them carries is the model's invention; the relay, which cannot add one, goes instead.
+      */
+      const citedByNobody = inventedCitations(completion.content, {
+        texts: usable.map((o) => o.body),
+      })
       if (
         invented.length > 0 ||
+        citedByNobody.length > 0 ||
         synthesisProblem(completion.content, voices, conflicts, objective) !== null
       ) {
         return relayed(completion.model)

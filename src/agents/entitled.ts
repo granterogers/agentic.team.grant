@@ -22,7 +22,7 @@
  * about, never to do.
  */
 
-import { pageRequest, researchRequest } from './actions.ts'
+import { namesTheWeb, pageRequest, researchRequest } from './actions.ts'
 import { wantsAnotherGo } from './again.ts'
 import { callsItOff } from './calloff.ts'
 import { connectRequest, populateRequest } from './connect.ts'
@@ -48,6 +48,11 @@ export const entitled = {
   page: (words: HumanWords) => pageRequest(words),
   /** He asked for something to be looked up on the web. */
   research: (words: HumanWords) => researchRequest(words),
+  /**
+   * He NAMED the web ("search the web for that"): such a request is never suppressed as a repeat (live test of 11
+   * December 2026, bug 3). It authorises a second piece of work, so it is read from his words only.
+   */
+  namesTheWeb: (words: HumanWords) => namesTheWeb(words),
   /** He asked for a new notebook for this project (B2-13). */
   notebookCreate: (words: HumanWords) => notebookCreateRequest(words),
   /** He called work off. */
@@ -81,6 +86,7 @@ export const noneEntitled: typeof entitled = {
   link: () => null,
   page: () => null,
   research: () => null,
+  namesTheWeb: () => false,
   notebookCreate: () => null,
   callsItOff: () => null,
   teaching: () => null,

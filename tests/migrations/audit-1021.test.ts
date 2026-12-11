@@ -15,11 +15,19 @@ describe('mcp_start_research', () => {
     expect(literal).not.toBe('')
     expect(researchRequest(`${literal}churn benchmarks for SaaS`)).not.toBeNull()
   })
-  it('control: the sentence it used before does not', () => {
+  it('control: research into our own material is not a web lookup', () => {
+    /*
+      The control used to be the sentence 1021 replaced ("Research this for the project and report what you find, with
+      sources: ..."). Since the live test of 11 December 2026 (bug 1, ADR-0106) asking for sources is itself a request for
+      the web, so that sentence is now a lookup too; the recogniser still declines research into what we already hold.
+    */
     expect(
       researchRequest(
         'Research this for the project and report what you find, with sources: churn benchmarks',
       ),
+    ).not.toBeNull()
+    expect(
+      researchRequest('Research what our documents say about churn benchmarks, with sources'),
     ).toBeNull()
   })
 })
